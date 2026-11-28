@@ -440,11 +440,17 @@ fn one<'a>(phone: &Phone, what: &str, candidates: Vec<&'a Program>) -> Result<Op
     Ok(None)
 }
 
-/// `program` as it is started: from where its partition is mounted, as the
-/// user, in the groups and with the capabilities its script gives it, with
-/// the libraries of its partition. It is kept running whatever its script
-/// says of starting it once: what a recovery starts it for is the service
-/// it registers.
+/// `program` as it is started: from where its partition is mounted, as
+/// the user, in the groups and with the capabilities its script gives it,
+/// with the libraries of its partition. It is kept running whatever its
+/// script says of starting it once: what a recovery starts it for is the
+/// service it registers.
+///
+/// The key and the credential service run as root, whatever their scripts
+/// say: they reach the secure world through the qseecom device, which the
+/// phone's own rules give to root alone, and a recovery that runs them as
+/// their scripts name has them end at once, again and again, where they
+/// cannot open it.
 fn started(phone: &Phone, program: &Program, ready: Ready, registers: Vec<String>) -> Started {
     let (ready_property, ready_service, ready_hardware_service) = match ready {
         Ready::Nothing => (None, None, None),
@@ -462,8 +468,8 @@ fn started(phone: &Phone, program: &Program, ready: Ready, registers: Vec<String
         registers,
         ready_hardware_service,
         when: None,
-        user: program.user.clone(),
-        groups: program.groups.clone(),
+        user: "root".to_string(),
+        groups: Vec::new(),
         capabilities: program.capabilities.clone().unwrap_or_default(),
     };
     Started { service, sockets: program.sockets.clone(), environment: program.environment.clone(), anew: false }
