@@ -769,6 +769,8 @@ enter_lock_of = "Enter user {user}'s screen lock"
 checking = "Checking"
 to_see_files = "Decrypt to see the phone's files"
 wrong_credential = "That isn't the screen lock"
+key_service_gone = "The key service is not answering; try again in a moment"
+key_refused = "The key service refused the request; try again in a moment"
 
 # The install page: the system on the phone now, and where a package can
 # come from.

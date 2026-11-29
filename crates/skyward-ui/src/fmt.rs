@@ -431,7 +431,7 @@ pub fn erase_stop(l: Lang, s: &EraseStop) -> (String, Option<String>) {
         EraseStop::NotRebuilt => (said(stopped::NOT_REBUILT), None),
         EraseStop::NoCache => (said(stopped::NO_CACHE), None),
         EraseStop::Erased => (said(stopped::ERASED), None),
-        EraseStop::Closed(why) => (said(stopped::CLOSED), Some(why.clone())),
+        EraseStop::Closed(why) => (said(stopped::CLOSED), Some(data_failed(l, &why))),
         EraseStop::Locked(locked) => (stopped::locked(l, before_characters(l, &users(l, locked))), None),
         EraseStop::Failed(p, why) => {
             let what = said(match p {
@@ -1123,6 +1123,34 @@ pub fn unlock_failed(l: Lang, why: &str) -> String {
         true => l.pick(texts::decrypt::WRONG_CREDENTIAL).to_string(),
         false => why.to_string(),
     }
+}
+
+/// Why the data partition did not open, as the page says it: the words the
+/// phone's own parts answer with are for the log, and the page speaks the
+/// language chosen. What the key service answers a call with, by its own
+/// number, is said in the words that number means; anything else is said
+/// as it came.
+pub fn data_failed(l: Lang, why: &str) -> String {
+    // The key service's own numbers, in the words they mean. The words the
+    // secure world answers with are matched wherever they lie in what it
+    // said, since what reaches the page carries the words of every part
+    // the call went through.
+    const SAID: [(&str, fn(Lang) -> &str); 8] = [
+        ("the other side is gone", |l| l.pick(texts::decrypt::KEY_SERVICE_GONE)),
+        ("is not running; the phone's key service has to be started first", |l| l.pick(texts::decrypt::KEY_SERVICE_GONE)),
+        ("the key service refused the call with its error -8", |l| l.pick(texts::decrypt::KEY_REFUSED)),
+        ("the key service refused the call with its error -33", |l| l.pick(texts::decrypt::KEY_REFUSED)),
+        ("the key service refused the call with its error -62", |l| l.pick(texts::decrypt::KEY_REFUSED)),
+        ("the key service refused the call with its error -26", |l| l.pick(texts::decrypt::KEY_REFUSED)),
+        ("the wrapped key did not come apart", |l| l.pick(texts::decrypt::WRONG_CREDENTIAL)),
+        ("stretches its secret with", |l| l.pick(texts::decrypt::KEY_REFUSED)),
+    ];
+    for (words, said) in SAID {
+        if why.contains(words) {
+            return said(l).to_string();
+        }
+    }
+    why.to_string()
 }
 
 /// What work that takes a program of the installed system's `base`

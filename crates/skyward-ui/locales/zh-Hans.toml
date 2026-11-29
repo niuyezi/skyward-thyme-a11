@@ -675,6 +675,8 @@ enter_lock_of = "输入用户 {user} 的锁屏密码"
 checking = "正在验证"
 to_see_files = "解密后可查看本机文件"
 wrong_credential = "锁屏密码不正确"
+key_service_gone = "密钥服务暂时无响应，请稍后重试"
+key_refused = "密钥服务拒绝了请求，请稍后重试"
 
 [install]
 current_system = "当前系统"

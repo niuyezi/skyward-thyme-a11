@@ -685,6 +685,8 @@ enter_lock_of = "Saisissez le code de l’utilisateur {user}"
 checking = "Vérification"
 to_see_files = "Déchiffrez pour voir les fichiers du téléphone"
 wrong_credential = "Ce n'est pas le code de déverrouillage"
+key_service_gone = "Le service de clés ne répond pas ; réessayez dans un instant"
+key_refused = "Le service de clés a refusé la demande ; réessayez dans un instant"
 
 [install]
 current_system = "Système actuel"

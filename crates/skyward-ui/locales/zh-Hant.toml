@@ -675,6 +675,8 @@ enter_lock_of = "輸入使用者 {user} 的螢幕鎖定密碼"
 checking = "正在驗證"
 to_see_files = "解密後可查看本機檔案"
 wrong_credential = "鎖屏密碼不正確"
+key_service_gone = "金鑰服務暫時無回應，請稍後重試"
+key_refused = "金鑰服務拒絕了請求，請稍後重試"
 
 [install]
 current_system = "目前系統"

@@ -685,6 +685,8 @@ enter_lock_of = "Digite o bloqueio de tela do usuário {user}"
 checking = "Verificando"
 to_see_files = "Descriptografe para ver os arquivos"
 wrong_credential = "Essa não é a senha de bloqueio"
+key_service_gone = "O serviço de chaves não está respondendo; tente novamente em instantes"
+key_refused = "O serviço de chaves recusou a solicitação; tente novamente em instantes"
 
 [install]
 current_system = "Sistema atual"

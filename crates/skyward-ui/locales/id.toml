@@ -675,6 +675,8 @@ enter_lock_of = "Masukkan kunci layar pengguna {user}"
 checking = "Memeriksa"
 to_see_files = "Dekripsi untuk melihat file ponsel"
 wrong_credential = "Itu bukan kata sandi kunci layar"
+key_service_gone = "Layanan kunci tidak merespons; coba lagi sebentar lagi"
+key_refused = "Layanan kunci menolak permintaan; coba lagi sebentar lagi"
 
 [install]
 current_system = "Sistem saat ini"

@@ -675,6 +675,8 @@ enter_lock_of = "ユーザー {user} の画面ロックを入力"
 checking = "確認中"
 to_see_files = "復号するとデバイス内のファイルを表示できます"
 wrong_credential = "ロック画面のパスワードが違います"
+key_service_gone = "鍵サービスが応答しません。しばらくしてからもう一度お試しください"
+key_refused = "鍵サービスが要求を拒否しました。しばらくしてからもう一度お試しください"
 
 [install]
 current_system = "現在のシステム"

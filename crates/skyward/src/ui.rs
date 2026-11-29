@@ -2400,7 +2400,8 @@ impl Pages<'_> {
                     self.app.install(skyward_install::Event::Finished(failed), now);
                     self.done_with_request()?;
                 }
-                self.app.data_failed(why);
+                let said = skyward_ui::fmt::data_failed(self.app.state.lang, &why);
+                self.app.data_failed(said);
             }
             decrypt::Ended::Unlocked(Ok(still)) => {
                 self.closed = still;

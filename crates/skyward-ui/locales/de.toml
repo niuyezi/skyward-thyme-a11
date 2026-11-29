@@ -680,6 +680,8 @@ enter_lock_of = "Displaysperre von Nutzer {user} eingeben"
 checking = "Wird geprüft"
 to_see_files = "Entschlüsseln, um die Dateien zu sehen"
 wrong_credential = "Das ist nicht der Sperrbildschirm-Code"
+key_service_gone = "Der Schlüsseldienst antwortet nicht; gleich noch einmal versuchen"
+key_refused = "Der Schlüsseldienst hat die Anfrage abgelehnt; gleich noch einmal versuchen"
 
 [install]
 current_system = "Aktuelles System"

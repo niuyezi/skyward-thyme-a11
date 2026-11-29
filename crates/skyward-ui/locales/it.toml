@@ -685,6 +685,8 @@ enter_lock_of = "Inserisci il blocco schermo dell'utente {user}"
 checking = "Verifica in corso"
 to_see_files = "Decripta per vedere i file del telefono"
 wrong_credential = "Quella non è la password di blocco"
+key_service_gone = "Il servizio delle chiavi non risponde; riprova tra poco"
+key_refused = "Il servizio delle chiavi ha rifiutato la richiesta; riprova tra poco"
 
 [install]
 current_system = "Sistema attuale"
