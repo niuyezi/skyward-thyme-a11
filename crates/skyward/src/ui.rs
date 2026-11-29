@@ -1349,7 +1349,18 @@ impl<'a> Pages<'a> {
         let mut transfer: Option<Transfer> = None;
         if app.state.file_transfer {
             match Transfer::start(cfg, &info, app.state.zone()) {
-                Ok(t) => transfer = Some(t),
+                Ok(t) => {
+                    transfer = Some(t);
+                    // The port stays at adb alone from the start unless it is
+                    // switched here: a computer finds no device until the
+                    // switch is turned by hand. A port something else has
+                    // (fastboot, sideload) takes file transfer when it rests.
+                    if !fastboot
+                        && let Err(e) = skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)
+                    {
+                        skyward_sys::kmsg(&format!("the port did not take file transfer: {e:#}"))?;
+                    }
+                }
                 Err(e) => {
                     skyward_sys::kmsg(&format!("file transfer did not start: {e:#}"))?;
                     app.file_transfer_failed(false, &skyward_ui::fmt::transfer_failed(app.state.lang, &format!("{e:#}")), monotonic_ms());
