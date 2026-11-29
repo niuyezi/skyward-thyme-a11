@@ -28,6 +28,8 @@ const INSTANCE: &str = "default";
 /// The methods, numbered in the order the interface declares them. The
 /// later versions append to this, so these numbers hold for every one.
 const GET_HARDWARE_INFO: u32 = 1;
+const GET_HMAC_SHARING_PARAMETERS: u32 = 2;
+const COMPUTE_SHARED_HMAC: u32 = 3;
 const GET_KEY_CHARACTERISTICS: u32 = 9;
 const EXPORT_KEY: u32 = 10;
 const UPGRADE_KEY: u32 = 12;
@@ -221,11 +223,66 @@ pub struct Keymaster<'a> {
 }
 
 impl<'a> Keymaster<'a> {
-    /// Reach the running key service, or say that none is.
+    /// Reach the running key service, or say that none is. Before anything
+    /// else is asked of it, the shared HMAC key it proves its answers with
+    /// is agreed with it: the phone's own storage code does this once
+    /// before it uses the service, and a key service that is asked to work
+    /// before the agreement is done refuses what it is asked for.
     pub fn open(hardware: &'a Binder) -> Result<Keymaster<'a>> {
         let device = hidl::find(hardware, HARDWARE_SERVICE, INSTANCE)?
             .with_context(|| format!("{HARDWARE_SERVICE} is not running; the phone's key service has to be started first"))?;
-        Ok(Keymaster { device })
+        let opened = Keymaster { device };
+        opened.agree().context("agree the shared key with the key service")?;
+        Ok(opened)
+    }
+
+    /// How a `HmacSharingParameters` lies in memory: a `vec<uint8_t>` seed
+    /// with its pointer first, then a nonce of thirty-two bytes.
+    const HMAC_SEED_VEC_POS: usize = 0;
+    const HMAC_NONCE_POS: usize = 16;
+    const HMAC_BYTES: usize = 48;
+
+    /// Agree the shared HMAC key with the key service, the way the phone's
+    /// own storage code does: ask it for its sharing parameters, then hand
+    /// them back and take the check word it answers with. The check word
+    /// itself is not kept — what matters is that the service has worked the
+    /// shared key out by the end of the call.
+    fn agree(&self) -> Result<()> {
+        let mut call = Message::call(HARDWARE_SERVICE);
+        let reply = self.device.transact(GET_HMAC_SHARING_PARAMETERS, &call)
+            .context("ask the key service for its sharing parameters")?;
+        let mut read = Answer::new(reply.bytes());
+        read.status().context("ask the key service for its sharing parameters")?;
+        let code = read.i32().context("read how the key service took the ask")?;
+        if code != 0 {
+            bail!("{}", fault(code));
+        }
+        // The answer is the parameters as a structure of their own: an
+        // address for the structure, then one for the seed it carries.
+        let cells = read.pointed().context("read the sharing parameters")?;
+        if cells.len() < Self::HMAC_BYTES {
+            bail!("the key service answered {} sharing bytes", cells.len());
+        }
+        let seed = read.pointed().context("read the seed the parameters carry")?.to_vec();
+        let nonce = cells[Self::HMAC_NONCE_POS..Self::HMAC_BYTES].to_vec();
+        // Hand the parameters back as a vec of the one structure: the seed
+        // as a vec inside it, the nonce as the thirty-two plain bytes it is.
+        let mut cell = vec![0u8; Self::HMAC_BYTES];
+        cell[Self::HMAC_NONCE_POS..Self::HMAC_BYTES].copy_from_slice(&nonce);
+        let children = [(Self::HMAC_SEED_VEC_POS, seed.as_slice())];
+        let mut call = Message::call(HARDWARE_SERVICE);
+        call.vec_with(1, &mut cell, &children);
+        let reply = self.device.transact(COMPUTE_SHARED_HMAC, &call)
+            .context("agree the shared key with the key service")?;
+        let mut read = Answer::new(reply.bytes());
+        read.status().context("agree the shared key with the key service")?;
+        let code = read.i32().context("read how the key service took the agreement")?;
+        if code != 0 {
+            bail!("{}", fault(code));
+        }
+        // The check word is read past it, to see the call came to its end.
+        read.blob().context("read the check word the agreement answered")?;
+        Ok(())
     }
 
     /// Ask the key service about itself. This call answers no error code of
