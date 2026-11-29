@@ -346,8 +346,10 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     // The clock starts where the screen's own corner keeps the stock bar's
     // clock, or to the right of a camera hole that covers that place.
     // Digits carry no descender, so centre on half their height (≈0.72 em).
+    // The clock's offset is already in `cy`, which the marks share: adding
+    // it again here would move the clock alone, twice as far.
     let x = bar.clock_x_dp.map_or(m.status_x, |dp| m.dp(dp));
-    let y = bar.clock_y_dp.map_or(cy + m.status_px * 0.36, |dp| cy + m.dp(dp) + m.status_px * 0.36);
+    let y = cy + m.status_px * 0.36;
     c.text(&f.status, bar.clock, x, y, m.status_px, ink, None);
 }
 
