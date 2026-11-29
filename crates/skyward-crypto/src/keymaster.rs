@@ -46,10 +46,8 @@ const KEY_FORMAT_RAW: u32 = 3;
 /// the phone's own firmware and has to be renewed before it will be used.
 const KEY_REQUIRES_UPGRADE: i32 = -62;
 
-/// What a key is used for, and how, in the values the tags carry.
+/// What a key is used for, in the values the tags carry.
 const PURPOSE_DECRYPT: i32 = 1;
-const BLOCK_MODE_GCM: i32 = 32;
-const PADDING_NONE: i32 = 1;
 
 /// What a key parameter is tagged with. The high bits say which kind of
 /// value follows. These are the same tags KeyMint uses, by the same
@@ -366,7 +364,7 @@ impl<'a> Keymaster<'a> {
         let operation = match self.begin(key_blob, app_id, nonce, note) {
             Ok(operation) => operation,
             Err(e) if refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
-                let renewed = self.upgrade(key_blob, nonce, note).context("renew the key for the firmware running now")?;
+                let renewed = self.upgrade(key_blob, app_id, note).context("renew the key for the firmware running now")?;
                 self.begin(&renewed, app_id, nonce, note)?
             }
             Err(e) => return Err(e),
@@ -376,17 +374,16 @@ impl<'a> Keymaster<'a> {
         Ok(out)
     }
 
-    /// What the key service has to be told to use an AES-GCM key: the
-    /// block mode, the padding, and the mac length, as the phone's own
-    /// storage code names them, then what the key is bound to and the
-    /// nonce. The purpose is the call's own first value and is refused as
-    /// a parameter.
+    /// What the key service has to be told to use an AES-GCM key, as the
+    /// phone's own storage code names them: the mac length the key asks
+    /// for, what the key is bound to, and the nonce. The block mode and
+    /// the padding are deliberately not among them — the storage code
+    /// sends neither, and a key service that is told a block mode it was
+    /// not sealed with refuses the call rather than reading past it. The
+    /// purpose is the call's own first value and is refused as a
+    /// parameter.
     fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8]) {
-        let mut list = vec![
-            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
-            (TAG_PADDING, Value::Integer(PADDING_NONE)),
-            (TAG_MAC_LENGTH, Value::Integer(128)),
-        ];
+        let mut list = vec![(TAG_MAC_LENGTH, Value::Integer(128))];
         if !app_id.is_empty() {
             list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
@@ -394,17 +391,15 @@ impl<'a> Keymaster<'a> {
         parameters(m, &list);
     }
 
-    /// What `upgradeKey` is told: the block mode and the padding the key was
-    /// made with, and the nonce of the blob being renewed. The application id
-    /// is deliberately not among them: the key service takes the one the blob
-    /// carries and refuses a call that names another, which is what an
-    /// upgrade written with the caller's own application id runs into.
-    fn upgrade_params(m: &mut Message, nonce: &[u8]) {
-        let list = vec![
-            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
-            (TAG_PADDING, Value::Integer(PADDING_NONE)),
-            (TAG_NONCE, Value::Blob(nonce)),
-        ];
+    /// What `upgradeKey` is told, as the phone's own storage code tells
+    /// it: the same parameters a decryption is opened with, save the
+    /// nonce, which belongs to the message and not the key. The
+    /// application id is among them, as it is there.
+    fn upgrade_params(m: &mut Message, app_id: &[u8]) {
+        let mut list = vec![(TAG_MAC_LENGTH, Value::Integer(128))];
+        if !app_id.is_empty() {
+            list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
+        }
         parameters(m, &list);
     }
 
@@ -433,17 +428,15 @@ impl<'a> Keymaster<'a> {
     /// A key for the firmware running now, from one made under an older
     /// build.
     ///
-    /// `upgradeKey` is called the way the phone's own storage code calls it:
-    /// the key's own application id is left out of the parameters, since the
-    /// key service compares what is handed over against what the blob was
-    /// sealed with, and refuses a call that names a different one; and the
-    /// note the secure world wrote for the screen lock is handed over, since
-    /// a key guarded by that lock will not be renewed without it. A key that
-    /// is not guarded takes an empty note.
-    fn upgrade(&self, key_blob: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
+    /// `upgradeKey` is called the way the phone's own storage code calls it,
+    /// with the parameters a decryption is opened with; and the note the
+    /// secure world wrote for the screen lock is handed over, since a key
+    /// guarded by that lock will not be renewed without it. A key that is
+    /// not guarded takes an empty note.
+    fn upgrade(&self, key_blob: &[u8], app_id: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.bytes(key_blob);
-        Self::upgrade_params(&mut call, nonce);
+        Self::upgrade_params(&mut call, app_id);
         vouched(&mut call, note);
         let reply = self.device.transact(UPGRADE_KEY, &call).context("renew the key")?;
         let mut read = Answer::new(reply.bytes());
