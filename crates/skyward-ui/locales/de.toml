@@ -396,6 +396,7 @@ changed_read = "Die Datei hat sich beim Lesen geändert. Wähle sie noch einmal 
 
 [wlan]
 turn_on_note = "Wenn aktiviert, können Systemupdates und neue Versionen von Skyward über WLAN heruntergeladen werden."
+disabled = "WLAN ist auf diesem Telefon deaktiviert und kann im Recovery nicht eingeschaltet werden."
 cant_turn_on = "WLAN konnte nicht eingeschaltet werden: {why}"
 turning_on_wlan = "WLAN wird eingeschaltet"
 nearby = "Netzwerk in der Nähe wählen"
@@ -691,6 +692,7 @@ ways = "Installationsarten"
 choose_in_storage = "Paket oder Image im internen Speicher wählen"
 choose_on_usb_drive = "Paket oder Image auf dem USB-Stick wählen"
 sideload = "adb sideload auf dem Computer ausführen"
+self_note = "Schreibt das Bild, das dieser Recovery-Start im Speicher läuft, in die boot-Partition, damit es bestehen bleibt."
 what_with_second_system = "Installiert vollständige A/B-OTA-Pakete, flashbare Zips mit Installationsskript und Pakete von Zweitsystemen und flasht Partitions-Images, auch im Sparse-Format: für boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super und die logischen Partitionen in super sowie jedes andere, dessen Datei wie ihre Partition heißt, etwa modem.img. Ein Systemupdate wird in den anderen Slot installiert, der nach einem Neustart startet; ein Zweitsystem wird in die data-Partition installiert, und unter „Dual-Boot“ wechselst du zu ihm. Bei der Dateiauswahl erscheinen nur Ordner sowie .zip- und .img-Dateien."
 what = "Installiert vollständige A/B-OTA-Pakete und flashbare Zips mit Installationsskript und flasht Partitions-Images, auch im Sparse-Format: für boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super und die logischen Partitionen in super sowie jedes andere, dessen Datei wie ihre Partition heißt, etwa modem.img. Ein Systemupdate wird in den anderen Slot installiert, der nach einem Neustart startet. Bei der Dateiauswahl erscheinen nur Ordner sowie .zip- und .img-Dateien."
 verify_signatures = "Zip-Signaturen prüfen"
@@ -706,6 +708,7 @@ from_files = "Aus dem Dateimanager installieren"
 system_update = "Systemupdate installieren"
 security_update = "Sicherheitsupdate installieren"
 rescue = "Rettungsmodus"
+self = "Skyward einbinden"
 
 [place]
 storage = "Interner Speicher"

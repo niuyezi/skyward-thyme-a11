@@ -94,6 +94,13 @@ enum Cmd {
         /// reachable from it.
         #[arg(long)]
         as_recovery: bool,
+        /// Pack the image built into its own ramdisk, gzipped, so that a
+        /// start from memory can write it into the boot partition from
+        /// inside: the recovery offers to install itself. The image is
+        /// built once without it, then again with that first image packed
+        /// in, so the copy is exactly what a partition would hold.
+        #[arg(long)]
+        embed: bool,
         #[arg(long)]
         out: PathBuf,
     },
@@ -152,7 +159,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, embed, out } => {
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(&stock)?;
             // The ramdisk is written back compressed the way the phone's own
@@ -236,7 +243,29 @@ fn main() -> Result<()> {
                 img.header.cmdline = base.into_boxed_slice().try_into().expect("the command line is the header's own length");
             }
             let bytes = img.to_bytes()?;
-            write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+            // With the image asked to carry itself, what was just built is
+            // packed into the ramdisk gzipped and the image is built again
+            // around it: the copy is exactly what a partition would hold,
+            // footer and all, so that writing it into the boot partition
+            // from a start in memory leaves the phone as if it had been
+            // flashed from the computer.
+            if embed {
+                let whole = avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?;
+                let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+                gz.write_all(&whole).context("gzip the image built")?;
+                let packed = gz.finish().context("finish gzipping the image built")?;
+                anyhow::ensure!(
+                    (packed.len() as f64) < 0.9 * size as f64,
+                    "the image gzipped is {} bytes, which leaves no room for the ramdisk around it in a {size}-byte partition",
+                    packed.len()
+                );
+                rd.add(paths::SELF_IMAGE, 0o644, packed)?;
+                img.ramdisk = rd.encode_with(compression)?;
+                let bytes = img.to_bytes()?;
+                write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+            } else {
+                write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+            }
         }
         Cmd::Stock { config, out } => {
             let stock = skyward_config::DeviceConfig::load(&config)?.stock.with_context(|| format!("{} names no stock build", config.display()))?;

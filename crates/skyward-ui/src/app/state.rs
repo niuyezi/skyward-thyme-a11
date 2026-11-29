@@ -67,6 +67,10 @@ pub struct State {
     /// How Skyward went back into the recovery partitions the install
     /// wrote over, where it did.
     pub reflash: Option<Reflash>,
+    /// This recovery carries its own image in its ramdisk, packed by
+    /// skyward-pack with `--embed`, so that a start from memory can be
+    /// written into the boot partition from inside.
+    pub self_image: bool,
     /// The mount page's partitions, as the runtime last read them, or why
     /// it could not.
     pub mounts: Result<Vec<MountRow>, String>,
@@ -170,6 +174,9 @@ pub struct State {
     /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
     /// recovery does not bring up.
     pub wlan: Option<Wlan>,
+    /// The WLAN is shown but cannot be turned on, as the configuration
+    /// marks it: the page says so instead of starting anything.
+    pub wlan_disabled: bool,
     /// The network the password page is for, and what is typed there.
     pub joining: Option<Network>,
     /// The network the details page is of, as it was found.
@@ -225,6 +232,7 @@ impl Default for State {
             recovery_partitions: false,
             keep_recovery: true,
             reflash: None,
+            self_image: false,
             mounts: Ok(Vec::new()),
             mount_failure: None,
             backup: [true, true, false, false, true],
@@ -269,6 +277,7 @@ impl Default for State {
             part_work: None,
             update: Standing::None,
             wlan: None,
+            wlan_disabled: false,
             joining: None,
             details: None,
             adding: None,

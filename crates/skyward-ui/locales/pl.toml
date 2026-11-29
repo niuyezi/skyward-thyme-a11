@@ -402,6 +402,7 @@ changed_read = "Plik zmienił się podczas odczytu. Wybierz go ponownie."
 
 [wlan]
 turn_on_note = "Gdy włączone, aktualizacje systemu i nowe wersje Skyward można pobierać przez Wi-Fi."
+disabled = "Wi-Fi jest wyłączone na tym telefonie i nie można go włączyć w recovery."
 cant_turn_on = "Nie udało się włączyć Wi-Fi: {why}"
 turning_on_wlan = "Włączanie Wi-Fi"
 nearby = "Wybierz sieć w pobliżu"
@@ -701,6 +702,7 @@ ways = "Sposoby instalacji"
 choose_in_storage = "Wybierz paczkę lub obraz z pamięci wewnętrznej"
 choose_on_usb_drive = "Wybierz paczkę lub obraz z dysku USB"
 sideload = "Uruchom adb sideload na komputerze"
+self_note = "Zapisuje do partycji boot obraz, który ten start recovery uruchamia z pamięci, aby pozostał."
 what_with_second_system = "Instaluje pełne paczki OTA A/B, flashowalne zipy ze skryptem instalacyjnym i paczki drugiego systemu oraz flashuje obrazy partycji, także w formacie sparse: boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super i partycji logicznych w super, a każdy inny, gdy jego plik nosi nazwę swojej partycji, na przykład modem.img. Aktualizacja systemu instaluje się w drugim slocie, który uruchamia się po restarcie; drugi system instaluje się na partycji data, a przełącza się na niego strona „Dual boot”. Przy wyborze pliku widoczne są tylko foldery oraz pliki .zip i .img."
 what = "Instaluje pełne paczki OTA A/B i flashowalne zipy ze skryptem instalacyjnym oraz flashuje obrazy partycji, także w formacie sparse: boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super i partycji logicznych w super, a każdy inny, gdy jego plik nosi nazwę swojej partycji, na przykład modem.img. Aktualizacja systemu instaluje się w drugim slocie, który uruchamia się po restarcie. Przy wyborze pliku widoczne są tylko foldery oraz pliki .zip i .img."
 verify_signatures = "Weryfikuj podpisy plików zip"
@@ -716,6 +718,7 @@ from_files = "Instalacja pliku"
 system_update = "Aktualizacja systemu"
 security_update = "Aktualizacja zabezpieczeń"
 rescue = "Tryb ratunkowy"
+self = "Zainstaluj Skyward w partycji boot"
 
 [place]
 storage = "Pamięć wewnętrzna"

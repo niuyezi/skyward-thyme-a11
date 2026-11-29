@@ -393,6 +393,7 @@ changed_read = "文件在读取过程中被修改，请重新选择。"
 
 [wlan]
 turn_on_note = "开启后，可连接 WLAN 下载系统更新和 Skyward 新版本。"
+disabled = "此手机的 WLAN 功能已停用，暂时无法在 Recovery 中开启。"
 cant_turn_on = "无法开启 WLAN：{why}"
 turning_on_wlan = "正在开启 WLAN"
 nearby = "选取附近的 WLAN"
@@ -686,6 +687,7 @@ ways = "安装方式"
 choose_in_storage = "选择内部存储中的更新包或镜像"
 choose_on_usb_drive = "选择 U 盘中的更新包或镜像"
 sideload = "在电脑上运行 adb sideload"
+self_note = "把本次从内存启动的镜像写入 boot 分区，让它固化保留。"
 what_with_second_system = "支持安装 A/B 完整更新包、带安装脚本的刷机包和第二系统的安装包，以及刷入分区镜像，包括 sparse 格式的镜像：boot、init_boot、vendor_boot、recovery、dtbo、vbmeta、super 和 super 中逻辑分区的镜像，其他镜像需以分区名称命名，例如 modem.img。系统更新将安装到另一个槽位，重启后从该槽位启动；第二系统安装在 data 分区中，可在「双系统」中切换。选择文件时仅列出文件夹以及 .zip、.img 文件。"
 what = "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入分区镜像，包括 sparse 格式的镜像：boot、init_boot、vendor_boot、recovery、dtbo、vbmeta、super 和 super 中逻辑分区的镜像，其他镜像需以分区名称命名，例如 modem.img。系统更新将安装到另一个槽位，重启后从该槽位启动。选择文件时仅列出文件夹以及 .zip、.img 文件。"
 verify_signatures = "验证刷机包签名"
@@ -701,6 +703,7 @@ from_files = "从文件管理安装"
 system_update = "安装系统更新"
 security_update = "安装安全更新"
 rescue = "救援模式"
+self = "固化 Skyward 到 boot 分区"
 
 [place]
 storage = "内部存储"

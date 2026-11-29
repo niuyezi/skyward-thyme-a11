@@ -21,6 +21,9 @@ pub enum Source {
     Asked { security: bool },
     /// The computer, with `adb rescue`.
     Rescue,
+    /// This recovery itself, packed into its own ramdisk, being written
+    /// into the boot partition from a start in memory.
+    SelfImage,
 }
 
 /// What the system asked of the recovery before it started, as the pages

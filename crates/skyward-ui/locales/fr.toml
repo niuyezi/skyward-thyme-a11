@@ -399,6 +399,7 @@ changed_read = "Le fichier a changé pendant la lecture. Choisissez-le à nouvea
 
 [wlan]
 turn_on_note = "Si cette option est activée, les mises à jour du système et les nouvelles versions de Skyward peuvent être téléchargées en Wi-Fi."
+disabled = "Le Wi-Fi est désactivé sur ce téléphone et ne peut pas être activé dans le recovery."
 cant_turn_on = "Impossible d’activer le Wi-Fi\u00A0: {why}"
 turning_on_wlan = "Activation du Wi-Fi"
 nearby = "Choisir un réseau à proximité"
@@ -696,6 +697,7 @@ ways = "Méthodes d’installation"
 choose_in_storage = "Choisir un package ou une image dans le stockage interne"
 choose_on_usb_drive = "Choisir un package ou une image sur la clé USB"
 sideload = "Exécuter adb sideload sur l’ordinateur"
+self_note = "Écrit dans la partition boot l'image que ce démarrage du recovery exécute depuis la mémoire, pour qu'elle reste."
 what_with_second_system = "Installe les packages OTA complets A/B, les zip flashables munis d’un script d’installation et les packages de seconds systèmes, et flashe les images de partition, y compris au format sparse. Sont reconnues celles de boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super et des partitions logiques de super, ainsi que toute autre dont le fichier porte le nom de sa partition, par exemple modem.img. Une mise à jour du système s’installe dans l’autre slot, qui démarre après un redémarrage\u00A0; un second système s’installe dans la partition data, et «\u00A0Dual boot\u00A0» permet de basculer vers lui. Le choix d’un fichier ne liste que les dossiers et les fichiers .zip et .img."
 what = "Installe les packages OTA complets A/B et les zip flashables munis d’un script d’installation, et flashe les images de partition, y compris au format sparse. Sont reconnues celles de boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super et des partitions logiques de super, ainsi que toute autre dont le fichier porte le nom de sa partition, par exemple modem.img. Une mise à jour du système s’installe dans l’autre slot, qui démarre après un redémarrage. Le choix d’un fichier ne liste que les dossiers et les fichiers .zip et .img."
 verify_signatures = "Vérifier la signature des zip"
@@ -711,6 +713,7 @@ from_files = "Installer depuis Fichiers"
 system_update = "Installer une mise à jour du système"
 security_update = "Installer une mise à jour de sécurité"
 rescue = "Mode de secours"
+self = "Installer Skyward dans la partition boot"
 
 [place]
 storage = "Stockage interne"

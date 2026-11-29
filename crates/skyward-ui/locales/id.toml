@@ -393,6 +393,7 @@ changed_read = "File berubah saat dibaca. Pilih lagi."
 
 [wlan]
 turn_on_note = "Jika aktif, update sistem dan versi baru Skyward dapat didownload melalui Wi-Fi."
+disabled = "WLAN dinonaktifkan di ponsel ini dan tidak dapat dinyalakan di recovery."
 cant_turn_on = "Tidak dapat mengaktifkan Wi-Fi: {why}"
 turning_on_wlan = "Mengaktifkan Wi-Fi"
 nearby = "Pilih jaringan di sekitar"
@@ -686,6 +687,7 @@ ways = "Cara menginstal"
 choose_in_storage = "Pilih paket atau image di penyimpanan internal"
 choose_on_usb_drive = "Pilih paket atau image di drive USB"
 sideload = "Jalankan adb sideload di komputer"
+self_note = "Menulis image yang dijalankan dari memori oleh recovery ini ke partisi boot, agar tetap ada."
 what_with_second_system = "Menginstal paket OTA lengkap A/B, zip flashable yang berisi skrip instalasi, dan paket sistem kedua, serta mem-flash image partisi, termasuk yang berformat sparse: image boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super, dan partisi logis di super, serta image lain yang filenya dinamai sesuai partisinya, misalnya modem.img. Update sistem diinstal ke slot lainnya, yang booting setelah mulai ulang; sistem kedua diinstal ke partisi data, dan Dual boot digunakan untuk beralih ke sistem itu. Saat memilih file, hanya folder serta file .zip dan .img yang ditampilkan."
 what = "Menginstal paket OTA lengkap A/B dan zip flashable yang berisi skrip instalasi, serta mem-flash image partisi, termasuk yang berformat sparse: image boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super, dan partisi logis di super, serta image lain yang filenya dinamai sesuai partisinya, misalnya modem.img. Update sistem diinstal ke slot lainnya, yang booting setelah mulai ulang. Saat memilih file, hanya folder serta file .zip dan .img yang ditampilkan."
 verify_signatures = "Verifikasi tanda tangan zip"
@@ -701,6 +703,7 @@ from_files = "Instal dari Pengelola file"
 system_update = "Instal update sistem"
 security_update = "Instal update keamanan"
 rescue = "Mode rescue"
+self = "Pasang Skyward ke partisi boot"
 
 [place]
 storage = "Penyimpanan internal"

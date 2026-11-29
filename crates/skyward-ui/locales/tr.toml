@@ -396,6 +396,7 @@ changed_read = "Dosya okunurken değişti. Yeniden seçin."
 
 [wlan]
 turn_on_note = "Açıkken sistem güncellemeleri ve Skyward'ın yeni sürümleri Wi-Fi üzerinden indirilebilir."
+disabled = "Bu telefonda Wi-Fi devre dışı ve recovery'de açılamaz."
 cant_turn_on = "Wi-Fi açılamadı: {why}"
 turning_on_wlan = "Wi-Fi açılıyor"
 nearby = "Yakındaki bir ağı seçin"
@@ -691,6 +692,7 @@ ways = "Yükleme yolları"
 choose_in_storage = "Dahili depolamadan paket veya imaj seçin"
 choose_on_usb_drive = "USB bellekten paket veya imaj seçin"
 sideload = "Bilgisayarda adb sideload çalıştırın"
+self_note = "Bu recovery başlangıcının bellekten çalıştırdığı imajı boot bölümüne yazar, böylece kalıcı olur."
 what_with_second_system = "A/B tam OTA paketlerini, yükleme betiği içeren flashlanabilir zip'leri ve ikinci sistem paketlerini yükler; sparse biçimindekiler dahil bölüm imajlarını flashlar: boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super ve super içindeki mantıksal bölümlerin imajları ile dosyası bölümünün adını taşıyan diğer imajlar, örneğin modem.img. Sistem güncellemesi diğer slota yüklenir ve yeniden başlatmadan sonra o slot açılır; ikinci sistem data bölümüne yüklenir ve ona “Çift önyükleme” sayfasından geçilir. Dosya seçerken yalnızca klasörler ile .zip ve .img dosyaları listelenir."
 what = "A/B tam OTA paketlerini ve yükleme betiği içeren flashlanabilir zip'leri yükler; sparse biçimindekiler dahil bölüm imajlarını flashlar: boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super ve super içindeki mantıksal bölümlerin imajları ile dosyası bölümünün adını taşıyan diğer imajlar, örneğin modem.img. Sistem güncellemesi diğer slota yüklenir ve yeniden başlatmadan sonra o slot açılır. Dosya seçerken yalnızca klasörler ile .zip ve .img dosyaları listelenir."
 verify_signatures = "Zip imzalarını doğrula"
@@ -706,6 +708,7 @@ from_files = "Dosya yöneticisinden yükle"
 system_update = "Sistem güncellemesi yükle"
 security_update = "Güvenlik güncellemesi yükle"
 rescue = "Rescue modu"
+self = "Skyward'ı boot bölümüne kur"
 
 [place]
 storage = "Dahili depolama"

@@ -399,6 +399,7 @@ changed_read = "El archivo cambió mientras se leía. Elígelo de nuevo."
 
 [wlan]
 turn_on_note = "Si está activado, las actualizaciones del sistema y las nuevas versiones de Skyward se pueden descargar por Wi-Fi."
+disabled = "El Wi-Fi está desactivado en este teléfono y no se puede activar en el recovery."
 cant_turn_on = "No se pudo activar el Wi-Fi: {why}"
 turning_on_wlan = "Activando el Wi-Fi"
 nearby = "Elige una red cercana"
@@ -696,6 +697,7 @@ ways = "Formas de instalar"
 choose_in_storage = "Elegir paquete o imagen del almacenamiento interno"
 choose_on_usb_drive = "Elegir paquete o imagen de la unidad USB"
 sideload = "Ejecutar adb sideload en la computadora"
+self_note = "Escribe en la partición boot la imagen que este arranque del recovery ejecuta desde memoria, para que permanezca."
 what_with_second_system = "Instala paquetes OTA completos A/B, zips flasheables con script de instalación y paquetes de segundos sistemas, y flashea imágenes de partición, también en formato sparse: las de boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super y las particiones lógicas de super, y cualquier otra cuyo archivo lleve el nombre de su partición, como modem.img. Una actualización del sistema se instala en la otra ranura, que arranca tras reiniciar; un segundo sistema se instala en la partición data, y Arranque dual cambia a él. Al elegir un archivo solo aparecen carpetas y archivos .zip e .img."
 what = "Instala paquetes OTA completos A/B y zips flasheables con script de instalación, y flashea imágenes de partición, también en formato sparse: las de boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super y las particiones lógicas de super, y cualquier otra cuyo archivo lleve el nombre de su partición, como modem.img. Una actualización del sistema se instala en la otra ranura, que arranca tras reiniciar. Al elegir un archivo solo aparecen carpetas y archivos .zip e .img."
 verify_signatures = "Verificar firmas de zips"
@@ -711,6 +713,7 @@ from_files = "Instalar desde Archivos"
 system_update = "Instalar actualización del sistema"
 security_update = "Instalar actualización de seguridad"
 rescue = "Modo de rescate"
+self = "Instalar Skyward en la partición boot"
 
 [place]
 storage = "Almacenamiento interno"

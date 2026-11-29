@@ -458,6 +458,7 @@ changed_read = "The file changed while it was read. Choose it again."
 
 [wlan]
 turn_on_note = "When on, system updates and new versions of Skyward can download over Wi-Fi."
+disabled = "Wi-Fi is disabled on this phone and cannot be turned on in the recovery."
 cant_turn_on = "Couldn't turn on Wi-Fi: {why}"
 turning_on_wlan = "Turning on Wi-Fi"
 nearby = "Choose a nearby network"
@@ -782,6 +783,7 @@ ways = "Ways to install"
 choose_in_storage = "Choose a package or image in internal storage"
 choose_on_usb_drive = "Choose a package or image on the USB drive"
 sideload = "Run adb sideload on the computer"
+self_note = "Writes the image this recovery start runs from memory into the boot partition, so that it stays."
 what_with_second_system = "Installs A/B full OTA packages, flashable zips with an install script and second systems' packages, and flashes partition images, sparse ones included: those of boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super and the logical partitions in super, and any other named after its partition, such as modem.img. A system update installs to the other slot, which starts after a reboot; a second system installs into the data partition, and Dual boot switches to it. Choosing a file lists only folders and .zip and .img files."
 what = "Installs A/B full OTA packages and flashable zips with an install script, and flashes partition images, sparse ones included: those of boot, init_boot, vendor_boot, recovery, dtbo, vbmeta, super and the logical partitions in super, and any other named after its partition, such as modem.img. A system update installs to the other slot, which starts after a reboot. Choosing a file lists only folders and .zip and .img files."
 verify_signatures = "Verify zip signatures"
@@ -799,6 +801,7 @@ from_files = "Install from File manager"
 system_update = "Install a system update"
 security_update = "Install a security update"
 rescue = "Rescue mode"
+self = "Install Skyward to the boot partition"
 
 # What a place is called at the top of its folders.
 [place]

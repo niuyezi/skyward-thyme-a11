@@ -34,6 +34,10 @@ pub mod ramdisk {
     pub const TASK_PROFILES: &str = "system/etc/task_profiles.json";
     /// The init rules that set up file transfer's USB function.
     pub const MTP_RC: &str = "system/etc/init/skyward-mtp.rc";
+    /// This recovery's own image, as it was packed into its ramdisk, so
+    /// that a start from memory can write it into the boot partition: a
+    /// gzip file, which the recovery unpacks before it is installed.
+    pub const SELF_IMAGE: &str = "skyward/self.img.gz";
 
     /// Whether the running root is Skyward's recovery ramdisk.
     pub fn in_recovery() -> bool {
@@ -129,6 +133,11 @@ pub struct Wlan {
     /// The page the stock system asks over plain HTTP to tell whether a
     /// network reaches the internet, which answers 204 with nothing.
     pub probe: String,
+    /// The WLAN is shown but cannot be turned on: the driver restarts the
+    /// phone, or is otherwise not safe to bring up yet. The page says so
+    /// instead of starting anything.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// A value written to a file, such as a switch in sysfs.

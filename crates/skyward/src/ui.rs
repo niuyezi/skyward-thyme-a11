@@ -47,7 +47,7 @@ use skyward_ui::{Canvas, Fonts, Lang, Surface};
 use skyward_vab::{Merge, Standing};
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,6 +74,12 @@ const REST: Duration = Duration::from_secs(5);
 /// own folder, and where in internal storage the others do.
 const TMP_LOGS: &str = "/skyward/run/logs";
 const STORAGE_LOGS: &str = "Skyward/logs";
+
+/// A copy of this recovery's own image in its ramdisk, packed by
+/// skyward-pack with `--embed`, and where its unpacked image waits to be
+/// installed from a start in memory.
+const SELF_GZ: &str = "/skyward/self.img.gz";
+const SELF_IMG: &str = "/skyward/run/self.img";
 
 /// The folder of internal storage the system saves its own screenshots in,
 /// which the gallery shows as its screenshots, and where in the recovery
@@ -359,6 +365,31 @@ fn in_place(place: Place, path: &str) -> PathBuf {
     } else {
         top.join(path)
     }
+}
+
+/// Unpack the copy of this recovery's own image its ramdisk carries into
+/// the recovery service's own folder, where the installer reads it from.
+/// The copy is exactly what a partition would hold, footer and all, so
+/// writing it into the boot partition leaves the phone as if the image had
+/// been flashed from the computer.
+fn unpack_self_image() -> Result<()> {
+    let gz = fs::File::open(SELF_GZ).with_context(|| format!("open {SELF_GZ}"))?;
+    let mut read = flate2::read::GzDecoder::new(gz);
+    if let Some(parent) = Path::new(SELF_IMG).parent() {
+        fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
+    }
+    let mut out = fs::File::create(SELF_IMG).with_context(|| format!("write {SELF_IMG}"))?;
+    let mut buf = [0u8; 1 << 20];
+    loop {
+        let n = read.read(&mut buf).context("read the image packed in the ramdisk")?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).context("write the image unpacked")?;
+    }
+    out.sync_all().context("the image unpacked does not reach the disk")?;
+    let _ = skyward_sys::kmsg(&format!("the image packed in the ramdisk is unpacked at {SELF_IMG}"));
+    Ok(())
 }
 
 /// Save the logs chosen into a folder of their own in `into`, named by when
@@ -1386,6 +1417,10 @@ impl<'a> Pages<'a> {
             }
         };
         app.state.phone_logs = cfg.wipe.logs.len();
+        // A recovery built with its own image packed in its ramdisk (by
+        // skyward-pack with `--embed`) offers to write itself into the boot
+        // partition, which is how a start from memory is made permanent.
+        app.state.self_image = Path::new(SELF_GZ).exists();
         // Skyward lives in a recovery partition of each slot where the phone
         // has them, and the install page then offers to keep it there. Such a
         // phone holds a second system where it also has boot and init_boot
@@ -1587,14 +1622,21 @@ impl<'a> Pages<'a> {
         }
         // The WLAN starts off. Without the bundle of the vendor interface's
         // libraries the supplicant does not start, and the WLAN page says why.
+        // A WLAN the configuration marks disabled is shown but nothing is
+        // started for it: the page says it cannot be turned on, and the
+        // switch does nothing, so that a driver that restarts the phone is
+        // never loaded.
         if let Some(w) = &cfg.wlan {
             self.app.state.wlan = Some(Wlan::default());
-            let modules = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
-            let libraries = secure::libraries().unwrap_or_else(|e| {
-                let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
-                None
-            });
-            self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+            self.app.state.wlan_disabled = w.disabled;
+            if !w.disabled {
+                let modules = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
+                let libraries = secure::libraries().unwrap_or_else(|e| {
+                    let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
+                    None
+                });
+                self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+            }
         }
         self.scanned_at = Instant::now();
         self.app.state.update_server = cfg.update.is_some();
@@ -2578,6 +2620,17 @@ impl Pages<'_> {
             Effect::InstallPath(path) => {
                 if self.may_install(now)? {
                     self.installer = Some(Installer::open(PathBuf::from(path), detach(self.programs.to_vec()), install_options(&self.app))?);
+                }
+            }
+            Effect::InstallSelf => {
+                if self.may_install(now)? {
+                    // Unpack the copy of this recovery's own image its ramdisk
+                    // carries, then install it as a file: the image is
+                    // recognized, its partition and slots picked, and it is
+                    // written into the boot partition and read back, as a
+                    // flashed image is.
+                    unpack_self_image()?;
+                    self.installer = Some(Installer::open(PathBuf::from(SELF_IMG), detach(self.programs.to_vec()), install_options(&self.app))?);
                 }
             }
             Effect::Flash { partition, place, pick } => {

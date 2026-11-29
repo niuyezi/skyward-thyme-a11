@@ -40,8 +40,13 @@ impl App {
                 }
             }
             // The switch moves at once; the runtime then tells how the WLAN
-            // came up, or went off.
+            // came up, or went off. A WLAN the configuration marks disabled
+            // is only shown: the switch says it cannot be turned on, and
+            // nothing is started.
             Action::Toggle(Switch::Wlan) => {
+                if self.state.wlan_disabled {
+                    return self.say(self.state.lang.pick(texts::wlan::DISABLED), now);
+                }
                 let w = self.state.wlan.as_mut().expect("the WLAN switch shows on a phone whose WLAN is brought up");
                 let on = matches!(w.power, Power::Off | Power::Failed(_));
                 *w = Wlan { power: if on { Power::Starting } else { Power::Off }, ..Wlan::default() };
@@ -118,6 +123,18 @@ impl App {
                         self.open(Screen::Installing);
                     }
                     return vec![Effect::Sideload];
+                }
+                _ => self.say(l.pick(INSTALL_UNFINISHED), now),
+            },
+            Action::InstallSelf => match self.state.install {
+                Install::Idle | Install::Finished { .. } if self.state.self_image => {
+                    self.begin_install(Install::Starting, Source::SelfImage, None);
+                    if self.screen() == Screen::Installing {
+                        self.refresh();
+                    } else {
+                        self.open(Screen::Installing);
+                    }
+                    return vec![Effect::InstallSelf];
                 }
                 _ => self.say(l.pick(INSTALL_UNFINISHED), now),
             },

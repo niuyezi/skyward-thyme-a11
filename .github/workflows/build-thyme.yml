@@ -125,6 +125,7 @@ jobs:
             --mono-license resources/fonts/KirkMono-OFL.txt \
             --partition boot \
             --as-boot \
+            --embed \
             --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
@@ -135,6 +136,9 @@ jobs:
           tools/skyward-pack list "out/$NAME.img" | tail -5
           echo "--- footer ---"
           tail -c 64 "out/$NAME.img" | head -c 4; echo
+          echo "--- the image packed in its own ramdisk ---"
+          tools/skyward-pack list "out/$NAME.img" | grep self.img.gz
+          ls -l "out/$NAME.img"
 
       - name: Zip the image
         working-directory: out

@@ -393,6 +393,7 @@ changed_read = "檔案在讀取過程中被修改，請重新選擇。"
 
 [wlan]
 turn_on_note = "開啟後，可連接 Wi-Fi 下載系統更新和 Skyward 新版本。"
+disabled = "此手機的 WLAN 功能已停用，暫時無法在 Recovery 中開啟。"
 cant_turn_on = "無法開啟 Wi-Fi：{why}"
 turning_on_wlan = "正在開啟 Wi-Fi"
 nearby = "選擇附近的 Wi-Fi 網路"
@@ -686,6 +687,7 @@ ways = "安裝方式"
 choose_in_storage = "選擇內部儲存空間中的更新檔或映像檔"
 choose_on_usb_drive = "選擇 USB 隨身碟中的更新檔或映像檔"
 sideload = "在電腦上執行 adb sideload"
+self_note = "把本次從記憶體啟動的鏡像寫入 boot 分區，讓它固化保留。"
 what_with_second_system = "支援安裝 A/B 完整更新檔、帶有安裝指令碼的刷機包和第二系統的安裝檔，以及刷入分割區映像檔，包括 sparse 格式的映像檔：boot、init_boot、vendor_boot、recovery、dtbo、vbmeta、super 和 super 中邏輯分割區的映像檔，其他映像檔需以分割區名稱命名，例如 modem.img。系統更新將安裝到另一個槽位，重新啟動後從該槽位啟動；第二系統安裝在 data 分割區中，可在「雙系統」中切換。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。"
 what = "支援安裝 A/B 完整更新檔和帶有安裝指令碼的刷機包，以及刷入分割區映像檔，包括 sparse 格式的映像檔：boot、init_boot、vendor_boot、recovery、dtbo、vbmeta、super 和 super 中邏輯分割區的映像檔，其他映像檔需以分割區名稱命名，例如 modem.img。系統更新將安裝到另一個槽位，重新啟動後從該槽位啟動。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。"
 verify_signatures = "驗證刷機包簽章"
@@ -701,6 +703,7 @@ from_files = "從檔案管理安裝"
 system_update = "安裝系統更新"
 security_update = "安裝安全性更新"
 rescue = "救援模式"
+self = "固化 Skyward 到 boot 分區"
 
 [place]
 storage = "內部儲存空間"

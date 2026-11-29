@@ -255,6 +255,9 @@ pub enum Action {
     Pattern,
     /// Start receiving a package over USB.
     Sideload,
+    /// Install this recovery's own image, packed in its ramdisk, into the
+    /// boot partition.
+    InstallSelf,
     /// Send the image to one of the partitions it fits.
     FlashPartition(usize),
     /// Send the image to these slots.
@@ -441,6 +444,9 @@ pub enum Effect {
     /// Start installing the file at this full path, opened in the file
     /// manager, telling how it goes as [`Effect::Sideload`] does.
     InstallPath(String),
+    /// Unpack this recovery's own image from its ramdisk and install it,
+    /// telling how it goes as [`Effect::Sideload`] does.
+    InstallSelf,
     /// Write the image the installer holds to `partition`, which lies in
     /// `place`, in the slots `pick` means there.
     Flash { partition: String, place: FlashPlace, pick: Pick },
