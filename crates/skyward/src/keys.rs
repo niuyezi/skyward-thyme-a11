@@ -113,6 +113,46 @@ fn drive(driver: &Driver, modules: &[PathBuf]) -> Result<()> {
     skyward_sys::kmsg(&format!("{} is given the owner its phone describes", driver.node))
 }
 
+/// The node Qualcomm's listener program opens, and the node its secure
+/// world's calls are carried over, with the owner and mode the phone's own
+/// rules for its nodes give them: `system` with the `drmrpc` group for the
+/// one, readable by `system` for the other.
+///
+/// The listener program drops to `system` once it starts, and a node the
+/// kernel made as `root:root` with mode 0600 is then one it may open but
+/// not call: the kernel checks the caller's account on every call, not the
+/// account it was opened under, so registering the listeners the secure
+/// world calls back through fails and the program ends up with none of
+/// them. The phone's own init gives these nodes these owners through its
+/// rules for its devices; a recovery reads the phone's scripts but not
+/// those rules, so it gives them here, before the program starts.
+const LISTENER_NODES: [(&str, &str, &str, u32); 2] = [
+    ("/dev/qseecom", "system", "drmrpc", 0o660),
+    ("/dev/ion", "system", "system", 0o644),
+];
+
+/// Give the nodes the listener program opens the owner and mode the
+/// phone's own rules give them, where the recovery has them at all: a node
+/// the phone's init made already carries them, and one it did not make yet
+/// is given them when it appears.
+fn open_listener_nodes() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    use skyward_sys::ueventd;
+    let known = ueventd::accounts(&ueventd::PASSWD_FILES.iter().chain(&ueventd::GROUP_FILES).copied().collect::<Vec<_>>());
+    for (node, user, group, mode) in LISTENER_NODES {
+        let path = Path::new(node);
+        if !path.exists() {
+            continue;
+        }
+        let uid = ueventd::account(&known, user).with_context(|| format!("the phone has no account named {user}"))?;
+        let gid = ueventd::account(&known, group).with_context(|| format!("the phone has no group named {group}"))?;
+        std::os::unix::fs::chown(path, Some(uid), Some(gid)).with_context(|| format!("give {node} to {user}:{group}"))?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).with_context(|| format!("set {node} to {mode:o}"))?;
+        skyward_sys::kmsg(&format!("{node} is given to {user}:{group} with mode {mode:o}, as the phone's own rules give it"))?;
+    }
+    Ok(())
+}
+
 /// Do `steps` in order: start each program and wait until it is ready,
 /// load the driver of the chip a secure element is in where one stands
 /// among them, from the `modules` folders, and serve the secure element
@@ -123,7 +163,16 @@ fn drive(driver: &Driver, modules: &[PathBuf]) -> Result<()> {
 pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
     for step in steps {
         match step {
-            Step::Start(program) => crate::services::start(std::slice::from_ref(program.as_ref()), None)?,
+            Step::Start(program) => {
+                // Qualcomm's listener program drops to `system` as it
+                // starts, and the nodes it calls the secure world over are
+                // the kernel's own until the phone's rules give them over;
+                // the recovery gives them over before it starts it.
+                if program.service.path.ends_with("qseecomd") {
+                    open_listener_nodes()?;
+                }
+                crate::services::start(std::slice::from_ref(program.as_ref()), None)?
+            }
             Step::Drive(driver) => drive(driver, modules)?,
             Step::ServeElements => {
                 let readers = skyward_omapi::start()?;
