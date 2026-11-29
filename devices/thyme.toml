@@ -26,8 +26,8 @@ refresh_hz = 60
 # looking low against the hole rather than centred on it; the clock is
 # lifted a little to sit beside the hole's middle, and a little further
 # up and right to sit centred under the hole's middle.
-clock_x_dp = 66.0
-clock_y_dp = -4.5
+clock_x_dp = 65.7
+clock_y_dp = -4.0
 
 [modules]
 # A phone whose kernel is 4.19, before GKI: its modules are all on the
@@ -112,7 +112,7 @@ server = "https://update.miui.com/updates/miotaV3.php"
 # 17 Ultra's, which were felt on that phone's motor.
 [haptics]
 resonance = "/sys/class/input/input3/device/f0_value"
-strength = { lightest = 0.25, strongest = 0.75 }
+strength = { lightest = 0.45, strongest = 1.0 }
 
 # The partitions a backup of the baseband and EFS takes: the baseband's
 # settings, with the IMEI, and the sensors' calibration. And what of the

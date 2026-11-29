@@ -741,8 +741,11 @@ const DIM_MS: u64 = 7000;
 /// set is.
 const DIM_DROP: f32 = 0.04;
 const DIM_CEILING: f32 = 0.05;
-/// The lowest brightness the slider sets.
-const MIN_BRIGHTNESS: f32 = 0.02;
+/// The lowest brightness the slider sets. The stock system's own slider
+/// reaches lower than the two hundredths this once was, and a panel lit
+/// at night is easier on the eyes the closer it comes to what the stock
+/// system's lowest level shows.
+const MIN_BRIGHTNESS: f32 = 0.005;
 /// How much of a slider's span a volume key moves it.
 const SLIDER_STEP: f32 = 0.1;
 /// Where both sliders start: one step of the keys from their left end.
