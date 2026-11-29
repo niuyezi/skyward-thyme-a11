@@ -468,7 +468,7 @@ fn started(phone: &Phone, program: &Program, ready: Ready, registers: Vec<String
         registers,
         ready_hardware_service,
         when: None,
-        user: "root".to_string(),
+        user: Some("root".to_string()),
         groups: Vec::new(),
         capabilities: program.capabilities.clone().unwrap_or_default(),
     };
