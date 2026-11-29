@@ -32,7 +32,7 @@ on:
       base_sha256:
         description: SHA-256 of the TWRP base image, in lowercase hex
         required: true
-        default: ""
+        default: c2efe7e19cdba6fe083c2c0e711a85b3b9bc76ebc04e16afa85dc47ae2bbc508
       cmdline:
         description: Command line for the image header, e.g. androidboot.force_normal_boot=0
         required: false
