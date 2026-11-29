@@ -1135,7 +1135,7 @@ pub fn data_failed(l: Lang, why: &str) -> String {
     // secure world answers with are matched wherever they lie in what it
     // said, since what reaches the page carries the words of every part
     // the call went through.
-    const SAID: [(&str, fn(Lang) -> &str); 8] = [
+    const SAID: [(&str, fn(Lang) -> &'static str); 8] = [
         ("the other side is gone", |l| l.pick(texts::decrypt::KEY_SERVICE_GONE)),
         ("is not running; the phone's key service has to be started first", |l| l.pick(texts::decrypt::KEY_SERVICE_GONE)),
         ("the key service refused the call with its error -8", |l| l.pick(texts::decrypt::KEY_REFUSED)),
