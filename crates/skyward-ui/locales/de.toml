@@ -708,7 +708,7 @@ from_files = "Aus dem Dateimanager installieren"
 system_update = "Systemupdate installieren"
 security_update = "Sicherheitsupdate installieren"
 rescue = "Rettungsmodus"
-self = "Skyward einbinden"
+self_image = "Skyward einbinden"
 
 [place]
 storage = "Interner Speicher"

@@ -865,7 +865,7 @@ fn install_title(l: Lang, source: Source) -> &'static str {
         Source::Asked { security: false } => title::SYSTEM_UPDATE,
         Source::Asked { security: true } => title::SECURITY_UPDATE,
         Source::Rescue => title::RESCUE,
-        Source::SelfImage => title::SELF,
+        Source::SelfImage => title::SELF_IMAGE,
     })
 }
 

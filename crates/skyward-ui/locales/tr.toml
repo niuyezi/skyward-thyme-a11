@@ -708,7 +708,7 @@ from_files = "Dosya yöneticisinden yükle"
 system_update = "Sistem güncellemesi yükle"
 security_update = "Güvenlik güncellemesi yükle"
 rescue = "Rescue modu"
-self = "Skyward'ı boot bölümüne kur"
+self_image = "Skyward'ı boot bölümüne kur"
 
 [place]
 storage = "Dahili depolama"

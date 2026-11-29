@@ -713,7 +713,7 @@ from_files = "Instalar pelo Gerenciador de arquivos"
 system_update = "Instalar atualização do sistema"
 security_update = "Instalar atualização de segurança"
 rescue = "Modo de resgate"
-self = "Instalar o Skyward na partição boot"
+self_image = "Instalar o Skyward na partição boot"
 
 [place]
 storage = "Armazenamento interno"

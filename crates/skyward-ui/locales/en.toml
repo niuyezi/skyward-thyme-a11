@@ -801,7 +801,7 @@ from_files = "Install from File manager"
 system_update = "Install a system update"
 security_update = "Install a security update"
 rescue = "Rescue mode"
-self = "Install Skyward to the boot partition"
+self_image = "Install Skyward to the boot partition"
 
 # What a place is called at the top of its folders.
 [place]

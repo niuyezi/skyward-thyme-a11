@@ -718,7 +718,7 @@ from_files = "Instalacja pliku"
 system_update = "Aktualizacja systemu"
 security_update = "Aktualizacja zabezpieczeń"
 rescue = "Tryb ratunkowy"
-self = "Zainstaluj Skyward w partycji boot"
+self_image = "Zainstaluj Skyward w partycji boot"
 
 [place]
 storage = "Pamięć wewnętrzna"

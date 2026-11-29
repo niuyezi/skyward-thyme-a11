@@ -703,7 +703,7 @@ from_files = "ファイルマネージャーからインストール"
 system_update = "システムアップデートをインストール"
 security_update = "セキュリティアップデートをインストール"
 rescue = "レスキューモード"
-self = "Skywardをbootパーティションに書き込む"
+self_image = "Skywardをbootパーティションに書き込む"
 
 [place]
 storage = "内部ストレージ"

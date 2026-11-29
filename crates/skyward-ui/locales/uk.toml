@@ -718,7 +718,7 @@ from_files = "Встановити з файлового менеджера"
 system_update = "Встановити оновлення системи"
 security_update = "Встановити оновлення безпеки"
 rescue = "Режим порятунку"
-self = "Установити Skyward у розділ boot"
+self_image = "Установити Skyward у розділ boot"
 
 [place]
 storage = "Внутрішня пам’ять"

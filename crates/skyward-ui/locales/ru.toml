@@ -718,7 +718,7 @@ from_files = "Установка из «Проводника»"
 system_update = "Установка обновления системы"
 security_update = "Установка обновления безопасности"
 rescue = "Режим спасения"
-self = "Установить Skyward в раздел boot"
+self_image = "Установить Skyward в раздел boot"
 
 [place]
 storage = "Внутренняя память"

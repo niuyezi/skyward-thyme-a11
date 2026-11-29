@@ -703,7 +703,7 @@ from_files = "從檔案管理安裝"
 system_update = "安裝系統更新"
 security_update = "安裝安全性更新"
 rescue = "救援模式"
-self = "固化 Skyward 到 boot 分區"
+self_image = "固化 Skyward 到 boot 分區"
 
 [place]
 storage = "內部儲存空間"

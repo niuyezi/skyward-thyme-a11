@@ -703,7 +703,7 @@ from_files = "Instal dari Pengelola file"
 system_update = "Instal update sistem"
 security_update = "Instal update keamanan"
 rescue = "Mode rescue"
-self = "Pasang Skyward ke partisi boot"
+self_image = "Pasang Skyward ke partisi boot"
 
 [place]
 storage = "Penyimpanan internal"

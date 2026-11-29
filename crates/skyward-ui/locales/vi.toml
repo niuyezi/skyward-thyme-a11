@@ -708,7 +708,7 @@ from_files = "Cài từ Quản lý tệp"
 system_update = "Cài bản cập nhật hệ thống"
 security_update = "Cài bản cập nhật bảo mật"
 rescue = "Chế độ cứu hộ"
-self = "Cài Skyward vào phân vùng boot"
+self_image = "Cài Skyward vào phân vùng boot"
 
 [place]
 storage = "Bộ nhớ trong"
