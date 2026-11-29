@@ -21,11 +21,11 @@ refresh_hz = 60
 # clock starts by default; the clock starts to the right of the hole. The
 # hole's right edge reaches about 150 px from the left edge at 440 dpi,
 # which is 55 dp; the clock starts a little past that so the first digit
-# is clear of the hole rather than clipping into it. The clock keeps the
-# bar's own line: its vertical offset is 0, so the clock and the marks on
-# the right stand where the stock bar puts them, not a little below.
+# is clear of the hole rather than clipping into it. The bar's own line
+# sits a little low for this panel, so the clock and the marks on the
+# right are lifted a few dp above it.
 clock_x_dp = 65.7
-clock_y_dp = 0.0
+clock_y_dp = -3.0
 
 [modules]
 # A phone whose kernel is 4.19, before GKI: its modules are all on the

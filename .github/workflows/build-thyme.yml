@@ -25,6 +25,14 @@ on:
         description: SHA-256 of that image, in lowercase hex
         required: true
         default: ""
+      base_asset:
+        description: URL of the TWRP base image whose init boots straight into the recovery
+        required: true
+        default: https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme.img
+      base_sha256:
+        description: SHA-256 of the TWRP base image, in lowercase hex
+        required: true
+        default: ""
       cmdline:
         description: Command line for the image header, e.g. androidboot.force_normal_boot=0
         required: false
@@ -109,6 +117,28 @@ jobs:
           echo "---"
           tools/skyward-pack cat stock/boot.img prop.default | grep -E '^ro\.(build|system|vendor)\.' | head -20 || true
 
+      - name: Fetch the TWRP base image
+        env:
+          BASE_URL: ${{ inputs.base_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme.img' }}
+        run: |
+          mkdir -p base
+          curl -fL --retry 3 --retry-delay 5 -o base/twrp.img "$BASE_URL"
+          ls -l base/twrp.img
+
+      - name: Check the base image's SHA-256
+        env:
+          WANT: ${{ inputs.base_sha256 }}
+        run: |
+          got=$(sha256sum base/twrp.img | cut -d' ' -f1)
+          echo "sha256 = $got"
+          if [ -n "$WANT" ]; then
+            echo "$WANT  base/twrp.img" | sha256sum --check --status \
+              || { echo "::error::the base's SHA-256 is $got, not $WANT"; exit 1; }
+            echo "the SHA-256 is the one given"
+          else
+            echo "::warning::no SHA-256 given for the base; the image was not checked"
+          fi
+
       - name: Pack Skyward onto the boot partition
         id: pack
         run: |
@@ -117,6 +147,7 @@ jobs:
           mkdir -p out
           tools/skyward-pack recovery \
             --stock stock/boot.img \
+            --twrp-base base/twrp.img \
             --binary tools/skyward \
             --system-init tools/system-init \
             --config devices/thyme.toml \
@@ -124,7 +155,6 @@ jobs:
             --mono resources/fonts/KirkMono-Regular.ttf \
             --mono-license resources/fonts/KirkMono-OFL.txt \
             --partition boot \
-            --as-boot \
             --embed \
             --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -136,21 +166,23 @@ jobs:
           tools/skyward-pack list "out/$NAME.img" | tail -5
           echo "--- footer ---"
           tail -c 64 "out/$NAME.img" | head -c 4; echo
-          echo "--- the image packed in its own ramdisk ---"
+          echo "--- Skyward replaced the base's recovery program ---"
+          tools/skyward-pack list "out/$NAME.img" | grep -E 'system/bin/recovery|skyward/device.toml|skyward/system-init'
+          echo "--- the image carries itself, for the install page ---"
           tools/skyward-pack list "out/$NAME.img" | grep self.img.gz
           ls -l "out/$NAME.img"
 
-      - name: Zip the image
-        working-directory: out
+      # One image only: the flashable .img. Its SHA-256 is printed in the run
+      # log, and a zipped copy is not kept, so the artifact is what a phone
+      # takes and nothing else.
+      - name: Record the image's SHA-256
         env:
           NAME: ${{ steps.pack.outputs.name }}
-        run: |
-          zip -9 "$NAME.zip" "$NAME.img"
-          sha256sum "$NAME.img" "$NAME.zip" | tee SHA256SUMS
+        run: sha256sum "out/$NAME.img" | tee "out/$NAME.sha256"
 
       - uses: actions/upload-artifact@v7
         with:
           name: skyward-thyme
-          path: out/
+          path: out/*.img
           if-no-files-found: error
           retention-days: 30

@@ -101,6 +101,18 @@ enum Cmd {
         /// in, so the copy is exactly what a partition would hold.
         #[arg(long)]
         embed: bool,
+        /// Build on a third-party recovery's own init and userspace rather
+        /// than the stock boot image's, taking the ramdisk from the image
+        /// named here and replacing only its recovery program with Skyward
+        /// and adding Skyward's own files. This is how a phone whose
+        /// bootloader and stock init hand a flashed or booted image to the
+        /// installed system instead of the recovery, as Xiaomi's does on
+        /// thyme, comes up in Skyward from `fastboot boot` with no key
+        /// held and no misc write: the third-party init the base carries
+        /// already tells a recovery start from a system start the way the
+        /// bootloader's own flags ask. `--stock` is then unused.
+        #[arg(long)]
+        twrp_base: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -159,16 +171,22 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, embed, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, embed, twrp_base, out } => {
+            // The image whose ramdisk is the base: a third-party recovery's
+            // own when one is named, the stock boot image otherwise.
+            let base = twrp_base.as_ref().unwrap_or(&stock);
             let size = partition_size(&stock)?;
-            let mut img = BootImage::read(&stock)?;
+            let mut img = BootImage::read(base)?;
             // The ramdisk is written back compressed the way the phone's own
             // kernel reads it: gzip on a 4.19 kernel that has no LZ4.
             let compression = Compression::of(&img.ramdisk);
             let mut rd = Ramdisk::decode(&img.ramdisk)?;
             // A stock recovery ramdisk has no third-party tree; refuse to build
-            // on top of another custom recovery.
-            if let Some(e) = rd.entries.iter().find(|e| e.name == "FFiles" || e.name.starts_with("twres")) {
+            // on top of another custom recovery, unless that tree is the very
+            // base this build replaces the recovery of.
+            if twrp_base.is_none()
+                && let Some(e) = rd.entries.iter().find(|e| e.name == "FFiles" || e.name.starts_with("twres"))
+            {
                 anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
             }
             let read = |p: &PathBuf| std::fs::read(p).with_context(|| format!("read {}", p.display()));
@@ -217,13 +235,20 @@ fn main() -> Result<()> {
             // the properties the system runs with come from the system's own
             // partitions. Only the recovery, which keeps this root, reads
             // what is written here.
-            let stock_props = &rd
-                .find(paths::PROP_DEFAULT)
-                .with_context(|| format!("{} is not in the ramdisk", paths::PROP_DEFAULT))?
-                .data;
-            let mut props = without(stock_props, &BUILD_VERSION);
-            props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
-            rd.replace(paths::PROP_DEFAULT, props)?;
+            //
+            // A third-party base already carries these properties, written
+            // by its own build for a recovery that keeps this root, so the
+            // file is left as it is there and the device's own line is not
+            // written.
+            if twrp_base.is_none() {
+                let stock_props = &rd
+                    .find(paths::PROP_DEFAULT)
+                    .with_context(|| format!("{} is not in the ramdisk", paths::PROP_DEFAULT))?
+                    .data;
+                let mut props = without(stock_props, &BUILD_VERSION);
+                props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
+                rd.replace(paths::PROP_DEFAULT, props)?;
+            }
             img.ramdisk = rd.encode_with(compression)?;
             // A command line written here is the bootloader's to add to its
             // own, and none of the stock one's is dropped: the phone's
