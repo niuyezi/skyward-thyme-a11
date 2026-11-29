@@ -114,6 +114,12 @@ impl StoredKey {
         service.authorizations(blob, &self.app_id(&[]))
     }
 
+    /// The key service's own blob the key is wrapped by, where it is
+    /// wrapped by the key service at all.
+    pub fn key_blob(&self) -> Option<&[u8]> {
+        self.key_blob.as_deref()
+    }
+
     /// The key itself.
     pub fn unwrap<K: Decryptor>(&self, how: Unwrap<K>) -> Result<Vec<u8>> {
         if self.encrypted.len() < NONCE_BYTES + TAG_BYTES {

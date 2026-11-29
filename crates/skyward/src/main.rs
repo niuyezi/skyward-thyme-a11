@@ -181,6 +181,11 @@ enum Cmd {
         /// as profile_key_name_decrypt_999.
         #[arg(long)]
         alias: Option<String>,
+        /// Ask the key service to hand the key over as raw bytes, the way
+        /// the phone's own storage code asks for a key the storage
+        /// hardware holds, and print how long an answer came.
+        #[arg(long)]
+        export: bool,
     },
     /// Say what the phone's credential service answers, which takes no
     /// credential and changes nothing.
@@ -348,7 +353,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Keymint { key, alias } => {
+        Cmd::Keymint { key, alias, export } => {
             let binder = skyward_binder::driver::Binder::open()?;
             let hardware = skyward_binder::driver::Binder::hardware()?;
             let service = skyward_crypto::keymint::KeyMint::open(&binder, &hardware)?;
@@ -367,6 +372,17 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             let stored = skyward_crypto::keystore::StoredKey::load(&key)?;
+            if export {
+                // The way the phone's own storage code asks for a key the
+                // storage hardware holds: nothing is bound to the ask, and
+                // what comes back is the key wrapped for this start only.
+                let blob = stored.key_blob().context("this key is wrapped by a secret, not by the key service")?;
+                match service.ephemeral_storage_key(blob) {
+                    Ok(raw) => println!("the key service handed over {} bytes for this start", raw.len()),
+                    Err(e) => println!("the key service would not hand the key over: {e:#}"),
+                }
+                return Ok(());
+            }
             for (tag, value) in stored.authorizations(&service)? {
                 println!("  tag {tag} = {value}");
             }

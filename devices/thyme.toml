@@ -27,7 +27,7 @@ refresh_hz = 60
 # lifted a little to sit beside the hole's middle, and a little further
 # up and right to sit centred under the hole's middle.
 clock_x_dp = 66.0
-clock_y_dp = -5.5
+clock_y_dp = -4.5
 
 [modules]
 # A phone whose kernel is 4.19, before GKI: its modules are all on the
