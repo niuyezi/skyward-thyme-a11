@@ -197,7 +197,14 @@ fn main() -> Result<()> {
             // until it points here; the recovery binary is each of them.
             let (_, recovery) = paths::RECOVERY.rsplit_once('/').expect("the recovery binary is in a folder");
             for command in paths::COMMANDS {
-                rd.link(command, recovery)?;
+                // A third-party base may carry its own program of the same
+                // name, as TWRP's does for avbctl: the recovery binary is
+                // what these commands are, so a plain file there gives way
+                // to the link.
+                if rd.link(command, recovery).is_err() {
+                    rd.remove_tree(command)?;
+                    rd.link(command, recovery)?;
+                }
             }
             rd.add(paths::SYSTEM_INIT, 0o755, read(&system_init)?)?;
             rd.add(paths::CONFIG, 0o644, read(&config)?)?;
