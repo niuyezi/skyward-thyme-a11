@@ -45,7 +45,8 @@ impl App {
             // nothing is started.
             Action::Toggle(Switch::Wlan) => {
                 if self.state.wlan_disabled {
-                    return self.say(self.state.lang.pick(texts::wlan::DISABLED), now);
+                    self.say(self.state.lang.pick(texts::wlan::DISABLED), now);
+                    return Vec::new();
                 }
                 let w = self.state.wlan.as_mut().expect("the WLAN switch shows on a phone whose WLAN is brought up");
                 let on = matches!(w.power, Power::Off | Power::Failed(_));
