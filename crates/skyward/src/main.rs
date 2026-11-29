@@ -186,6 +186,12 @@ enum Cmd {
         /// hardware holds, and print how long an answer came.
         #[arg(long)]
         export: bool,
+        /// Reach the key service without agreeing the shared HMAC key with
+        /// it first, to tell apart a service that refuses every blob because
+        /// the agreement went wrong from one that refuses them for another
+        /// reason.
+        #[arg(long)]
+        no_agree: bool,
     },
     /// Say what the phone's credential service answers, which takes no
     /// credential and changes nothing.
@@ -353,10 +359,13 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Keymint { key, alias, export } => {
+        Cmd::Keymint { key, alias, export, no_agree } => {
             let binder = skyward_binder::driver::Binder::open()?;
             let hardware = skyward_binder::driver::Binder::hardware()?;
-            let service = skyward_crypto::keymint::KeyMint::open(&binder, &hardware)?;
+            let service = match no_agree {
+                true => skyward_crypto::keymint::KeyMint::open_without_agreement(&binder, &hardware)?,
+                false => skyward_crypto::keymint::KeyMint::open(&binder, &hardware)?,
+            };
             let hw = service.hardware()?;
             println!("keymint {} version {} at security level {} by {}", hw.name, hw.version, hw.security_level, hw.author);
             if let Some(alias) = alias {
@@ -383,8 +392,13 @@ fn main() -> Result<()> {
                 }
                 return Ok(());
             }
-            for (tag, value) in stored.authorizations(&service)? {
-                println!("  tag {tag} = {value}");
+            match stored.authorizations(&service) {
+                Ok(list) => {
+                    for (tag, value) in list {
+                        println!("  tag {tag} = {value}");
+                    }
+                }
+                Err(e) => println!("what the key may be used for: {e:#}"),
             }
             let raw = stored.unwrap(skyward_crypto::keystore::Unwrap::Hardware(&service))?;
             println!("{} holds a key of {} bytes", key.display(), raw.len());

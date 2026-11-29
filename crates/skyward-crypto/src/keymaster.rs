@@ -236,6 +236,16 @@ impl<'a> Keymaster<'a> {
         Ok(opened)
     }
 
+    /// Reach the running key service without agreeing the shared HMAC key
+    /// first. Only a diagnostic asks for this, to tell apart a service that
+    /// turns away every blob because the agreement went wrong from one that
+    /// turns them away for another reason.
+    pub fn open_without_agreement(hardware: &'a Binder) -> Result<Keymaster<'a>> {
+        let device = hidl::find(hardware, HARDWARE_SERVICE, INSTANCE)?
+            .with_context(|| format!("{HARDWARE_SERVICE} is not running; the phone's key service has to be started first"))?;
+        Ok(Keymaster { device })
+    }
+
     /// How a `HmacSharingParameters` lies in memory: a `vec<uint8_t>` seed
     /// with its pointer first, then a nonce of thirty-two bytes.
     const HMAC_SEED_VEC_POS: usize = 0;
@@ -281,7 +291,8 @@ impl<'a> Keymaster<'a> {
             bail!("{}", fault(code));
         }
         // The check word is read past it, to see the call came to its end.
-        read.blob().context("read the check word the agreement answered")?;
+        let check = read.blob().context("read the check word the agreement answered")?;
+        eprintln!("agree: seed {} bytes, nonce {} bytes, check word {} bytes", seed.len(), nonce.len(), check.len());
         Ok(())
     }
 

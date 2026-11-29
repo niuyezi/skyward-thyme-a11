@@ -362,6 +362,17 @@ impl<'a> KeyMint<'a> {
         Ok(KeyMint::Older(crate::keymaster::Keymaster::open(hardware)?))
     }
 
+    /// Reach the running key service without agreeing the shared HMAC key
+    /// first, for the diagnostic that tells apart a service turning away
+    /// every blob because the agreement went wrong from one turning them
+    /// away for another reason.
+    pub fn open_without_agreement(binder: &'a Binder, hardware: &'a Binder) -> Result<KeyMint<'a>> {
+        if service::declared(binder, SERVICE)? || service::find(binder, SERVICE)?.is_some() {
+            return Ok(KeyMint::Newer(KeyMintDevice::open(binder)?));
+        }
+        Ok(KeyMint::Older(crate::keymaster::Keymaster::open_without_agreement(hardware)?))
+    }
+
     pub fn hardware(&self) -> Result<Hardware> {
         match self {
             KeyMint::Newer(k) => k.hardware(),
