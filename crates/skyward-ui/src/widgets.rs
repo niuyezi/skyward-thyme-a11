@@ -304,7 +304,9 @@ pub const LOW_BATTERY: u8 = 20;
 /// starts it to the right of the hole instead.
 pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     let m = &t.m;
-    let cy = m.status_cy;
+    // The clock is moved from where the bar puts it, and the marks beside
+    // it move with it, so the bar keeps one height however it is set.
+    let cy = m.status_cy + bar.clock_y_dp.map_or(0.0, |dp| m.dp(dp));
     let mut right = m.w as f32 - m.status_right;
     if let Some((level, charging)) = bar.battery {
         if let Some(kind) = charging {

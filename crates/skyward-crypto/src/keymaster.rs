@@ -46,8 +46,10 @@ const KEY_FORMAT_RAW: u32 = 3;
 /// the phone's own firmware and has to be renewed before it will be used.
 const KEY_REQUIRES_UPGRADE: i32 = -62;
 
-/// What a key is used for, in the values the tags carry.
+/// What a key is used for, and how, in the values the tags carry.
 const PURPOSE_DECRYPT: i32 = 1;
+const BLOCK_MODE_GCM: i32 = 32;
+const PADDING_NONE: i32 = 1;
 
 /// What a key parameter is tagged with. The high bits say which kind of
 /// value follows. These are the same tags KeyMint uses, by the same
@@ -375,15 +377,16 @@ impl<'a> Keymaster<'a> {
     }
 
     /// What the key service has to be told to use an AES-GCM key, as the
-    /// phone's own storage code names them: the mac length the key asks
-    /// for, what the key is bound to, and the nonce. The block mode and
-    /// the padding are deliberately not among them — the storage code
-    /// sends neither, and a key service that is told a block mode it was
-    /// not sealed with refuses the call rather than reading past it. The
+    /// phone's own storage code names them: the block mode, the mac
+    /// length, the padding, what the key is bound to, and the nonce. The
     /// purpose is the call's own first value and is refused as a
     /// parameter.
     fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8]) {
-        let mut list = vec![(TAG_MAC_LENGTH, Value::Integer(128))];
+        let mut list = vec![
+            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
+            (TAG_MAC_LENGTH, Value::Integer(128)),
+            (TAG_PADDING, Value::Integer(PADDING_NONE)),
+        ];
         if !app_id.is_empty() {
             list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
@@ -393,10 +396,13 @@ impl<'a> Keymaster<'a> {
 
     /// What `upgradeKey` is told, as the phone's own storage code tells
     /// it: the same parameters a decryption is opened with, save the
-    /// nonce, which belongs to the message and not the key. The
-    /// application id is among them, as it is there.
+    /// nonce, which belongs to the message and not the key.
     fn upgrade_params(m: &mut Message, app_id: &[u8]) {
-        let mut list = vec![(TAG_MAC_LENGTH, Value::Integer(128))];
+        let mut list = vec![
+            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
+            (TAG_MAC_LENGTH, Value::Integer(128)),
+            (TAG_PADDING, Value::Integer(PADDING_NONE)),
+        ];
         if !app_id.is_empty() {
             list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
