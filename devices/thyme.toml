@@ -25,7 +25,7 @@ refresh_hz = 60
 # sits a little low for this panel, so the clock and the marks on the
 # right are lifted a few dp above it.
 clock_x_dp = 65.7
-clock_y_dp = -3.0
+clock_y_dp = -4.0
 
 [modules]
 # A phone whose kernel is 4.19, before GKI: its modules are all on the
