@@ -21,19 +21,22 @@ refresh_hz = 60
 # clock starts by default; the clock starts to the right of the hole. The
 # hole's right edge reaches about 150 px from the left edge at 440 dpi,
 # which is 55 dp; the clock starts a little past that so the first digit
-# is clear of the hole rather than clipping into it. The clock stands a
-# little below the hole's lower edge, on the bar's own line, so it reads
-# level with the marks on the right rather than lifted above them.
+# is clear of the hole rather than clipping into it. The clock keeps the
+# bar's own line: its vertical offset is 0, so the clock and the marks on
+# the right stand where the stock bar puts them, not a little below.
 clock_x_dp = 65.7
-clock_y_dp = 4.0
+clock_y_dp = 0.0
 
 [modules]
 # A phone whose kernel is 4.19, before GKI: its modules are all on the
 # vendor partition, and there is no vendor_dlkm or system_dlkm to look in.
 # The panel's and the touchscreen's drivers are built into this kernel, so
 # nothing has to be loaded before the screen and the touches come up.
+# exfat is loaded so that an exFAT USB drive reads: the kernel does not
+# build it in, and the vendor partition carries it as a module, which the
+# phone's own system loads when a drive is plugged in.
 sources = ["vendor"]
-load = []
+load = ["exfat"]
 
 # The FocalTech FTS controller, whose driver is built into this kernel and
 # reports multitouch positions on /dev/input/event5 by itself: the node

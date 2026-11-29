@@ -828,11 +828,14 @@ pub fn install(cx: &Ctx) -> Frame {
     }
     let methods = widgets::list(&mut c, t, f, y, &rows);
     let from_usb = Action::Open(Screen::Choose(Place::UsbDrive));
-    let mut out = hits(&methods.rows[methods.rows.len() - 3..], &[from_storage, from_usb, Action::Sideload]);
+    // The method rows are the last of the list, however many of them there
+    // are: one for each way to install, the image this recovery carries of
+    // itself last.
+    let mut actions = vec![from_storage, from_usb, Action::Sideload];
     if self_image {
-        let row = &methods.rows[methods.rows.len() - 1];
-        out.push(Hit { rect: *row, action: Action::InstallSelf });
+        actions.push(Action::InstallSelf);
     }
+    let mut out = hits(&methods.rows[methods.rows.len() - actions.len()..], &actions);
     // A phone that can hold a second system installs one from here too.
     let what = l.pick(match cx.state.dual_boot {
         true => texts::install::WHAT_WITH_SECOND_SYSTEM,
