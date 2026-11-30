@@ -431,7 +431,7 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
     }
     let (nonce, body) = content.split_at(NONCE_BYTES);
     let inner = service
-        .gcm_decrypt(&held, &[], nonce, body, note.as_ref())
+        .gcm_decrypt(&held, &[], nonce, body, None)
         .context("open what the secure world holds the user's blob closed with")?;
     let synthetic_password = crate::user::open_inner(&secret, &inner)?;
     let file_secret = crate::user::file_secret(&synthetic_password);
