@@ -101,6 +101,12 @@ enum Cmd {
         /// in, so the copy is exactly what a partition would hold.
         #[arg(long)]
         embed: bool,
+        /// Write the vbmeta image and footer right behind the image rather
+        /// than laid out over the whole partition: the file comes out only
+        /// as large as the image needs, and `fastboot flash` and
+        /// `fastboot boot` both take it as they are.
+        #[arg(long)]
+        tight: bool,
         /// Build on a third-party recovery's own init and userspace rather
         /// than the stock boot image's, taking the ramdisk from the image
         /// named here and replacing only its recovery program with Skyward
@@ -171,7 +177,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, embed, twrp_base, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, embed, tight, twrp_base, out } => {
             // The image whose ramdisk is the base: a third-party recovery's
             // own when one is named, the stock boot image otherwise.
             let base = twrp_base.as_ref().unwrap_or(&stock);
@@ -316,6 +322,8 @@ fn main() -> Result<()> {
                 img.ramdisk = rd.encode_with(compression)?;
                 let bytes = img.to_bytes()?;
                 write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+            } else if tight {
+                write(&out, &img, &avb::footed_tight(&bytes, &partition, size, &Sha256::digest(&bytes))?)
             } else {
                 write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
             }

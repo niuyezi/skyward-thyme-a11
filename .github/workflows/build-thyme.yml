@@ -139,46 +139,52 @@ jobs:
             echo "::warning::no SHA-256 given for the base; the image was not checked"
           fi
 
-      - name: Pack Skyward onto the boot partition
+      - name: Pack the two images
         id: pack
         run: |
           version="${GITHUB_SHA::7}"
-          name="skyward-$version-thyme-ANXIN-12.5.3"
           mkdir -p out
-          tools/skyward-pack recovery \
-            --stock stock/boot.img \
-            --twrp-base base/twrp.img \
-            --binary tools/skyward \
-            --system-init tools/system-init \
-            --config devices/thyme.toml \
-            --font resources/fonts/MiSansVF.ttf \
-            --mono resources/fonts/KirkMono-Regular.ttf \
-            --mono-license resources/fonts/KirkMono-OFL.txt \
-            --partition boot \
-            --embed \
-            --out "out/$name.img"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          # The image a start from memory runs, built on the third-party base
+          # whose init brings it up in the recovery from `fastboot boot` with
+          # no key held and no misc write. It does not carry itself, so the
+          # file is only as large as it needs.
+          temp="skyward-$version-thyme-tempboot"
+          tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --partition boot             --tight             --out "out/$temp.img"
+          # The image a flash of the boot partition leaves: built on the stock
+          # boot image, keeping the stock first stage so a normal start goes
+          # on into the system, while a start asked for the recovery comes up
+          # in Skyward. `fastboot flash boot` with it is the install, done
+          # from the computer, with no button to press and no image carried.
+          boot="skyward-$version-thyme-boot"
+          tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --partition boot             --tight             --out "out/$boot.img"
+          echo "temp=$temp" >> "$GITHUB_OUTPUT"
+          echo "boot=$boot" >> "$GITHUB_OUTPUT"
 
-      - name: Check the image can be read back
+      - name: Check the images can be read back
         env:
-          NAME: ${{ steps.pack.outputs.name }}
+          TEMP: ${{ steps.pack.outputs.temp }}
+          BOOT: ${{ steps.pack.outputs.boot }}
         run: |
-          tools/skyward-pack list "out/$NAME.img" | tail -5
-          echo "--- footer ---"
-          tail -c 64 "out/$NAME.img" | head -c 4; echo
-          echo "--- Skyward replaced the base's recovery program ---"
-          tools/skyward-pack list "out/$NAME.img" | grep -E 'system/bin/recovery|skyward/device.toml|skyward/system-init'
-          echo "--- the image carries itself, for the install page ---"
-          tools/skyward-pack list "out/$NAME.img" | grep self.img.gz
-          ls -l "out/$NAME.img"
+          for name in "$TEMP" "$BOOT"; do
+            echo "=== $name ==="
+            tools/skyward-pack list "out/$name.img" | tail -3
+            echo "--- footer ---"
+            tail -c 64 "out/$name.img" | head -c 4; echo
+            echo "--- Skyward replaced the recovery program ---"
+            tools/skyward-pack list "out/$name.img" | grep -E 'system/bin/recovery|skyward/device.toml|skyward/system-init'
+            echo "--- carries itself? (0 = no) ---"
+            tools/skyward-pack list "out/$name.img" | grep -c self.img.gz || true
+            ls -l "out/$name.img"
+          done
+          echo "--- the boot image keeps the stock first stage ---"
+          tools/skyward-pack list "out/$BOOT.img" | grep -c 'first_stage_ramdisk' || true
 
-      # One image only: the flashable .img. Its SHA-256 is printed in the run
-      # log, and a zipped copy is not kept, so the artifact is what a phone
-      # takes and nothing else.
-      - name: Record the image's SHA-256
+      - name: Record the images' SHA-256
         env:
-          NAME: ${{ steps.pack.outputs.name }}
-        run: sha256sum "out/$NAME.img" | tee "out/$NAME.sha256"
+          TEMP: ${{ steps.pack.outputs.temp }}
+          BOOT: ${{ steps.pack.outputs.boot }}
+        run: sha256sum "out/$TEMP.img" "out/$BOOT.img" | tee out/SHA256SUMS
+
 
       - uses: actions/upload-artifact@v7
         with:

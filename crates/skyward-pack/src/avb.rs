@@ -20,6 +20,20 @@ const RELEASE: &[u8] = b"skyward-pack";
 /// `partition`: the image, its vbmeta image from the next block on, and the
 /// footer locating that in the partition's last bytes, zeros between.
 pub fn footed(image: &[u8], partition: &str, partition_size: usize, salt: &[u8]) -> Result<Vec<u8>> {
+    footed_with(image, partition, partition_size, salt, true)
+}
+
+/// `image` with its vbmeta image and footer written tight behind it rather
+/// than laid out over the whole partition: the file is only as large as the
+/// image needs, not the partition. `fastboot flash` of a boot partition
+/// takes it, the phone's bootloader finding the footer at the end of what it
+/// wrote, and so does `fastboot boot` of the same file, the footer being no
+/// part of the image it loads.
+pub fn footed_tight(image: &[u8], partition: &str, partition_size: usize, salt: &[u8]) -> Result<Vec<u8>> {
+    footed_with(image, partition, partition_size, salt, false)
+}
+
+fn footed_with(image: &[u8], partition: &str, partition_size: usize, salt: &[u8], whole: bool) -> Result<Vec<u8>> {
     let digest = Sha256::new().chain_update(salt).chain_update(image).finalize();
     let vbmeta = vbmeta(&hash_descriptor(image.len() as u64, partition, salt, &digest));
     let offset = image.len().next_multiple_of(BLOCK);
@@ -29,18 +43,22 @@ pub fn footed(image: &[u8], partition: &str, partition_size: usize, salt: &[u8])
         "a {}-byte image and its vbmeta image do not fit a {partition_size}-byte {partition} partition beside its footer",
         image.len()
     );
-    let mut out = Vec::with_capacity(partition_size);
+    // The footer names the vbmeta image's offset from the image's start, the
+    // same in either layout, so a tight file keeps the image at its start
+    // and puts the vbmeta image and footer right after it.
+    let size = if whole { partition_size } else { end + FOOTER_LEN };
+    let mut out = Vec::with_capacity(size);
     out.extend_from_slice(image);
     out.resize(offset, 0);
     out.extend_from_slice(&vbmeta);
-    out.resize(partition_size - FOOTER_LEN, 0);
+    out.resize(size - FOOTER_LEN, 0);
     out.extend_from_slice(b"AVBf");
     out.extend_from_slice(&1u32.to_be_bytes());
     out.extend_from_slice(&0u32.to_be_bytes());
     for n in [image.len(), offset, vbmeta.len()] {
         out.extend_from_slice(&(n as u64).to_be_bytes());
     }
-    out.resize(partition_size, 0);
+    out.resize(size, 0);
     Ok(out)
 }
 
