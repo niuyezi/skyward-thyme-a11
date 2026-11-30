@@ -1999,6 +1999,22 @@ impl Pages<'_> {
                 _ => {}
             }
             self.app.install(ev, now);
+            // A system that installed is patched for root with the Magisk
+            // branch chosen, as the install page asked.
+            if installed && self.app.state.patch_after_install && self.patcher.is_none() {
+                let branch = match self.app.state.magisk_branch {
+                    0 => magisk::Branch::Magisk,
+                    1 => magisk::Branch::Alpha,
+                    _ => magisk::Branch::Kitsune,
+                };
+                match magisk::Patcher::start(branch) {
+                    Ok(patcher) => {
+                        self.patcher = Some(patcher);
+                        self.app.magisk_started(branch as usize);
+                    }
+                    Err(e) => self.app.magisk_ended(Err(format!("{e:#}")), now),
+                }
+            }
             if finished {
                 self.installer = None;
                 self.sideloading = false;

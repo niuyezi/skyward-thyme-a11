@@ -861,6 +861,22 @@ pub fn install(cx: &Ctx) -> Frame {
         out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepRecovery)]));
         y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::FLASH_SKYWARD_AGAIN_NOTE));
     }
+    // A system that installs can be patched for root with the Magisk
+    // branch chosen once it is in.
+    let patch = Row::new(l.pick(texts::install::PATCH_AFTER_INSTALL)).trail(Trail::Switch(cx.state.patch_after_install));
+    let options = widgets::list(&mut c, t, f, y + t.m.card_gap, &[patch]);
+    out.extend(hits(&options.rows, &[Action::Toggle(Switch::PatchAfterInstall)]));
+    y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::PATCH_AFTER_INSTALL_NOTE));
+    if cx.state.patch_after_install {
+        let branches: Vec<Row> = MAGISK_BRANCHES
+            .iter()
+            .enumerate()
+            .map(|(k, name)| Row::new(name).trail(Trail::Check(k == cx.state.magisk_branch)))
+            .collect();
+        let picked = widgets::list(&mut c, t, f, y + t.m.card_gap, &branches);
+        out.extend(hits(&picked.rows, &(0..MAGISK_BRANCHES.len()).map(Action::PickMagisk).collect::<Vec<_>>()));
+        y = picked.bottom;
+    }
     Frame::new(t, fit(c, t, y), out, l.pick(texts::page::INSTALL), top)
 }
 

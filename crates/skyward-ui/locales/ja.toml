@@ -714,6 +714,8 @@ verify_signatures = "zip の署名を検証"
 verify_signatures_note = "オンにすると、このデバイスの公式の鍵で署名された zip のみをインストールします。"
 flash_skyward_again = "Skyward を再フラッシュ"
 flash_skyward_again_note = "オンにすると、システムアップデートやフラッシュ用 zip で上書きされた recovery パーティションに、Skyward をもう一度フラッシュします。"
+patch_after_install = "Patch for root after installing"
+patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
 
 [install.title]
 from_computer = "パソコンからインストール"

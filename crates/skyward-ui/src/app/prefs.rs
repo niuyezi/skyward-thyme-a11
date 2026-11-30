@@ -28,6 +28,9 @@ pub enum Switch {
     /// Write Skyward back into the recovery partitions an install writes
     /// over.
     KeepRecovery,
+    /// Patch a system that installs for root with the Magisk branch
+    /// chosen once it is in.
+    PatchAfterInstall,
     Wlan,
     /// Show the password typed rather than a dot for each character.
     ShowPassword,

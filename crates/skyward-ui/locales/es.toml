@@ -724,6 +724,8 @@ verify_signatures = "Verificar firmas de zips"
 verify_signatures_note = "Si está activado, solo se instalan zips firmados con las claves oficiales de este teléfono."
 flash_skyward_again = "Volver a flashear Skyward"
 flash_skyward_again_note = "Si está activado, Skyward vuelve a las particiones recovery que una actualización del sistema o un zip flasheable sobrescriban."
+patch_after_install = "Patch for root after installing"
+patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
 
 [install.title]
 from_computer = "Instalar desde una computadora"

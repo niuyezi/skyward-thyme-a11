@@ -810,6 +810,8 @@ verify_signatures = "Verify zip signatures"
 verify_signatures_note = "When on, only zips signed with this phone's official keys install."
 flash_skyward_again = "Flash Skyward again"
 flash_skyward_again_note = "When on, Skyward goes back into the recovery partitions a system update or flashable zip writes over."
+patch_after_install = "Patch for root after installing"
+patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
 
 # How installing from each source is named: on the install page, and as
 # the title of the page that installs.

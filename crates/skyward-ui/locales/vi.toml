@@ -719,6 +719,8 @@ verify_signatures = "Xác minh chữ ký zip"
 verify_signatures_note = "Khi bật, chỉ cài các gói zip được ký bằng khóa chính thức của điện thoại này."
 flash_skyward_again = "Flash lại Skyward"
 flash_skyward_again_note = "Khi bật, Skyward được ghi lại vào các phân vùng recovery bị bản cập nhật hệ thống hoặc gói zip flash ghi đè."
+patch_after_install = "Patch for root after installing"
+patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
 
 [install.title]
 from_computer = "Cài từ máy tính"

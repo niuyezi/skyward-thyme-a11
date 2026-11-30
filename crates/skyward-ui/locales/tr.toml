@@ -719,6 +719,8 @@ verify_signatures = "Zip imzalarını doğrula"
 verify_signatures_note = "Açıkken yalnızca bu telefonun resmi anahtarlarıyla imzalanmış zip'ler yüklenir."
 flash_skyward_again = "Skyward'ı yeniden flashla"
 flash_skyward_again_note = "Açıkken, sistem güncellemesinin veya flashlanabilir zip'in üzerine yazdığı recovery bölümlerine Skyward yeniden flashlanır."
+patch_after_install = "Patch for root after installing"
+patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
 
 [install.title]
 from_computer = "Bilgisayardan yükle"

@@ -729,6 +729,8 @@ verify_signatures = "Weryfikuj podpisy plików zip"
 verify_signatures_note = "Gdy włączone, instalują się tylko pliki zip podpisane oficjalnymi kluczami tego telefonu."
 flash_skyward_again = "Flashuj Skyward ponownie"
 flash_skyward_again_note = "Gdy włączone, Skyward wraca na partycje recovery nadpisane przez aktualizację systemu lub flashowalny zip."
+patch_after_install = "Patch for root after installing"
+patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
 
 [install.title]
 from_computer = "Instalacja z komputera"

@@ -714,6 +714,8 @@ verify_signatures = "验证刷机包签名"
 verify_signatures_note = "开启后，仅安装带有本机官方签名的刷机包。"
 flash_skyward_again = "自动重新刷入 Skyward"
 flash_skyward_again_note = "开启后，安装系统更新或刷机包时被覆盖的 recovery 分区将重新刷入 Skyward。"
+patch_after_install = "刷入系统后自动修补面具"
+patch_after_install_note = "开启后，系统安装完成时会用所选的 Magisk 分支自动修补 Boot 镜像以获取 Root。"
 
 [install.title]
 from_computer = "通过电脑安装"
