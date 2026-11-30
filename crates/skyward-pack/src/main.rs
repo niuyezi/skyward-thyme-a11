@@ -189,6 +189,15 @@ fn main() -> Result<()> {
             {
                 anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
             }
+            // A third-party base brings its own USB setup, whose rules bind
+            // the port to the kernel's MTP function that no one here serves
+            // and start a vibrator HAL whose haptics this recovery does not
+            // ask for: with the base's rules out of the way the port follows
+            // this recovery's own rules instead, and the motor answers only
+            // the input events this recovery sends.
+            if twrp_base.is_some() {
+                strip_base_usb_and_haptics(&mut rd)?;
+            }
             let read = |p: &PathBuf| std::fs::read(p).with_context(|| format!("read {}", p.display()));
             skyward_config::DeviceConfig::load(&config)?;
             rd.replace(paths::RECOVERY, read(&binary)?)?;
@@ -255,6 +264,18 @@ fn main() -> Result<()> {
                 let mut props = without(stock_props, &BUILD_VERSION);
                 props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
                 rd.replace(paths::PROP_DEFAULT, props)?;
+                // The stock init reads a fixed list of its own rule files,
+                // and the MTP rules added here by their path are not on it:
+                // one more import line in the list the stock init reads its
+                // rules through points init at them, so the port this
+                // recovery serves MTP on comes up the same way it does on
+                // the third-party base, whose own list holds them already.
+                let stock_init = rd
+                    .find("system/etc/init/hw/init.rc")
+                    .with_context("the stock base holds no init rules of its own")?;
+                let mut imports = stock_init.data.clone();
+                imports.extend_from_slice(b"import /system/etc/init/skyward-mtp.rc\n");
+                rd.replace("system/etc/init/hw/init.rc", imports)?;
             }
             img.ramdisk = rd.encode_with(compression)?;
             // A command line written here is the bootloader's to add to its
@@ -368,6 +389,54 @@ fn partition_size(stock: &Path) -> Result<usize> {
         stock.display()
     );
     Ok(usize::try_from(size)?)
+}
+
+/// Take the third-party base's own USB and haptic setup out of its init
+/// rules, keeping everything else as the base wrote it.
+///
+/// The base's USB rules answer `sys.usb.config=mtp,adb` by binding the port
+/// to the kernel's own MTP function, which nothing here serves, over this
+/// recovery's rules that bind its own served function; its haptic rules
+/// start a vendor vibrator HAL whose motor plays on its own, where this
+/// recovery plays the motor through the kernel's input events alone. Both
+/// of the base's go: the port follows this recovery's own `skyward-mtp.rc`
+/// alone, and the motor answers this recovery alone.
+fn strip_base_usb_and_haptics(rd: &mut Ramdisk) -> Result<()> {
+    for rc in ["init.recovery.usb.rc", "init.recovery.qcom.rc"] {
+        let Some(e) = rd.entries.iter_mut().find(|e| e.name == rc) else { continue };
+        let text = String::from_utf8_lossy(&e.data).into_owned();
+        e.data = strip_sections(&text, "mtp", &["vendor.qti.vibrator"], &["start vendor.qti.vibrator"]).into_bytes();
+    }
+    Ok(())
+}
+
+/// `rules` without the `on` sections that ask for `theme` as any of the
+/// `sys.usb.config` they wait on, without the `service` sections named in
+/// `services`, and without the single action `lines`. A USB section about
+/// MTP goes whole, for this recovery's own rules bind a function of their
+/// own there, while a HAL's start goes alone, keeping the actions around
+/// it in the section it sits in.
+fn strip_sections(rules: &str, theme: &str, services: &[&str], lines: &[&str]) -> String {
+    let mut out = String::with_capacity(rules.len());
+    let mut in_section = false;
+    for line in rules.lines() {
+        let t = line.trim();
+        if t.starts_with("on ") {
+            in_section = t.split_whitespace().skip(1).any(|w| {
+                w.strip_prefix("property:sys.usb.config=")
+                    .is_some_and(|v| v.split(',').any(|m| m == theme))
+            });
+        } else if t.starts_with("service ") {
+            let name = t.split_whitespace().nth(1).unwrap_or_default();
+            in_section = services.contains(&name);
+        }
+        if in_section || lines.contains(&t) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// What a recovery image says about the build it is: the version and patch
