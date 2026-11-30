@@ -6,8 +6,11 @@
 //! leave, made from inside instead.
 
 use crate::BootImage;
-use anyhow::{ensure, Context, Result};
+use abootimg_oxide::binrw::io::Cursor;
+use abootimg_oxide::{Header, HeaderV3};
+use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 /// The unit an image and its vbmeta image are laid out in, and the footer's
 /// own length and the vbmeta image's header, as `skyward-pack` lays them.
@@ -30,6 +33,140 @@ pub fn refit(donor: &[u8], ramdisk: Vec<u8>, partition: &str, partition_size: us
     let bytes = image.to_bytes()?;
     let digest = Sha256::digest(&bytes);
     footed(&bytes, partition, partition_size, &digest)
+}
+
+/// The header and kernel of the image `donor` holds, read from a partition
+/// whole: only these are kept of it, so the rest of the partition is not
+/// read at all. The ramdisk is replaced, so whatever the donor's own was
+/// never reaches memory.
+pub fn donor_head(donor: &mut impl Read + Seek) -> Result<(HeaderV3, Vec<u8>)> {
+    donor.rewind().context("rewind the boot partition")?;
+    let mut head = vec![0u8; 1 << 20];
+    let read = donor.read(&mut head).context("read the boot image's header")?;
+    head.truncate(read);
+    ensure!(head.starts_with(b"ANDROID!"), "the image the phone's boot partition holds is not a boot image");
+    let header = match Header::parse(&mut Cursor::new(&head)).context("header")? {
+        Header::V3(h) => h,
+        Header::V0(h) => bail!("header version {} predates the ramdisk-only layout", h.header_version()),
+    };
+    let kernel_len = header.kernel_size as usize;
+    let kernel_at = HeaderV3::kernel_position();
+    let mut kernel = vec![0u8; kernel_len];
+    donor.seek(SeekFrom::Start(kernel_at as u64)).context("reach the kernel")?;
+    donor.read_exact(&mut kernel).context("read the kernel")?;
+    Ok((header, kernel))
+}
+
+/// The image the donor's header and kernel make with `ramdisk` written to
+/// `out`, filling a `partition_size`-byte partition named `partition` as
+/// [`refit`] fills one: the image, its vbmeta image from the next block on,
+/// and the footer locating that in the partition's last bytes, zeros
+/// between. The zeros between are skipped over rather than written, so the
+/// file the recovery's own storage holds stays as small as what is in it;
+/// the digest of the image is taken as it is written, so the image itself
+/// is never held whole.
+pub fn refit_into(
+    out: &mut impl Read + Write + Seek,
+    donor: &mut impl Read + Seek,
+    ramdisk: &mut impl Read,
+    ramdisk_len: u64,
+    partition: &str,
+    partition_size: usize,
+) -> Result<()> {
+    let (mut header, kernel) = donor_head(donor)?;
+    header.ramdisk_size = u32::try_from(ramdisk_len).context("ramdisk size")?;
+    header.v4_signature_size = header.v4_signature_size.map(|_| 0);
+    let mut head = Vec::new();
+    Header::V3(header).write(&mut head).context("write header")?;
+    pad(&mut head);
+    let kernel_pages = kernel.len().div_ceil(BLOCK);
+    let kernel_end = head.len() + kernel_pages * BLOCK;
+    let image_len = kernel_end + ramdisk_len.next_multiple_of(BLOCK as u64) as usize;
+    ensure!(
+        image_len + 2 * BLOCK <= partition_size,
+        "a {image_len}-byte image and its vbmeta image do not fit a {partition_size}-byte {partition} partition beside its footer"
+    );
+    let mut digest = Sha256::new();
+    out.rewind().context("rewind the output")?;
+    {
+        // The image's digest is taken as the image is written, so the image
+        // itself is never held whole.
+        let mut writing = Hashing { sink: &mut *out, digest: &mut digest };
+        writing.write_all(&head).context("write the header")?;
+        writing.write_all(&kernel).context("write the kernel")?;
+        pad_to(&mut writing, head.len() + kernel.len(), kernel_end)?;
+        let mut ramdisk = ramdisk.take(ramdisk_len);
+        let copied = std::io::copy(&mut ramdisk, &mut writing).context("write the ramdisk")?;
+        ensure!(copied == ramdisk_len, "the ramdisk carried falls short of its length");
+        pad_to(&mut writing, kernel_end + copied as usize, image_len)?;
+    }
+    let salt = digest.finalize();
+    // The descriptor's digest is taken over the salt followed by the image,
+    // as `footed` takes it; the image is read back from the file just
+    // written, which the storage it is on still holds in hand.
+    let mut salted = Sha256::new().chain_update(salt);
+    out.rewind().context("rewind the image written")?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut left = image_len as u64;
+    while left > 0 {
+        let n = (left as usize).min(buf.len());
+        out.read_exact(&mut buf[..n]).context("read the image written back")?;
+        salted.update(&buf[..n]);
+        left -= n as u64;
+    }
+    let image_digest = salted.finalize();
+    let vbmeta = vbmeta(&hash_descriptor(image_len as u64, partition, &salt, &image_digest));
+    let offset = image_len.next_multiple_of(BLOCK);
+    out.seek(SeekFrom::Start(offset as u64)).context("reach the vbmeta image's place")?;
+    out.write_all(&vbmeta).context("write the vbmeta image")?;
+    let footer_at = partition_size - FOOTER_LEN;
+    // The seek past the image's end leaves the partition's middle a hole,
+    // which the storage the file is on need never hold.
+    out.seek(SeekFrom::Start(footer_at as u64)).context("reach the footer's place")?;
+    let mut footer = Vec::with_capacity(FOOTER_LEN);
+    footer.extend_from_slice(b"AVBf");
+    footer.extend_from_slice(&1u32.to_be_bytes());
+    footer.extend_from_slice(&0u32.to_be_bytes());
+    for n in [image_len, offset, vbmeta.len()] {
+        footer.extend_from_slice(&(n as u64).to_be_bytes());
+    }
+    out.write_all(&footer).context("write the footer")?;
+    Ok(())
+}
+
+/// Pad `out` with zeros from `at` to `len`, writing them: the image's own
+/// padding is small, and hashing it as it is written keeps the digest
+/// honest.
+fn pad_to(out: &mut impl Write, at: usize, len: usize) -> Result<()> {
+    let zeros = [0u8; BLOCK];
+    let mut at = at;
+    while at < len {
+        let n = (len - at).min(BLOCK);
+        out.write_all(&zeros[..n]).context("pad the image")?;
+        at += n;
+    }
+    Ok(())
+}
+
+/// A sink that hashes what is written to it, so the image's digest is taken
+/// as the image is written and the image is never held whole.
+struct Hashing<'a, W> {
+    sink: &'a mut W,
+    digest: &'a mut Sha256,
+}
+
+impl<W: Write> Write for Hashing<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.digest.update(buf);
+        self.sink.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.sink.flush()
+    }
+}
+
+fn pad(out: &mut Vec<u8>) {
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
 }
 
 /// `image` grown to fill a `partition_size`-byte partition named
@@ -145,6 +282,26 @@ mod tests {
     #[test]
     fn an_image_that_is_not_a_boot_image_is_refused() {
         assert!(refit(b"not a boot image", vec![0; 4096], "boot", 1024 * 1024).is_err());
+    }
+
+    #[test]
+    fn a_streamed_refit_writes_what_refit_writes() {
+        let donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let whole = refit(&donor, vec![b'N'; 4096], "boot", 192 * 1024 * 1024).unwrap();
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor);
+        let mut ramdisk = std::io::Cursor::new(vec![b'N'; 4096]);
+        refit_into(&mut out, &mut donor_read, &mut ramdisk, 4096, "boot", 192 * 1024 * 1024).unwrap();
+        assert_eq!(out.into_inner(), whole, "the streamed image is the image built whole");
+    }
+
+    #[test]
+    fn a_streamed_refit_of_a_short_partition_is_refused() {
+        let donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor);
+        let mut ramdisk = std::io::Cursor::new(vec![b'N'; 8192]);
+        assert!(refit_into(&mut out, &mut donor_read, &mut ramdisk, 8192, "boot", 16384).is_err());
     }
 
     #[test]

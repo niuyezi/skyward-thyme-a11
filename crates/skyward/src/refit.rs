@@ -6,7 +6,6 @@
 
 use anyhow::{ensure, Context, Result};
 use std::fs;
-use std::io::Write;
 use std::os::fd::RawFd;
 use std::path::Path;
 
@@ -64,13 +63,19 @@ fn build() -> Result<()> {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
     // The carried ramdisk is the boot image's ramdisk already, gzipped as the
-    // kernel reads it; it is what a flash of the boot partition leaves.
-    let ramdisk = fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?;
-    let donor_bytes = fs::read(&donor).with_context(|| format!("read {}", donor.display()))?;
+    // kernel reads it; it is what a flash of the boot partition leaves. It
+    // and the donor are streamed into the image written: only the donor's
+    // header and kernel are read, the ramdisk is copied as it is read and
+    // the zeros between the image and its footer are skipped over, so
+    // neither the 192 MiB partition nor the image whole is ever held in
+    // memory, and the file written stays as small as what is in it.
+    let ramdisk_len = fs::metadata(FINAL_RAMDISK_GZ).with_context(|| format!("look at {FINAL_RAMDISK_GZ}"))?.len();
+    let mut ramdisk = fs::File::open(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?;
+    let mut donor_file = fs::File::open(&donor).with_context(|| format!("read {}", donor.display()))?;
     let size = usize::try_from(skyward_block::size_bytes(&donor)?).context("find the size of the boot partition")?;
-    let image = skyward_bootimg::refit(&donor_bytes, ramdisk, "boot", size).context("rebuild the boot image around this recovery's ramdisk")?;
     let mut out = fs::File::create(SELF_IMG).with_context(|| format!("write {SELF_IMG}"))?;
-    out.write_all(&image).context("write the boot image rebuilt")?;
+    skyward_bootimg::refit_into(&mut out, &mut donor_file, &mut ramdisk, ramdisk_len, "boot", size)
+        .context("rebuild the boot image around this recovery's ramdisk")?;
     out.sync_all().context("the boot image rebuilt does not reach the disk")?;
     let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {SELF_IMG}"));
     Ok(())

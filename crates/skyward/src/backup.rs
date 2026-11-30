@@ -378,13 +378,19 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
     let mut needed = 0;
     if boot {
         // The boot partitions are backed up as the installed system's,
-        // whose boot set goes back into them first.
+        // whose boot set goes back into them first. Both slots' are taken,
+        // each under its own name with its slot, so that a backup holds
+        // the phone's boot whole: either slot can be put back as it was,
+        // not just the one the phone ran from when the backup was made.
         skyward_systems::install::ensure_installed()?;
         for name in BOOT {
-            let device = partition(&format!("{name}{}", slot.suffix()));
-            if device.exists() {
-                let size = skyward_block::size_bytes(&device)?;
-                plan.push((Part::Boot, name.to_string(), Source::Block(device), size));
+            for each in [Slot::A, Slot::B] {
+                let named = format!("{name}{}", each.suffix());
+                let device = partition(&named);
+                if device.exists() {
+                    let size = skyward_block::size_bytes(&device)?;
+                    plan.push((Part::Boot, named, Source::Block(device), size));
+                }
             }
         }
     }
@@ -433,8 +439,8 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
                 // The boot partitions are named with the slot they were
                 // read from, so that what each file holds is plain from
                 // its name and it goes back to that slot's partition.
-                (_, false) => format!("{name}{}.img", slot.suffix()),
-                (_, true) => format!("{name}{}.img.lz4", slot.suffix()),
+                (_, false) => format!("{name}.img"),
+                (_, true) => format!("{name}.img.lz4"),
             };
             let mut writer = Writer::create(&folder, &file, t.compress, t.ownership);
             let mut telling = Telling::new(tell, k, *size, false);
@@ -739,10 +745,21 @@ fn empty_apps_folders(storage: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The partition a part of a backup goes back to.
+/// The partition a part of a backup goes back to. A boot partition's name
+/// carries the slot it was read from, so it goes back to that slot's
+/// partition whichever slot the phone runs from now; a backup from before
+/// the names carried slots names the partition the phone then ran from,
+/// which is the one the phone runs from now.
 fn target(item: &Item, slot: Slot) -> PathBuf {
     match item.part {
         Part::Efs => partition(&item.name),
+        Part::Boot => {
+            let named = partition(&item.name);
+            match named.exists() {
+                true => named,
+                false => partition(&format!("{}{}", item.name, slot.suffix())),
+            }
+        }
         _ => partition(&format!("{}{}", item.name, slot.suffix())),
     }
 }

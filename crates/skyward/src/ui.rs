@@ -39,8 +39,8 @@ use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
-    INSTALL_UNFINISHED, USB_DRIVE,
+    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING, DATA_PARTITION,
+    DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::Keeper;
@@ -2715,7 +2715,10 @@ impl Pages<'_> {
                     // read back, as a flashed image is. The rebuild is left to
                     // the thread because reading a 192 MiB boot partition and
                     // laying the image out again would otherwise freeze the
-                    // page the button was pressed on.
+                    // page the button was pressed on. What is asked for is
+                    // said at once, so the wait is not a page that seems to
+                    // have ignored the press.
+                    self.app.report(self.app.state.lang.pick(BUILDING_SELF), now);
                     self.refitter = Some(refit::Worker::start()?);
                 }
             }

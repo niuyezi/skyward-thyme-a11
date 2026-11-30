@@ -6,6 +6,11 @@ use super::*;
 /// What an install is told while the last one has not ended.
 pub const INSTALL_UNFINISHED: Text = texts::toast::INSTALL_UNFINISHED;
 
+/// What the install page says at once when the recovery's own image is
+/// asked for: the boot image it is written from is built first, on a
+/// thread of its own, and the page stays live while it is.
+pub const BUILDING_SELF: Text = texts::installing::BUILDING_SELF;
+
 /// Where the package being installed comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
