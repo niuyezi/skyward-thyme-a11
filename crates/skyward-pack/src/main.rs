@@ -285,6 +285,27 @@ fn main() -> Result<()> {
                 props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
                 rd.replace(paths::PROP_DEFAULT, props)?;
             }
+            // A recovery is told apart from a running system by what it says
+            // of itself, and the flashing toolboxes people use ask the phone
+            // what it is before they offer to flash it: they read the
+            // properties a third-party recovery has always written for
+            // itself, and a phone that answers none of them is shown as one
+            // the toolbox cannot place. The names are that recovery's own, so
+            // a toolbox that knows it reads this recovery as a recovery too;
+            // the version is this recovery's own, so nothing claims to be a
+            // build it is not.
+            let codename = skyward_config::DeviceConfig::load(&config)?.device.codename.clone();
+            let mut named = rd
+                .find(paths::PROP_DEFAULT)
+                .with_context(|| format!("{} is not in the ramdisk", paths::PROP_DEFAULT))?
+                .data
+                .to_vec();
+            let told = format!(
+                "\nro.twrp.version={}\nro.twrp.device.name={codename}\nro.twrp.boot=1\n",
+                env!("CARGO_PKG_VERSION")
+            );
+            named.extend_from_slice(told.as_bytes());
+            rd.replace(paths::PROP_DEFAULT, named)?;
             // The MTP rules go where init reads a rule file without being
             // told: `/system/etc/init/` is the folder init scans itself,
             // beside the base's own `vold.rc` and `logd.rc` there, so the
