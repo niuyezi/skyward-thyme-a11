@@ -422,6 +422,26 @@ fn export_logs(recovery: bool, kernel: bool, into: &Path, zone: &TimeZone) -> Re
     if kernel {
         save("kernel.log", skyward_sys::kernel_log()?.as_bytes())?;
     }
+    // What the port's properties say, for a computer that sees the files
+    // over file transfer but not the phone over adb: which configuration
+    // the port was asked for and settled on, whether the adb function is
+    // ready, and whether adbd runs.
+    let usb = [
+        "sys.usb.config",
+        "sys.usb.state",
+        "sys.usb.configfs",
+        "sys.usb.ffs.ready",
+        "sys.usb.ffs.mtp.ready",
+        "persist.sys.usb.config",
+        "ro.debuggable",
+        "ro.secure",
+        "ro.adb.secure",
+        "init.svc.adbd",
+    ]
+    .iter()
+    .map(|key| format!("{key}={}\n", skyward_sys::prop(key).unwrap_or_default()))
+    .collect::<String>();
+    save("usb.txt", usb.as_bytes())?;
     Ok(folder)
 }
 

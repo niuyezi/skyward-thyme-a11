@@ -1,6 +1,13 @@
 # File transfer: an MTP function beside adb. Skyward serves the function
 # itself; once it has written the descriptors it sets sys.usb.ffs.mtp.ready,
 # and with adbd ready too, init binds the two together.
+#
+# The ids are the phone maker's, as the base's own recovery advertises them:
+# a computer with that maker's driver in place reads the adb function beside
+# the storage one. Google's ids (0x18d1:0x4ee2) left the storage function
+# readable through the system's own MTP driver while the adb function beside
+# it had no driver to answer it, which is how a computer came to see the
+# files but not the phone over adb.
 on fs && property:sys.usb.configfs=1
     mkdir /config/usb_gadget/g1/functions/ffs.mtp
     mkdir /dev/usb-ffs/mtp 0770 root root
@@ -10,13 +17,22 @@ on property:sys.usb.config=mtp,adb && property:sys.usb.config_disable=0
     start adbd
 
 on property:sys.usb.config=mtp,adb && property:sys.usb.ffs.ready=1 && property:sys.usb.ffs.mtp.ready=1 && property:sys.usb.configfs=1
-    write /config/usb_gadget/g1/idProduct 0x4EE2
     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp_adb"
+    rm /config/usb_gadget/g1/configs/b.1/f1
+    rm /config/usb_gadget/g1/configs/b.1/f2
+    rm /config/usb_gadget/g1/configs/b.1/f3
+    write /config/usb_gadget/g1/idVendor 0x2717
+    write /config/usb_gadget/g1/idProduct 0xff68
     symlink /config/usb_gadget/g1/functions/ffs.mtp /config/usb_gadget/g1/configs/b.1/f1
     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
     setprop sys.usb.state ${sys.usb.config}
 
-# The stock rules take the first function off; this takes the second.
+# The stock rules take the first function off; this takes the second. The
+# ids go back to the maker's adb-only pair, so a port that later rests on
+# adb alone advertises the pair a computer has a driver for, not the
+# composite one that only carried both functions together.
 on property:sys.usb.config=none && property:sys.usb.configfs=1
     rm /config/usb_gadget/g1/configs/b.1/f2
+    write /config/usb_gadget/g1/idVendor 0x2717
+    write /config/usb_gadget/g1/idProduct 0xff60
