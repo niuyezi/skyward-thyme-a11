@@ -272,7 +272,7 @@ fn main() -> Result<()> {
                 // the third-party base, whose own list holds them already.
                 let stock_init = rd
                     .find("system/etc/init/hw/init.rc")
-                    .with_context("the stock base holds no init rules of its own")?;
+                    .with_context(|| "the stock base holds no init rules of its own")?;
                 let mut imports = stock_init.data.clone();
                 imports.extend_from_slice(b"import /system/etc/init/skyward-mtp.rc\n");
                 rd.replace("system/etc/init/hw/init.rc", imports)?;
