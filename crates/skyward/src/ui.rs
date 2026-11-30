@@ -9,6 +9,7 @@ use crate::merge;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
+use crate::refit;
 use crate::secure;
 use crate::services;
 use crate::settings;
@@ -80,10 +81,10 @@ const STORAGE_LOGS: &str = "Skyward/logs";
 /// skyward-pack with `--embed`: the ramdisk a flash of the boot partition
 /// leaves. From a start in memory it rebuilds the phone's own boot image
 /// around this ramdisk, so the phone is left as a flash would leave it.
-const FINAL_RAMDISK_GZ: &str = "/skyward/final-ramdisk.cpio.gz";
+pub(crate) const FINAL_RAMDISK_GZ: &str = "/skyward/final-ramdisk.cpio.gz";
 /// Where the boot image rebuilt from it waits for the installer to write
 /// into the boot partition.
-const SELF_IMG: &str = "/skyward/run/self.img";
+pub(crate) const SELF_IMG: &str = "/skyward/run/self.img";
 
 /// The folder of internal storage the system saves its own screenshots in,
 /// which the gallery shows as its screenshots, and where in the recovery
@@ -369,32 +370,6 @@ fn in_place(place: Place, path: &str) -> PathBuf {
     } else {
         top.join(path)
     }
-}
-
-/// Rebuild the phone's own boot image around this recovery's ramdisk, into
-/// the recovery service's own folder where the installer reads it. The
-/// ramdisk a flash of the boot partition leaves is carried in the running
-/// ramdisk; the phone's own boot image is the donor whose kernel and
-/// header are kept, so the result is what a flash of the boot partition
-/// from a computer would leave, and the tempboot carries no second kernel.
-fn build_refit_image() -> Result<()> {
-    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-    let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
-    ensure!(donor.exists(), "the phone has no {} to rebuild", donor.display());
-    if let Some(parent) = Path::new(SELF_IMG).parent() {
-        fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
-    }
-    // The carried ramdisk is the boot image's ramdisk already, gzipped as
-    // the kernel reads it; it is what a flash of the boot partition leaves.
-    let ramdisk = fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?;
-    let donor_bytes = fs::read(&donor).with_context(|| format!("read {}", donor.display()))?;
-    let size = usize::try_from(skyward_block::size_bytes(&donor)?).context("find the size of the boot partition")?;
-    let image = skyward_bootimg::refit(&donor_bytes, ramdisk, "boot", size).context("rebuild the boot image around this recovery's ramdisk")?;
-    let mut out = fs::File::create(SELF_IMG).with_context(|| format!("write {SELF_IMG}"))?;
-    out.write_all(&image).context("write the boot image rebuilt")?;
-    out.sync_all().context("the boot image rebuilt does not reach the disk")?;
-    let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {SELF_IMG}"));
-    Ok(())
 }
 
 /// Save the logs chosen into a folder of their own in `into`, named by when
@@ -1276,6 +1251,11 @@ struct Pages<'a> {
     merger: Option<merge::Merger>,
     /// The second system's work, on a phone that can hold one.
     systems_worker: Option<systems::Worker>,
+    /// The boot image rebuilt around this recovery's ramdisk, on a thread
+    /// of its own: reading a 192 MiB boot partition and writing the image
+    /// back takes long enough that doing it in the loop leaves the page
+    /// the button was pressed on frozen.
+    refitter: Option<refit::Worker>,
     /// A switch the system asked for, under way; then the phone starts the
     /// system switched to.
     switch_asked: bool,
@@ -1318,6 +1298,15 @@ impl<'a> Pages<'a> {
         let fonts = Fonts::load(font, 0, mono)?;
         let mut surface = KmsSurface::open_capped("/dev/dri/card0", cfg.display.refresh_hz)?;
         let (w, h) = surface.size();
+        // The panel is dark from the start the bootloader makes until the
+        // pages are built, which takes a while on a start from memory: the
+        // ramdisk is unpacked whole and the installer read before anything
+        // is drawn. A first frame goes up as soon as the panel can take one,
+        // so the wait is not a black screen a user reads as a start that
+        // failed.
+        let splash = skyward_ui::splash(w, h, cfg.display.density as f32 / 160.0, &fonts.title, &fonts.body);
+        let _ = surface.present(&splash);
+        let _ = surface.settle();
         // A touch controller that follows the panel wakes as the panel goes
         // from rest to running, and at no other time. The recovery service
         // running again finds it as the earlier run left it, at rest where the
@@ -1522,6 +1511,7 @@ impl<'a> Pages<'a> {
             backuper: None,
             merger: None,
             systems_worker,
+            refitter: None,
             switch_asked: false,
             switched: false,
             servers: Arc::new(Mutex::new(Vec::new())),
@@ -1719,6 +1709,7 @@ impl<'a> Pages<'a> {
         self.backup_told(now);
         self.merge_told(now)?;
         self.systems_told(now)?;
+        self.refit_told(now)?;
         self.wlan_told()?;
         self.keep_settings(now)?;
         self.updates_told(now)?;
@@ -1925,6 +1916,9 @@ impl<'a> Pages<'a> {
         if let Some(s) = &self.systems_worker {
             fds.push(s.fd());
         }
+        if let Some(r) = &self.refitter {
+            fds.push(r.fd());
+        }
         fds.push(self.readings.fd());
         wait(&fds, timeout)
     }
@@ -1937,6 +1931,7 @@ impl<'a> Pages<'a> {
     fn may_sleep(&self) -> Result<bool> {
         let systems_busy = self.systems_worker.as_ref().is_some_and(systems::Worker::busy);
         let busy = self.installer.is_some()
+            || self.refitter.is_some()
             || self.eraser.is_some()
             || self.worker.is_some()
             || self.relabeler.is_some()
@@ -2291,6 +2286,38 @@ impl Pages<'_> {
             self.read_at = Instant::now();
             read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
             self.app.refresh();
+        }
+        Ok(())
+    }
+
+    /// What the rebuild of the phone's own boot image told. The image is
+    /// laid out on a thread of its own so the page stays live; once it is
+    /// there the installer is opened on it, as it is for any other image
+    /// picked to be written into the boot partition.
+    fn refit_told(&mut self, now: u64) -> Result<()> {
+        // Taken out before the worker is let go, so the field is free to
+        // be cleared below.
+        let told = self.refitter.as_ref().map(refit::Worker::events).unwrap_or_default();
+        if told.is_empty() {
+            return Ok(());
+        }
+        let mut built = false;
+        let mut failed = None;
+        for ev in told {
+            match ev {
+                refit::Event::Built => built = true,
+                refit::Event::Failed(why) => failed = Some(why),
+            }
+        }
+        if let Some(why) = failed {
+            self.refitter = None;
+            skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk failed: {why}"))?;
+            self.app.report(&format!("{why}"), now);
+            return Ok(());
+        }
+        if built {
+            self.refitter = None;
+            self.installer = Some(Installer::open(PathBuf::from(SELF_IMG), detach(self.programs.to_vec()), install_options(&self.app))?);
         }
         Ok(())
     }
@@ -2679,13 +2706,17 @@ impl Pages<'_> {
                 }
             }
             Effect::InstallSelf => {
+                ensure!(self.refitter.is_none(), "the boot image is being rebuilt already");
                 if self.may_install(now)? {
                     // Rebuild the phone's own boot image around this
-                    // recovery's ramdisk, then install that file: its
-                    // partition and slots are picked, and it is written into
-                    // the boot partition and read back, as a flashed image is.
-                    build_refit_image()?;
-                    self.installer = Some(Installer::open(PathBuf::from(SELF_IMG), detach(self.programs.to_vec()), install_options(&self.app))?);
+                    // recovery's ramdisk on a thread of its own; once it is
+                    // built the installer is opened on it, its partition and
+                    // slots picked and it written into the boot partition and
+                    // read back, as a flashed image is. The rebuild is left to
+                    // the thread because reading a 192 MiB boot partition and
+                    // laying the image out again would otherwise freeze the
+                    // page the button was pressed on.
+                    self.refitter = Some(refit::Worker::start()?);
                 }
             }
             Effect::Flash { partition, place, pick } => {
