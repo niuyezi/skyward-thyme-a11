@@ -433,9 +433,18 @@ pub struct Target {
 
 /// The partition the file `file_name` is named for: its name without
 /// what follows its last dot and without a slot's suffix, so that both
-/// `vendor_dlkm.img` and `vendor_dlkm_b.img` name vendor_dlkm.
+/// `vendor_dlkm.img` and `vendor_dlkm_b.img` name vendor_dlkm. A backup
+/// keeps a part in files cut at a size every filesystem takes, named
+/// `<name>.img.000` on, so a last part of three digits is a cut's number
+/// and comes off with the extension before it.
 pub fn named(file_name: &str) -> &str {
-    let stem = file_name.rsplit_once('.').map_or(file_name, |(stem, _)| stem);
+    let stem = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let mut stem = stem(file_name);
+    if let Some((_, last)) = stem.rsplit_once('.') {
+        if last.len() == 3 && last.bytes().all(|b| b.is_ascii_digit()) {
+            stem = stem(stem);
+        }
+    }
     [Slot::A, Slot::B].iter().find_map(|slot| stem.strip_suffix(slot.suffix())).unwrap_or(stem)
 }
 
@@ -907,6 +916,10 @@ mod tests {
         assert_eq!(named("system_a.sparse.img"), "system_a.sparse");
         assert_eq!(named("abl.elf"), "abl");
         assert_eq!(named("modem"), "modem");
+        // A backup's cut files name the part they keep.
+        assert_eq!(named("boot.img.000"), "boot");
+        assert_eq!(named("dtbo.img.lz4.012"), "dtbo");
+        assert_eq!(named("fsc.img.001"), "fsc");
 
         let dir = phone(&[
             "boot_a", "boot_b", "recovery_a", "recovery_b", "vbmeta_a", "vbmeta_b", "vbmeta_system_a", "vbmeta_system_b", "modem_a", "modem_b",
