@@ -88,6 +88,7 @@ impl App {
     /// Turning verified boot's checks on or off ended, having worked or
     /// failed for `why`.
     pub fn avb_ended(&mut self, worked: Result<(), String>, now: u64) {
+        let l = self.state.lang;
         match worked {
             Ok(()) => self.state.avb = match self.state.avb.both_on() {
                 Some(true) => Avb::Off,
@@ -97,9 +98,9 @@ impl App {
             Err(why) => self.state.avb = Avb::Failed(why),
         }
         let said = match &self.state.avb {
-            Avb::On => texts::avb::ENABLED.to_string(),
-            Avb::Off => texts::avb::DISABLED.to_string(),
-            Avb::Failed(_) => texts::avb::FAILED.to_string(),
+            Avb::On => l.pick(texts::avb::ENABLED).to_string(),
+            Avb::Off => l.pick(texts::avb::DISABLED).to_string(),
+            Avb::Failed(_) => l.pick(texts::common::UNEXPECTED).to_string(),
             _ => String::new(),
         };
         if !said.is_empty() {

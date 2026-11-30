@@ -1,6 +1,6 @@
 use crate::app::{
     Action, Avb, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MagiskJob, Pick, Place, Region, Rows,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
     ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
@@ -2040,7 +2040,7 @@ pub fn magisk(cx: &Ctx) -> Frame {
     let heading = match &job.outcome {
         None => l.pick(texts::installing::GETTING_READY).to_string(),
         Some(JobEnd::Done) => l.pick(texts::common::DONE).to_string(),
-        Some(JobEnd::Failed(_)) => l.pick(texts::magisk::FAILED).to_string(),
+        Some(JobEnd::Failed(_)) => l.pick(texts::common::UNEXPECTED).to_string(),
         Some(JobEnd::Stopped) => l.pick(texts::common::STOPPED).to_string(),
     };
     let detail = MAGISK_BRANCHES[job.branch];
@@ -2070,10 +2070,10 @@ pub fn avb(cx: &Ctx) -> Frame {
     let top = t.m.content_top;
     let title = l.pick(texts::page::AVB);
     let mut y = widgets::paragraph(&mut c, t, f, top, l.pick(texts::avb::WHAT));
-    let (standing, note) = match &s.avb {
-        Avb::On => (l.pick(texts::avb::ON), None),
-        Avb::Off => (l.pick(texts::avb::OFF), None),
-        Avb::Mixed => (l.pick(texts::avb::MIXED), None),
+    let (standing, note): (String, Option<String>) = match &s.avb {
+        Avb::On => (l.pick(texts::avb::ON).to_string(), None),
+        Avb::Off => (l.pick(texts::avb::OFF).to_string(), None),
+        Avb::Mixed => (l.pick(texts::avb::MIXED).to_string(), None),
         Avb::Unreadable(why) => (String::new(), Some(texts::avb::unreadable(l, why))),
         Avb::Unknown | Avb::Setting => (String::new(), None),
         Avb::Failed(why) => (String::new(), Some(texts::avb::failed(l, why))),
