@@ -415,11 +415,27 @@ fn strip_base_usb_and_haptics(rd: &mut Ramdisk) -> Result<()> {
         let text = String::from_utf8_lossy(&e.data).into_owned();
         e.data = strip_sections(&text, "mtp", &["vendor.qti.vibrator"], &["start vendor.qti.vibrator"]).into_bytes();
     }
-    // The base's own installer payloads are of no use to this recovery, which
-    // installs no Magisk of its own: its apks are 17 MB of dead weight in a
-    // ramdisk that is read whole at every start. The base's typefaces stay —
-    // they are what this recovery draws its text in.
-    let _ = rd.remove_tree("customzip/Magisk");
+    // The base's own interface and installer payloads are of no use to this
+    // recovery, which draws its own pages from its own tree and installs
+    // what it is given: the base's theme, its images, its licences and its
+    // build's file lists together are 23 MB of dead weight in a ramdisk
+    // that is read whole at every start. The base's Magisk patcher stays —
+    // it is what patches a boot image for root — as do the shell links its
+    // install scripts start with.
+    for tree in [
+        "twres",
+        "res",
+        "customzip",
+        "license",
+        "ramdisk-files.sha256sum",
+        "ramdisk-files.txt",
+        "twrp_ramdisk-timestamp",
+        "relink_binaries-timestamp",
+        "relink_libraries-timestamp",
+        "FFiles",
+    ] {
+        let _ = rd.remove_tree(tree);
+    }
     Ok(())
 }
 
