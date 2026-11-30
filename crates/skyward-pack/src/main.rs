@@ -99,13 +99,17 @@ enum Cmd {
         /// reachable from it.
         #[arg(long)]
         as_recovery: bool,
-        /// Pack the image built into its own ramdisk, gzipped, so that a
-        /// start from memory can write it into the boot partition from
-        /// inside: the recovery offers to install itself. The image is
-        /// built once without it, then again with that first image packed
-        /// in, so the copy is exactly what a partition would hold.
+        /// Carry this recovery's own ramdisk inside the one built, gzipped,
+        /// so that a start from memory can make itself permanent from
+        /// inside: the recovery reads the phone's own boot image, puts this
+        /// ramdisk in place of the one it holds, feet it again and writes it
+        /// back, so the result is what a flash of the boot partition from a
+        /// computer would leave, and the tempboot carries no second kernel.
+        /// The ramdisk carried is the one of the image named here — a boot
+        /// image built with `--stock` for a flash of the boot partition —
+        /// not the tempboot's own.
         #[arg(long)]
-        embed: bool,
+        embed: Option<PathBuf>,
         /// Write the vbmeta image and footer right behind the image rather
         /// than laid out over the whole partition: the file comes out only
         /// as large as the image needs, and `fastboot flash` and
@@ -312,26 +316,28 @@ fn main() -> Result<()> {
                 img.header.cmdline = base.into_boxed_slice().try_into().expect("the command line is the header's own length");
             }
             let bytes = img.to_bytes()?;
-            // With the image asked to carry itself, what was just built is
-            // packed into the ramdisk gzipped and the image is built again
-            // around it: the copy is exactly what a partition would hold,
-            // footer and all, so that writing it into the boot partition
-            // from a start in memory leaves the phone as if it had been
-            // flashed from the computer.
-            if embed {
-                let whole = avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?;
-                let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
-                gz.write_all(&whole).context("gzip the image built")?;
-                let packed = gz.finish().context("finish gzipping the image built")?;
+            // With the image asked to carry the ramdisk a flash of the boot
+            // partition leaves, that ramdisk — already gzipped as the
+            // kernel reads it — is taken from the boot image named and put
+            // into this one: a start from memory reads it, puts it in place
+            // of the phone's own boot image's ramdisk, feet the result and
+            // writes it back, so the phone is left as a flash from a
+            // computer would leave it, without a second kernel carried
+            // inside.
+            if let Some(boot) = &embed {
+                let boot = BootImage::read(boot).with_context(|| format!("read the boot image {} whose ramdisk is carried", boot.display()))?;
+                // The boot image's ramdisk is already gzipped as the kernel
+                // reads it; it is what a flash of the boot partition leaves,
+                // so it goes in as it is.
+                let packed = boot.ramdisk;
                 anyhow::ensure!(
-                    (packed.len() as f64) < 0.9 * size as f64,
-                    "the image gzipped is {} bytes, which leaves no room for the ramdisk around it in a {size}-byte partition",
-                    packed.len()
+                    packed.starts_with(&[0x1f, 0x8b]),
+                    "the boot image's ramdisk is not gzipped, so it is not the one a flash of the boot partition leaves"
                 );
-                rd.add(paths::SELF_IMAGE, 0o644, packed)?;
+                rd.add(paths::FINAL_RAMDISK, 0o644, packed)?;
                 img.ramdisk = rd.encode_with(compression)?;
                 let bytes = img.to_bytes()?;
-                write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+                write(&out, &img, &avb::footed_tight(&bytes, &partition, size, &Sha256::digest(&bytes))?)
             } else if tight {
                 write(&out, &img, &avb::footed_tight(&bytes, &partition, size, &Sha256::digest(&bytes))?)
             } else {

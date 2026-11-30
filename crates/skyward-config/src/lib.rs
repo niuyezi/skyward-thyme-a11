@@ -38,6 +38,11 @@ pub mod ramdisk {
     /// that a start from memory can write it into the boot partition: a
     /// gzip file, which the recovery unpacks before it is installed.
     pub const SELF_IMAGE: &str = "skyward/self.img.gz";
+    /// This recovery's own ramdisk, as the image a flash of the boot
+    /// partition leaves. The tempboot carries it, gzipped; rebuilding the
+    /// phone's own boot image around it, from inside, is what makes a start
+    /// from memory permanent without a second image or a computer.
+    pub const FINAL_RAMDISK: &str = "skyward/final-ramdisk.cpio.gz";
     /// The Magisk installers this recovery carries, each a zip an install
     /// runs the script of: the three branches its advanced page offers to
     /// patch a boot image with, and to install after a system.

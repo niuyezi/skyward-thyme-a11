@@ -76,10 +76,13 @@ const REST: Duration = Duration::from_secs(5);
 const TMP_LOGS: &str = "/skyward/run/logs";
 const STORAGE_LOGS: &str = "Skyward/logs";
 
-/// A copy of this recovery's own image in its ramdisk, packed by
-/// skyward-pack with `--embed`, and where its unpacked image waits to be
-/// installed from a start in memory.
-const SELF_GZ: &str = "/skyward/self.img.gz";
+/// This recovery's own ramdisk carried in its ramdisk, packed by
+/// skyward-pack with `--embed`: the ramdisk a flash of the boot partition
+/// leaves. From a start in memory it rebuilds the phone's own boot image
+/// around this ramdisk, so the phone is left as a flash would leave it.
+const FINAL_RAMDISK_GZ: &str = "/skyward/final-ramdisk.cpio.gz";
+/// Where the boot image rebuilt from it waits for the installer to write
+/// into the boot partition.
 const SELF_IMG: &str = "/skyward/run/self.img";
 
 /// The folder of internal storage the system saves its own screenshots in,
@@ -368,28 +371,29 @@ fn in_place(place: Place, path: &str) -> PathBuf {
     }
 }
 
-/// Unpack the copy of this recovery's own image its ramdisk carries into
-/// the recovery service's own folder, where the installer reads it from.
-/// The copy is exactly what a partition would hold, footer and all, so
-/// writing it into the boot partition leaves the phone as if the image had
-/// been flashed from the computer.
-fn unpack_self_image() -> Result<()> {
-    let gz = fs::File::open(SELF_GZ).with_context(|| format!("open {SELF_GZ}"))?;
-    let mut read = flate2::read::GzDecoder::new(gz);
+/// Rebuild the phone's own boot image around this recovery's ramdisk, into
+/// the recovery service's own folder where the installer reads it. The
+/// ramdisk a flash of the boot partition leaves is carried in the running
+/// ramdisk; the phone's own boot image is the donor whose kernel and
+/// header are kept, so the result is what a flash of the boot partition
+/// from a computer would leave, and the tempboot carries no second kernel.
+fn build_refit_image() -> Result<()> {
+    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+    let donor = skyward_block::BY_NAME.join(format!("boot{}", slot.suffix()));
+    ensure!(donor.exists(), "the phone has no {} to rebuild", donor.display());
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
+    // The carried ramdisk is the boot image's ramdisk already, gzipped as
+    // the kernel reads it; it is what a flash of the boot partition leaves.
+    let ramdisk = fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?;
+    let donor_bytes = fs::read(&donor).with_context(|| format!("read {}", donor.display()))?;
+    let size = usize::try_from(skyward_block::size_bytes(&donor)?).context("find the size of the boot partition")?;
+    let image = skyward_bootimg::refit(&donor_bytes, ramdisk, "boot", size).context("rebuild the boot image around this recovery's ramdisk")?;
     let mut out = fs::File::create(SELF_IMG).with_context(|| format!("write {SELF_IMG}"))?;
-    let mut buf = [0u8; 1 << 20];
-    loop {
-        let n = read.read(&mut buf).context("read the image packed in the ramdisk")?;
-        if n == 0 {
-            break;
-        }
-        out.write_all(&buf[..n]).context("write the image unpacked")?;
-    }
-    out.sync_all().context("the image unpacked does not reach the disk")?;
-    let _ = skyward_sys::kmsg(&format!("the image packed in the ramdisk is unpacked at {SELF_IMG}"));
+    out.write_all(&image).context("write the boot image rebuilt")?;
+    out.sync_all().context("the boot image rebuilt does not reach the disk")?;
+    let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {SELF_IMG}"));
     Ok(())
 }
 
@@ -1434,10 +1438,11 @@ impl<'a> Pages<'a> {
             }
         };
         app.state.phone_logs = cfg.wipe.logs.len();
-        // A recovery built with its own image packed in its ramdisk (by
-        // skyward-pack with `--embed`) offers to write itself into the boot
-        // partition, which is how a start from memory is made permanent.
-        app.state.self_image = Path::new(SELF_GZ).exists();
+        // A tempboot built with the boot partition's own ramdisk carried in
+        // its ramdisk (by skyward-pack with `--embed`) offers to rebuild the
+        // phone's boot image around that ramdisk and write it back, which is
+        // how a start from memory is made permanent.
+        app.state.self_image = Path::new(FINAL_RAMDISK_GZ).exists();
         // Skyward lives in a recovery partition of each slot where the phone
         // has them, and the install page then offers to keep it there. Such a
         // phone holds a second system where it also has boot and init_boot
@@ -2675,12 +2680,11 @@ impl Pages<'_> {
             }
             Effect::InstallSelf => {
                 if self.may_install(now)? {
-                    // Unpack the copy of this recovery's own image its ramdisk
-                    // carries, then install it as a file: the image is
-                    // recognized, its partition and slots picked, and it is
-                    // written into the boot partition and read back, as a
-                    // flashed image is.
-                    unpack_self_image()?;
+                    // Rebuild the phone's own boot image around this
+                    // recovery's ramdisk, then install that file: its
+                    // partition and slots are picked, and it is written into
+                    // the boot partition and read back, as a flashed image is.
+                    build_refit_image()?;
                     self.installer = Some(Installer::open(PathBuf::from(SELF_IMG), detach(self.programs.to_vec()), install_options(&self.app))?);
                 }
             }

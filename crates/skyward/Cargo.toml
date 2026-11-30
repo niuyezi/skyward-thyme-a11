@@ -30,12 +30,10 @@ zstd = { version = "0.14.3", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
 evdev = "0.13.2"
-# Unpacks the copy of this recovery's own image its ramdisk carries, to
-# write it into the boot partition from a start in memory.
-flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
 hex = { workspace = true }
 skyward-backup = { path = "../skyward-backup" }
 skyward-binder = { path = "../skyward-binder" }
+skyward-bootimg = { path = "../skyward-bootimg" }
 skyward-crypto = { path = "../skyward-crypto" }
 skyward-files = { path = "../skyward-files" }
 zip = { version = "8.6.0", default-features = false }

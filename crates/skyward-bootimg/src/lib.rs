@@ -4,6 +4,8 @@
 
 mod image;
 mod ramdisk;
+mod refit;
 
 pub use image::BootImage;
 pub use ramdisk::{lz4_legacy, Compression, Entry, Ramdisk};
+pub use refit::refit;
