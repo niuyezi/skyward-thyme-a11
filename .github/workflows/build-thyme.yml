@@ -42,6 +42,7 @@ on:
       - ".github/workflows/build-thyme.yml"
       - "devices/thyme.toml"
       - "crates/**"
+      - "resources/magisk/**"
 
 permissions:
   contents: read
@@ -149,14 +150,14 @@ jobs:
           # no key held and no misc write. It does not carry itself, so the
           # file is only as large as it needs.
           temp="skyward-$version-thyme-tempboot"
-          tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --partition boot             --tight             --out "out/$temp.img"
+          tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMagiskNext.apk             --partition boot             --tight             --out "out/$temp.img"
           # The image a flash of the boot partition leaves: built on the stock
           # boot image, keeping the stock first stage so a normal start goes
           # on into the system, while a start asked for the recovery comes up
           # in Skyward. `fastboot flash boot` with it is the install, done
           # from the computer, with no button to press and no image carried.
           boot="skyward-$version-thyme-boot"
-          tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --partition boot             --tight             --out "out/$boot.img"
+          tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMagiskNext.apk             --partition boot             --tight             --out "out/$boot.img"
           echo "temp=$temp" >> "$GITHUB_OUTPUT"
           echo "boot=$boot" >> "$GITHUB_OUTPUT"
 

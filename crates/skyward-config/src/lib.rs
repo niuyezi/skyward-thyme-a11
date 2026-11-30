@@ -38,6 +38,10 @@ pub mod ramdisk {
     /// that a start from memory can write it into the boot partition: a
     /// gzip file, which the recovery unpacks before it is installed.
     pub const SELF_IMAGE: &str = "skyward/self.img.gz";
+    /// The Magisk installers this recovery carries, each a zip an install
+    /// runs the script of: the three branches its advanced page offers to
+    /// patch a boot image with, and to install after a system.
+    pub const MAGISK: [&str; 3] = ["skyward/magisk/Magisk.apk", "skyward/magisk/MagiskAlpha.apk", "skyward/magisk/KitsuneMagiskNext.apk"];
 
     /// Whether the running root is Skyward's recovery ramdisk.
     pub fn in_recovery() -> bool {

@@ -68,6 +68,11 @@ enum Cmd {
         /// The monospaced typeface's licence, which goes with it.
         #[arg(long)]
         mono_license: PathBuf,
+        /// The Magisk installers the recovery carries, one for each branch
+        /// its advanced page offers: Magisk, Magisk Alpha and KitsuneMagisk
+        /// Next, in that order.
+        #[arg(long = "magisk", num_args = 3, required = true)]
+        magisk: Vec<PathBuf>,
         /// The partition the image is for, named in its AVB footer. A phone
         /// whose recovery runs from its boot partition, as Android 11 phones
         /// do, takes `boot`.
@@ -177,7 +182,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, partition, as_boot: _, cmdline, as_recovery, embed, tight, twrp_base, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, magisk, partition, as_boot: _, cmdline, as_recovery, embed, tight, twrp_base, out } => {
             // The image whose ramdisk is the base: a third-party recovery's
             // own when one is named, the stock boot image otherwise.
             let base = twrp_base.as_ref().unwrap_or(&stock);
@@ -226,6 +231,11 @@ fn main() -> Result<()> {
             rd.add(paths::FONT, 0o644, read(&font)?)?;
             rd.add(paths::MONO, 0o644, read(&mono)?)?;
             rd.add(paths::MONO_LICENSE, 0o644, read(&mono_license)?)?;
+            // The Magisk installers, one for each branch the advanced page
+            // offers: an install runs the script inside the one chosen.
+            for (path, apk) in paths::MAGISK.iter().zip(&magisk) {
+                rd.add(path, 0o644, read(apk)?)?;
+            }
             // A stock ramdisk may run logd without any scheduling profiles,
             // and logd stops as soon as it cannot find the one it asks for.
             if rd.find(paths::TASK_PROFILES).is_none() {
