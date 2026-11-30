@@ -218,6 +218,8 @@ locked = "Данные не расшифрованы: {who}. Ничего не �
 [users]
 owner = "владелец"
 user = "пользователь {u}"
+what = "Файлы владельца открываются его блокировкой экрана. Собственные файлы другого пользователя остаются закрытыми."
+note = "Открытие собственных файлов другого пользователя пока недоступно в этом recovery."
 
 [parts.wipe]
 going = "Очистка"
@@ -615,6 +617,8 @@ wipe = "Очистка данных"
 relabel = "Исправить контексты SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "polzovateli mnogopolzovateli vtoroj prostor"
+users = "Пользователи"
 filesystems = "Файловые системы"
 
 [home]
@@ -705,9 +709,7 @@ made_anew = "Будет создан заново при следующем за
 not_now = "Не сейчас"
 needed = "Нужна расшифровка"
 draw_pattern = "Нарисуйте графический ключ"
-draw_pattern_of = "Графический ключ пользователя {user}"
 enter_lock = "Введите PIN-код или пароль"
-enter_lock_of = "PIN-код или пароль пользователя {user}"
 checking = "Проверка"
 to_see_files = "Расшифруйте, чтобы увидеть файлы"
 wrong_credential = "Это не пароль блокировки"

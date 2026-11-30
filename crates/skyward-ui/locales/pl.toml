@@ -218,6 +218,8 @@ locked = "Dane {who} nie są odszyfrowane, więc niczego nie wyczyszczono. Podaj
 [users]
 owner = "właściciela"
 user = "użytkownika {u}"
+what = "Pliki właściciela otwierają się jego blokadą ekranu. Pliki innego użytkownika pozostają zamknięte."
+note = "Otwieranie plików innego użytkownika nie jest jeszcze dostępne w tym recovery."
 
 [parts.wipe]
 going = "Czyszczenie"
@@ -615,6 +617,8 @@ wipe = "Czyszczenie danych"
 relabel = "Konteksty SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "uzytkownicy wielu druga przestrzen"
+users = "Użytkownicy"
 filesystems = "Systemy plików"
 
 [home]
@@ -705,9 +709,7 @@ made_anew = "Powstanie na nowo przy następnym uruchomieniu"
 not_now = "Nie teraz"
 needed = "Najpierw odszyfruj"
 draw_pattern = "Narysuj wzór blokady ekranu"
-draw_pattern_of = "Narysuj wzór blokady użytkownika {user}"
 enter_lock = "Podaj blokadę ekranu"
-enter_lock_of = "Podaj blokadę użytkownika {user}"
 checking = "Sprawdzanie"
 to_see_files = "Odszyfruj, aby zobaczyć pliki telefonu"
 wrong_credential = "To nie jest hasło blokady ekranu"

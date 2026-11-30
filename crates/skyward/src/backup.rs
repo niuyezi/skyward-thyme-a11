@@ -430,8 +430,11 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
             let file = match (part, t.compress) {
                 (Part::Data | Part::Media, false) => format!("{name}.tar"),
                 (Part::Data | Part::Media, true) => format!("{name}.tar.lz4"),
-                (_, false) => format!("{name}.img"),
-                (_, true) => format!("{name}.img.lz4"),
+                // The boot partitions are named with the slot they were
+                // read from, so that what each file holds is plain from
+                // its name and it goes back to that slot's partition.
+                (_, false) => format!("{name}{}.img", slot.suffix()),
+                (_, true) => format!("{name}{}.img.lz4", slot.suffix()),
             };
             let mut writer = Writer::create(&folder, &file, t.compress, t.ownership);
             let mut telling = Telling::new(tell, k, *size, false);
@@ -859,7 +862,7 @@ mod tests {
             put(&was.join(USERS).join(user).join("com.example/files/alarm"), b"7:00");
             put(&was.join(STORAGE).join(user).join("DCIM/Camera/IMG_0001.jpg"), b"a photo");
             put(&was.join(STORAGE).join(user).join("Android/data/com.example/files/export.txt"), b"exported");
-            put(&was.join(STORAGE).join(user).join("Skyward/backups/20261021-200110/data.tar.000"), b"an older backup");
+            put(&was.join(STORAGE).join(user).join("Skyward/backups/20261021-200110/data.tar"), b"an older backup");
         }
         put(&was.join(STORAGE).join("obb/com.example/main.obb"), b"expansion");
         let never = AtomicBool::new(false);

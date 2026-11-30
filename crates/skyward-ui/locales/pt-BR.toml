@@ -218,6 +218,8 @@ locked = "Há dados ainda não descriptografados ({who}), então nada foi limpo.
 [users]
 owner = "proprietário"
 user = "usuário {u}"
+what = "Os arquivos do proprietário abrem com o bloqueio de tela dele. Os arquivos de outro usuário permanecem fechados."
+note = "Abrir os arquivos de outro usuário ainda não está disponível neste recovery."
 
 [parts.wipe]
 going = "Limpando"
@@ -610,6 +612,8 @@ wipe = "Limpar dados"
 relabel = "Corrigir contextos SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "usuarios multiusuario segundo espaco"
+users = "Usuários"
 filesystems = "Sistemas de arquivos"
 
 [home]
@@ -700,9 +704,7 @@ made_anew = "Ela será recriada na próxima inicialização do telefone"
 not_now = "Agora não"
 needed = "Descriptografe primeiro"
 draw_pattern = "Desenhe o padrão de bloqueio"
-draw_pattern_of = "Desenhe o padrão de bloqueio do usuário {user}"
 enter_lock = "Digite o bloqueio de tela"
-enter_lock_of = "Digite o bloqueio de tela do usuário {user}"
 checking = "Verificando"
 to_see_files = "Descriptografe para ver os arquivos"
 wrong_credential = "Essa não é a senha de bloqueio"

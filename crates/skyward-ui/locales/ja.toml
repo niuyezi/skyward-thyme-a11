@@ -218,6 +218,8 @@ locked = "{who}のデータが復号されていないため、何も消去さ�
 [users]
 owner = "所有者"
 user = "ユーザー {u}"
+what = "所有者のファイルはロック画面で開きます。他のユーザーのファイルは閉じたままです。"
+note = "他のユーザーのファイルを開くことは、このリカバリーではまだ利用できません。"
 
 [parts.wipe]
 going = "消去中"
@@ -600,6 +602,8 @@ wipe = "データを消去"
 relabel = "SELinux コンテキストを修復"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "yuzha yuza maruchiuser sekondo"
+users = "ユーザー"
 filesystems = "ファイルシステム"
 
 [home]
@@ -690,9 +694,7 @@ made_anew = "次回の起動時に作り直されます"
 not_now = "後で"
 needed = "先に復号してください"
 draw_pattern = "画面ロックのパターンを入力"
-draw_pattern_of = "ユーザー {user} の画面ロックのパターンを入力"
 enter_lock = "画面ロックを入力"
-enter_lock_of = "ユーザー {user} の画面ロックを入力"
 checking = "確認中"
 to_see_files = "復号するとデバイス内のファイルを表示できます"
 wrong_credential = "ロック画面のパスワードが違います"

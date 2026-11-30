@@ -134,6 +134,10 @@ pub enum Screen {
     /// Verified boot's checks, as the advanced page offers them: whether
     /// each is on, and a swipe to turn both on or off.
     Avb,
+    /// The users beside the owner, whose own files the recovery does not
+    /// open: the page says so, as the WLAN page does where the WLAN is
+    /// disabled.
+    Users,
     /// The partitions whose filesystems can be repaired or made afresh as
     /// another.
     Filesystems,

@@ -1,6 +1,5 @@
-//! The files a part of a backup is kept in: what the part holds, compressed
-//! or not, cut into files of a size every filesystem a backup may go to
-//! takes, with a digest of what it holds to check it by.
+//! The file a part of a backup is kept in: what the part holds, compressed
+//! or not, with a digest of what it holds to check it by.
 
 use anyhow::{ensure, Context, Result};
 use lz4_flex::frame::{BlockSize, FrameDecoder, FrameEncoder, FrameInfo};
@@ -11,16 +10,12 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
-/// The most one file holds: FAT, which USB drives often hold, takes no file
-/// of 4 GiB or more.
-pub const FILE_BYTES: u64 = 1 << 30;
-
-/// A part as its files keep it.
+/// A part as its file keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stored {
-    /// The files, in order, in the backup's folder.
+    /// The file, in the backup's folder.
     pub files: Vec<String>,
-    /// The bytes the part holds, and the bytes its files take.
+    /// The bytes the part holds, and the bytes its file takes.
     pub size: u64,
     pub stored: u64,
     pub compressed: bool,
@@ -28,16 +23,12 @@ pub struct Stored {
     pub sha256: String,
 }
 
-/// Files in `folder` named `<name>.000` on, each cut at `limit` bytes and
-/// given what `ownership` says.
+/// The file in `folder` named `name`, given what `ownership` says.
 struct Files {
     folder: PathBuf,
     name: String,
     ownership: Ownership,
-    limit: u64,
     open: Option<File>,
-    in_open: u64,
-    names: Vec<String>,
     written: u64,
 }
 
@@ -47,15 +38,12 @@ impl Files {
         if let Some(full) = self.open.take() {
             full.sync_all()?;
         }
-        let name = format!("{}.{:03}", self.name, self.names.len());
-        let file = skyward_files::make_file(&self.folder.join(&name), self.ownership).map_err(io::Error::other)?;
-        self.names.push(name);
+        let file = skyward_files::make_file(&self.folder.join(&self.name), self.ownership).map_err(io::Error::other)?;
         self.open = Some(file);
-        self.in_open = 0;
         Ok(())
     }
 
-    /// Write what is left to the storage, and give the names of the files.
+    /// Write what is left to the storage, and give the name of the file.
     fn finish(mut self) -> io::Result<(Vec<String>, u64)> {
         if self.open.is_none() {
             self.next()?;
@@ -63,18 +51,16 @@ impl Files {
         if let Some(last) = self.open.take() {
             last.sync_all()?;
         }
-        Ok((self.names, self.written))
+        Ok((vec![self.name], self.written))
     }
 }
 
 impl Write for Files {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.open.is_none() || self.in_open == self.limit {
+        if self.open.is_none() {
             self.next()?;
         }
-        let room = (self.limit - self.in_open).min(buf.len() as u64) as usize;
-        let n = self.open.as_mut().expect("a file is open").write(&buf[..room])?;
-        self.in_open += n as u64;
+        let n = self.open.as_mut().expect("a file is open").write(buf)?;
         self.written += n as u64;
         Ok(n)
     }
@@ -97,15 +83,10 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Begin the part called `name` in the backup's `folder`, its files
+    /// Begin the part called `name` in the backup's `folder`, its file
     /// given what `ownership` says.
     pub fn create(folder: &Path, name: &str, compress: bool, ownership: Ownership) -> Writer {
-        Writer::cut_at(folder, name, compress, ownership, FILE_BYTES)
-    }
-
-    fn cut_at(folder: &Path, name: &str, compress: bool, ownership: Ownership, limit: u64) -> Writer {
-        let files =
-            Files { folder: folder.to_path_buf(), name: name.into(), ownership, limit, open: None, in_open: 0, names: Vec::new(), written: 0 };
+        let files = Files { folder: folder.to_path_buf(), name: name.into(), ownership, open: None, written: 0 };
         let sink = match compress {
             true => {
                 let info = FrameInfo::new().block_size(BlockSize::Max4MB).content_checksum(true);
@@ -116,13 +97,13 @@ impl Writer {
         Writer { sink, digest: Sha256::new(), size: 0 }
     }
 
-    /// Write the rest to the storage, and give what the part's files keep.
+    /// Write the rest to the storage, and give what the part's file keeps.
     pub fn finish(self) -> Result<Stored> {
         let (files, compressed) = match self.sink {
             Sink::Plain(files) => (files, false),
             Sink::Lz4(encoder) => (encoder.finish().context("finish compressing")?, true),
         };
-        let (files, stored) = files.finish().context("write the backup's files")?;
+        let (files, stored) = files.finish().context("write the backup's file")?;
         Ok(Stored { files, size: self.size, stored, compressed, sha256: hex::encode(self.digest.finalize()) })
     }
 }
@@ -245,17 +226,17 @@ mod tests {
     }
 
     #[test]
-    fn a_part_is_cut_into_files_and_read_back_whole() {
+    fn a_part_is_kept_in_one_file_and_read_back_whole() {
         let at = scratch("cut");
         for compress in [false, true] {
-            let name = if compress { "packed" } else { "plain" };
+            let name = if compress { "packed.tar.lz4" } else { "plain.img" };
             let held = sample(2_500);
-            let mut w = Writer::cut_at(&at, name, compress, Ownership::Kept, 1_000);
+            let mut w = Writer::create(&at, name, compress, Ownership::Kept);
             w.write_all(&held).unwrap();
             let stored = w.finish().unwrap();
             assert_eq!((stored.size, stored.compressed), (2_500, compress));
+            assert_eq!(stored.files, [name], "one file, named as it was asked");
             if !compress {
-                assert_eq!(stored.files, ["plain.000", "plain.001", "plain.002"], "cut at the limit");
                 assert_eq!(stored.stored, 2_500);
             }
             let mut r = Reader::open(&at, &stored);
@@ -270,17 +251,17 @@ mod tests {
     #[test]
     fn a_part_that_changed_after_it_was_stored_fails_its_check() {
         let at = scratch("changed");
-        let mut w = Writer::cut_at(&at, "boot", false, Ownership::Kept, 1_000);
+        let mut w = Writer::create(&at, "boot.img", false, Ownership::Kept);
         w.write_all(&sample(1_500)).unwrap();
         let stored = w.finish().unwrap();
-        let second = at.join("boot.001");
-        let mut bytes = fs::read(&second).unwrap();
+        let file = at.join("boot.img");
+        let mut bytes = fs::read(&file).unwrap();
         bytes[10] ^= 1;
-        fs::write(&second, bytes).unwrap();
+        fs::write(&file, bytes).unwrap();
         let mut r = Reader::open(&at, &stored);
         io::copy(&mut r, &mut io::sink()).unwrap();
         assert!(r.check(&stored).is_err());
-        fs::remove_file(&second).unwrap();
+        fs::remove_file(&file).unwrap();
         let mut r = Reader::open(&at, &stored);
         assert!(io::copy(&mut r, &mut io::sink()).is_err(), "a file gone is an error");
         fs::remove_dir_all(&at).unwrap();
@@ -290,7 +271,7 @@ mod tests {
     fn what_is_read_back_digests_as_the_part_was_stored() {
         let at = scratch("digest");
         let held = sample(3_000);
-        let mut w = Writer::cut_at(&at, "dtbo", true, Ownership::Kept, 1_000);
+        let mut w = Writer::create(&at, "dtbo.img.lz4", true, Ownership::Kept);
         w.write_all(&held).unwrap();
         let stored = w.finish().unwrap();
         // A partition is larger than what went into it; only the part's
@@ -309,8 +290,8 @@ mod tests {
     #[test]
     fn an_empty_part_still_has_a_file() {
         let at = scratch("empty");
-        let stored = Writer::cut_at(&at, "fsc", true, Ownership::Kept, 1_000).finish().unwrap();
-        assert_eq!(stored.files, ["fsc.000"]);
+        let stored = Writer::create(&at, "fsc.img", true, Ownership::Kept).finish().unwrap();
+        assert_eq!(stored.files, ["fsc.img"]);
         let mut r = Reader::open(&at, &stored);
         assert_eq!(io::copy(&mut r, &mut io::sink()).unwrap(), 0);
         r.check(&stored).unwrap();

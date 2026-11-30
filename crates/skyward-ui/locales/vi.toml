@@ -218,6 +218,8 @@ locked = "Dữ liệu của {who} chưa được giải mã nên chưa xóa gì.
 [users]
 owner = "chủ sở hữu"
 user = "người dùng {u}"
+what = "Tệp của chủ máy mở bằng khóa màn hình của họ. Tệp riêng của người dùng khác vẫn bị khóa."
+note = "Mở tệp riêng của người dùng khác chưa khả dụng trong recovery này."
 
 [parts.wipe]
 going = "Đang xóa"
@@ -605,6 +607,8 @@ wipe = "Xóa dữ liệu"
 relabel = "Sửa ngữ cảnh SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "nguoidung daunguoidung khonggian2"
+users = "Người dùng"
 filesystems = "Hệ thống tệp"
 
 [home]
@@ -695,9 +699,7 @@ made_anew = "Phân vùng sẽ được tạo lại khi điện thoại khởi đ
 not_now = "Để sau"
 needed = "Hãy giải mã trước"
 draw_pattern = "Vẽ hình mở khóa"
-draw_pattern_of = "Vẽ hình mở khóa của người dùng {user}"
 enter_lock = "Nhập mã khóa màn hình"
-enter_lock_of = "Nhập mã khóa màn hình của người dùng {user}"
 checking = "Đang kiểm tra"
 to_see_files = "Giải mã để xem tệp của điện thoại"
 wrong_credential = "Đó không phải là mật khẩu khóa màn hình"

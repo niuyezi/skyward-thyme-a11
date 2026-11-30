@@ -218,6 +218,8 @@ locked = "Verilerinin şifresi çözülmemiş kullanıcılar var ({who}); bu ned
 [users]
 owner = "cihaz sahibi"
 user = "kullanıcı {u}"
+what = "Sahibin dosyaları ekran kilidiyle açılır. Başka bir kullanıcının dosyaları kapalı kalır."
+note = "Başka bir kullanıcının dosyalarını açmak bu recovery'de henüz kullanılamıyor."
 
 [parts.wipe]
 going = "Temizleniyor"
@@ -605,6 +607,8 @@ wipe = "Verileri temizle"
 relabel = "SELinux bağlamlarını düzelt"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "kullanicilar coklu ikinci alan"
+users = "Kullanıcılar"
 filesystems = "Dosya sistemleri"
 
 [home]
@@ -695,9 +699,7 @@ made_anew = "Telefonun sonraki açılışında yeniden oluşturulur"
 not_now = "Şimdi değil"
 needed = "Önce şifreyi çözün"
 draw_pattern = "Ekran kilidi desenini çizin"
-draw_pattern_of = "Kullanıcı {user} için ekran kilidi desenini çizin"
 enter_lock = "Ekran kilidini girin"
-enter_lock_of = "Kullanıcı {user} için ekran kilidini girin"
 checking = "Doğrulanıyor"
 to_see_files = "Telefonun dosyalarını görmek için şifreyi çözün"
 wrong_credential = "Bu, ekran kilidi parolası değil"

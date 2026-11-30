@@ -125,7 +125,7 @@ mod tests {
     fn a_manifest_reads_back_as_written() {
         let at = std::env::temp_dir().join(format!("skyward-manifest-{}", std::process::id()));
         std::fs::create_dir_all(&at).unwrap();
-        let stored = |name: &str, size| Stored { files: vec![format!("{name}.000")], size, stored: size / 2, compressed: true, sha256: "ab".repeat(32) };
+        let stored = |name: &str, size| Stored { files: vec![name.into()], size, stored: size / 2, compressed: true, sha256: "ab".repeat(32) };
         let m = Manifest {
             format: FORMAT,
             device: "ishtar".into(),

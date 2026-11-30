@@ -218,6 +218,8 @@ locked = "{who}的数据尚未解密，未清除任何内容。请先在「解�
 [users]
 owner = "机主"
 user = "用户 {u}"
+what = "机主的文件用机主的锁屏密码打开，其他用户的文件保持关闭。"
+note = "解密其他用户的文件在当前版本暂不可用。"
 
 [parts.wipe]
 going = "正在清除"
@@ -600,6 +602,8 @@ wipe = "清除数据"
 relabel = "修复 SELinux 上下文"
 magisk = "面具修补 Boot"
 avb = "AVB2.0 校验"
+users = "duoyonghu dyh di'eryongkong dejiankong kongjian"
+users = "多用户"
 filesystems = "文件系统"
 
 [home]
@@ -690,9 +694,7 @@ made_anew = "下次开机时将重新创建"
 not_now = "暂不解密"
 needed = "需先完成「解密」"
 draw_pattern = "绘制锁屏图案"
-draw_pattern_of = "绘制用户 {user} 的锁屏图案"
 enter_lock = "输入锁屏密码"
-enter_lock_of = "输入用户 {user} 的锁屏密码"
 checking = "正在验证"
 to_see_files = "解密后可查看本机文件"
 wrong_credential = "锁屏密码不正确"

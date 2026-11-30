@@ -195,8 +195,8 @@ mod tests {
         assert_eq!(app.state.backup, [true, true, false, false, true]);
         assert!(swipe(&mut app, &f, &i, Confirm::Backup).is_empty(), "internal storage waits for the data partition");
         assert_eq!(app.deadline(0), Some(TOAST_MS), "and says so");
-        // The owner's files open first; another user's still wait.
-        app.data_waiting(Some((10, Keys::Digits)));
+        // The owner's own files wait on their screen lock.
+        app.data_waiting(Some((0, Keys::Digits)));
         let first = Effect::Backup { parts: [true, true, false, false, true], place: Place::Storage, compress: false, verify: true };
         assert_eq!(swipe(&mut app, &f, &i, Confirm::Backup), vec![first]);
         tap(&mut app, &f, &i, Action::BackupPart(MEDIA_PART));

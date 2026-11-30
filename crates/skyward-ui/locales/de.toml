@@ -218,6 +218,8 @@ locked = "Die Daten {who} sind nicht entschlüsselt, deshalb wurde nichts gelös
 [users]
 owner = "des Eigentümers"
 user = "des Nutzers {u}"
+what = "Die Dateien des Eigentümers öffnen sich mit ihrer Bildsperre. Die eigenen Dateien anderer Nutzer bleiben geschlossen."
+note = "Das Öffnen der eigenen Dateien anderer Nutzer ist in dieser Recovery noch nicht verfügbar."
 
 [parts.wipe]
 going = "Wird gelöscht"
@@ -605,6 +607,8 @@ wipe = "Daten löschen"
 relabel = "SELinux-Kontexte reparieren"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "nutzer mehrbenutzer zweiter raum"
+users = "Nutzer"
 filesystems = "Dateisysteme"
 
 [home]
@@ -695,9 +699,7 @@ made_anew = "Sie wird beim nächsten Start neu angelegt"
 not_now = "Nicht jetzt"
 needed = "Zuerst entschlüsseln"
 draw_pattern = "Entsperrmuster zeichnen"
-draw_pattern_of = "Entsperrmuster von Nutzer {user} zeichnen"
 enter_lock = "Displaysperre eingeben"
-enter_lock_of = "Displaysperre von Nutzer {user} eingeben"
 checking = "Wird geprüft"
 to_see_files = "Entschlüsseln, um die Dateien zu sehen"
 wrong_credential = "Das ist nicht der Sperrbildschirm-Code"

@@ -893,7 +893,7 @@ mod tests {
         fs::write(from.join("0/DCIM/Camera/IMG_0001.jpg"), b"as it was").unwrap();
         fs::write(from.join("0/notes.txt"), b"notes").unwrap();
         fs::create_dir_all(from.join("0/Skyward/backups/20261021-200110")).unwrap();
-        fs::write(from.join("0/Skyward/backups/20261021-200110/media.tar.000"), b"itself").unwrap();
+        fs::write(from.join("0/Skyward/backups/20261021-200110/media.tar"), b"itself").unwrap();
         let left_out = Skipped::new(&["*/Skyward/backups".into()]);
         let mut archived = Vec::new();
         pack(&from, &left_out, &mut archived, &AtomicBool::new(false), &mut |_| {}).unwrap();

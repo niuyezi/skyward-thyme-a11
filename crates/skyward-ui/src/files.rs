@@ -531,7 +531,7 @@ mod tests {
         for (name, kind) in typed {
             assert_eq!(file_type(name), kind, "{name}");
         }
-        for name in ["boot.img.lz4.000", ".bashrc", "toybox", "notes."] {
+        for name in ["boot.img.lz4", ".bashrc", "toybox", "notes."] {
             assert_eq!(file_type(name), FileType::Other, "{name}");
         }
     }

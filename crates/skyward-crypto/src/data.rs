@@ -10,7 +10,6 @@ use crate::encryption::{self, key_dir, target, Encryption};
 use crate::gatekeeper::Gatekeeper;
 use crate::keymint::KeyMint;
 use crate::keystore::{StoredKey, Unwrap};
-use crate::token::Token;
 use crate::user::Bound;
 use crate::weaver::Weaver;
 use anyhow::{Context, Result};
@@ -183,16 +182,13 @@ pub fn close() -> Result<()> {
     Ok(())
 }
 
-/// A user whose own files are still closed: who, the kind of screen lock
-/// they set in the phone's numbering, and whether the phone made their
-/// credential up, in which case they open behind the owner and nobody is
-/// asked for it. `why` says why such a user did not open behind the owner.
+/// A user whose own files are still closed: who, and the kind of screen
+/// lock they set in the phone's numbering. Only the owner is asked for
+/// theirs; another user's own files stay closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Closed {
     pub user: u32,
     pub lock: i32,
-    pub made_up: bool,
-    pub why: Option<String>,
 }
 
 /// The data partition as far as it opens with nothing a user knows.
@@ -207,8 +203,7 @@ pub struct Opening {
 /// Open the data partition as far as it opens with nothing a user knows:
 /// mount it where it is not mounted, let in the keys of the files that
 /// belong to no one user and of each user's files readable before they
-/// sign in, and open the own files of every user who set no screen lock
-/// and, behind the owner's, of those whose credential the phone made up.
+/// sign in, and open the own files of every user who set no screen lock.
 /// `keys` is the phone's key service, which a partition the phone's table
 /// has encrypted in neither way is opened without.
 pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
@@ -231,64 +226,23 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
     let service = key_service(keys)?;
     open_shared(service)?;
     let mut closed = Vec::new();
-    let mut owner = Note::default();
     for user in open_users(service)? {
         let protector = protector(user)?;
         match protector.lock {
             None => {
-                let note = open_user_files(service, user, None, None)?;
-                if user == OWNER {
-                    owner = note;
-                }
+                open_user_files(service, user, None)?;
             }
-            Some(lock) => closed.push(Closed { user, lock: lock.kind, made_up: made_up(user, &protector.id), why: None }),
+            Some(lock) => closed.push(Closed { user, lock: lock.kind }),
         }
     }
-    Ok(Opening { mounted, closed: open_made_up(service, closed, &owner) })
+    Ok(Opening { mounted, closed })
 }
 
-/// Open the own files of `user` with what they typed at their screen lock
-/// and, where `user` is the owner, of each of `closed` whose credential
-/// the phone made up behind theirs; give those still closed.
+/// Open the own files of `user` with what they typed at their screen lock;
+/// give those still closed.
 pub fn unlock(service: &KeyMint, closed: &[Closed], user: u32, credential: &[u8]) -> Result<Vec<Closed>> {
-    let note = open_user_files(service, user, Some(credential), None)?;
-    let rest = closed.iter().filter(|c| c.user != user).cloned().collect();
-    Ok(match user == OWNER {
-        true => open_made_up(service, rest, &note),
-        false => rest,
-    })
-}
-
-/// Open the own files of each of `closed` whose credential the phone made
-/// up, behind `owner`, the note the owner's own secret gave; give those
-/// still closed, a made-up one with why it did not open. Where the secure
-/// world wrote no note, none of them is tried and each is left with why.
-fn open_made_up(service: &KeyMint, closed: Vec<Closed>, owner: &Note) -> Vec<Closed> {
-    let Some(token) = &owner.token else {
-        return closed
-            .into_iter()
-            .map(|c| match c.made_up {
-                true => Closed { why: owner.refused.clone(), ..c },
-                false => c,
-            })
-            .collect();
-    };
-    closed
-        .into_iter()
-        .filter_map(|c| match c.made_up {
-            false => Some(c),
-            true => match open_user_files(service, c.user, None, Some(token)) {
-                Ok(_) => None,
-                Err(e) => Some(Closed { why: Some(format!("{e:#}")), ..c }),
-            },
-        })
-        .collect()
-}
-
-/// Whether the phone made up the credential of `user`, whose protector is
-/// `id`, keeping it behind the owner's.
-fn made_up(user: u32, id: &str) -> bool {
-    made_up_record(user, id).is_some()
+    open_user_files(service, user, Some(credential))?;
+    Ok(closed.iter().filter(|c| c.user != user).cloned().collect())
 }
 
 /// Where the phone keeps the key for the files that are readable before
@@ -420,58 +374,10 @@ const TYPED_SLOT: u32 = 100_000;
 /// What the phone calls the enrolment of a user's own secret, among the
 /// blobs it keeps for that user.
 const BLOBS: &str = "spblob";
-const SECRET_HANDLE: &str = "0000000000000000.handle";
 
 /// Where a user's blobs are.
 fn blobs(user: u32) -> PathBuf {
     Path::new(PROTECTORS).join(user.to_string()).join(BLOBS)
-}
-
-/// Where a phone keeps the credential it made up itself for a user whose
-/// screen lock is the owner's. The file holds a nonce and then the
-/// credential, encrypted under a key the owner's own secret guards.
-const MADE_UP: &str = "/data/system/users";
-const MADE_UP_FILE: &str = "gatekeeper.profile.key";
-
-/// The name the key service keeps that key under, the user's number after
-/// it.
-const MADE_UP_KEY: &str = "profile_key_name_decrypt_";
-
-/// HyperOS keeps the file beside the blob of the user's protector instead,
-/// named after the protector with this ending, and puts the protector's
-/// name after the user's number in the key's name too.
-const MADE_UP_BESIDE_BLOB: &str = "profile_pwd";
-
-/// The file holding the credential the phone made up for `user`, whose
-/// protector is `id`, and the name of the key it is encrypted under: where
-/// Android keeps them, or where HyperOS does. `None` where it made none up.
-fn made_up_record(user: u32, id: &str) -> Option<(PathBuf, String)> {
-    let android = Path::new(MADE_UP).join(user.to_string()).join(MADE_UP_FILE);
-    if android.is_file() {
-        return Some((android, format!("{MADE_UP_KEY}{user}")));
-    }
-    let hyperos = blobs(user).join(format!("{id}.{MADE_UP_BESIDE_BLOB}"));
-    hyperos.is_file().then(|| (hyperos, format!("{MADE_UP_KEY}{user}.{id}")))
-}
-
-/// The credential a phone made up for `user`, whose protector is `id`,
-/// where it made one up. A phone does this for the users it keeps beside
-/// the owner's own, such as the one that holds a second copy of an app:
-/// nobody ever types their credential, so the phone writes one down for
-/// itself and keeps it behind the owner's. `owner` is the note the owner's
-/// credential gave.
-fn made_up_credential(service: &KeyMint, user: u32, id: &str, owner: Option<&Token>) -> Result<Option<Vec<u8>>> {
-    let Some((file, alias)) = made_up_record(user, id) else { return Ok(None) };
-    let stored = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
-    if stored.len() < NONCE_BYTES + TAG_BYTES {
-        anyhow::bail!("{} is {} bytes, too few to hold a credential", file.display(), stored.len());
-    }
-    let (nonce, body) = stored.split_at(NONCE_BYTES);
-    let held = crate::keystore2::key_blob(Path::new(crate::keystore2::DATABASE), &alias)?;
-    let credential = service.gcm_decrypt(&held, &[], nonce, body, owner).with_context(|| {
-        format!("open the credential the phone made up for user {user}, which is kept behind the owner's own")
-    })?;
-    Ok(Some(credential))
 }
 
 /// How long the nonce and the check are on everything the key service
@@ -479,28 +385,21 @@ fn made_up_credential(service: &KeyMint, user: u32, id: &str, owner: Option<&Tok
 const NONCE_BYTES: usize = 12;
 const TAG_BYTES: usize = 16;
 
-/// Let in the key for a user's own files, and give the note the secure
-/// world wrote for the secret behind their credential, which is what the
-/// keys the phone keeps for them are guarded by. `credential` is what the
-/// user would type at their screen lock; a user who has set none needs
-/// none, and a user the phone made one up for needs `owner`, the note the
-/// owner's own secret gave. The owner's files open, their shared storage
-/// shows at /sdcard.
-fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owner: Option<&Token>) -> Result<Note> {
+/// Let in the key for a user's own files. `credential` is what the user
+/// would type at their screen lock; a user who has set none needs none.
+/// The owner's files open, their shared storage shows at /sdcard.
+fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> Result<()> {
     let protector = protector(user)?;
     let stretched = match &protector.lock {
         Some(lock) => {
-            let typed = match made_up_credential(service, user, &protector.id, owner)? {
-                Some(made_up) => made_up,
-                None => credential
-                    .with_context(|| format!("user {user} has set a screen lock, and their files do not open without it"))?
-                    .to_vec(),
-            };
+            let typed = credential
+                .with_context(|| format!("user {user} has set a screen lock, and their files do not open without it"))?
+                .to_vec();
             lock.stretched(&typed).context("stretch the credential")?
         }
         None => crate::user::stretched_without_credential(),
     };
-    let (secret, note) = match (&protector.bound, &protector.lock) {
+    let secret = match (&protector.bound, &protector.lock) {
         // The weaver checks the credential itself, and gives back the value
         // the secret is bound to only for the right one. The key holding
         // the secret is then guarded by nothing else.
@@ -509,21 +408,21 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owne
             let weaver = Weaver::open(&binder)?;
             let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
             let value = weaver.read(*slot, &key)?;
-            (crate::user::weaver_protector_secret(&stretched, &value), None)
+            crate::user::weaver_protector_secret(&stretched, &value)
         }
         // The key holding this user's secret is guarded by the screen lock,
         // so the secure world has to be shown the credential itself before
         // it will use that key.
         (Bound::Secdiscardable(secdiscardable), Some(lock)) => {
             let (binder, hardware) = (Binder::open()?, Binder::hardware()?);
-            let note = Gatekeeper::open(&binder, &hardware)?.verify(
+            Gatekeeper::open(&binder, &hardware)?.verify(
                 TYPED_SLOT + user,
                 &lock.enrolled,
                 &crate::user::gatekeeper_password(&stretched),
             )?;
-            (crate::user::protector_secret(&stretched, secdiscardable), Some(note))
+            crate::user::protector_secret(&stretched, secdiscardable)
         }
-        (Bound::Secdiscardable(secdiscardable), None) => (crate::user::protector_secret(&stretched, secdiscardable), None),
+        (Bound::Secdiscardable(secdiscardable), None) => crate::user::protector_secret(&stretched, secdiscardable),
     };
     let held = crate::keystore2::key_blob(Path::new(crate::keystore2::DATABASE), &protector.key_alias())?;
     let content = crate::user::content(&protector.blob)?;
@@ -550,36 +449,6 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owne
     if user == OWNER {
         show_owner_storage()?;
     }
-    secret_note(user, &synthetic_password)
+    Ok(())
 }
 
-/// What the secure world wrote for a user's own secret, which is what the
-/// credentials the phone made up for other users are kept behind. A user
-/// whose secret the secure world knows nothing about has none, and so has
-/// one whose secure world would write none; the user's own files are open
-/// either way, and only the users kept behind this one stay closed.
-#[derive(Debug, Default)]
-struct Note {
-    token: Option<Token>,
-    /// Why the secure world wrote none, where it was asked and would not.
-    refused: Option<String>,
-}
-
-/// Have the secure world check the user's own secret, so the keys the
-/// phone keeps for that user can be used.
-fn secret_note(user: u32, synthetic_password: &[u8]) -> Result<Note> {
-    let handle = blobs(user).join(SECRET_HANDLE);
-    if !handle.is_file() {
-        return Ok(Note::default());
-    }
-    let enrolled = std::fs::read(&handle).with_context(|| format!("read {}", handle.display()))?;
-    let (binder, hardware) = (Binder::open()?, Binder::hardware()?);
-    let password = crate::user::secret_gatekeeper_password(synthetic_password);
-    let asked = Gatekeeper::open(&binder, &hardware)
-        .and_then(|gatekeeper| gatekeeper.verify(user, &enrolled, &password))
-        .with_context(|| format!("have the secure world check the secret behind user {user}'s credential"));
-    Ok(match asked {
-        Ok(token) => Note { token: Some(token), refused: None },
-        Err(e) => Note { token: None, refused: Some(format!("{e:#}")) },
-    })
-}

@@ -87,6 +87,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Relabel => relabel(cx),
         Screen::Magisk => magisk(cx),
         Screen::Avb => avb(cx),
+        Screen::Users => users(cx),
         Screen::Filesystems => filesystems(cx),
         Screen::Filesystem => filesystem(cx),
         Screen::PartWork => part_work(cx),
@@ -629,13 +630,13 @@ pub fn specs(cx: &Ctx) -> Frame {
 }
 
 /// The data partition and its users' own files. The page opens the
-/// partition as it shows, which is how it learns each user's screen lock;
-/// a user whose files wait on one is asked with the control that lock is
+/// partition as it shows, which is how it learns the owner's screen lock;
+/// their files wait on it and are asked with the control that lock is
 /// answered with, from the start.
 pub fn decrypt(cx: &Ctx) -> Frame {
     let (c, l) = (page(cx), cx.state.lang);
     match &cx.state.data {
-        Data::Locked { user, keys, checking } => code(cx, c, *user, *keys, *checking),
+        Data::Locked { keys, checking, .. } => code(cx, c, *keys, *checking),
         Data::Closed | Data::Opening => data_status(
             cx,
             c,
@@ -682,18 +683,16 @@ fn data_status(cx: &Ctx, mut c: Canvas, icon: Icon, title: &str, note: Option<&s
     Frame { header: false, ..Frame::new(t, c, out, l.pick(texts::page::DECRYPT), 0.0) }
 }
 
-/// A user's own files wait on their screen lock: the control it is
+/// The owner's own files wait on their screen lock: the control it is
 /// answered with, which takes nothing while what was entered is checked.
-fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame {
+fn code(cx: &Ctx, mut c: Canvas, keys: Keys, checking: bool) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let x = m.w as f32 / 2.0;
     let mut out = Vec::new();
-    let title = match (keys == Keys::Pattern, user) {
-        (true, 0) => l.pick(texts::decrypt::DRAW_PATTERN).to_string(),
-        (true, user) => texts::decrypt::draw_pattern_of(l, user),
-        (false, 0) => l.pick(texts::decrypt::ENTER_LOCK).to_string(),
-        (false, user) => texts::decrypt::enter_lock_of(l, user),
+    let title = match keys {
+        Keys::Pattern => l.pick(texts::decrypt::DRAW_PATTERN).to_string(),
+        _ => l.pick(texts::decrypt::ENTER_LOCK).to_string(),
     };
     let note = l.pick(if checking { texts::decrypt::CHECKING } else { texts::decrypt::TO_SEE_FILES });
     let room = m.w as f32 - m.title_x * 2.0;
@@ -1935,6 +1934,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::MAGISK)).icon(GREEN, Icon::Install),
         Row::new(l.pick(texts::page::AVB)).icon(ORANGE, Icon::Shield),
+        Row::new(l.pick(texts::page::USERS)).icon(SLATE, Icon::Phone),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
@@ -1945,6 +1945,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Magisk),
         Action::Open(Screen::Avb),
+        Action::Open(Screen::Users),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
@@ -2088,6 +2089,19 @@ pub fn avb(cx: &Ctx) -> Frame {
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Avb) });
     Frame::new(t, c, out, title, top)
+}
+
+/// The users beside the owner, whose own files the recovery does not
+/// open: what the page says, the way the WLAN page says the WLAN cannot
+/// be turned on.
+pub fn users(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = page(cx);
+    let top = t.m.content_top;
+    let title = l.pick(texts::page::USERS);
+    let y = widgets::paragraph(&mut c, t, f, top, l.pick(texts::users::WHAT));
+    widgets::footnote(&mut c, t, f, y, l.pick(texts::users::NOTE));
+    Frame::new(t, c, Vec::new(), title, top)
 }
 
 /// The partitions whose filesystems can be repaired or made afresh as

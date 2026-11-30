@@ -262,6 +262,8 @@ locked = "The data of {who} isn't decrypted, so nothing was wiped. Enter the scr
 [users]
 owner = "the owner"
 user = "user {u}"
+what = "The owner's own files open with their screen lock. Another user's own files stay closed."
+note = "Opening another user's own files is not available in this recovery yet."
 
 # Work on whole partitions: wiping them.
 [parts.wipe]
@@ -686,6 +688,8 @@ wipe = "Wipe data"
 relabel = "Fix SELinux contexts"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "users multiuser second space"
+users = "Users"
 filesystems = "Filesystems"
 
 [home]
@@ -784,9 +788,7 @@ not_now = "Not now"
 # Under a row whose work waits on the data partition.
 needed = "Decrypt first"
 draw_pattern = "Draw the screen lock pattern"
-draw_pattern_of = "Draw user {user}'s screen lock pattern"
 enter_lock = "Enter the screen lock"
-enter_lock_of = "Enter user {user}'s screen lock"
 checking = "Checking"
 to_see_files = "Decrypt to see the phone's files"
 wrong_credential = "That isn't the screen lock"

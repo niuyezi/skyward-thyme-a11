@@ -31,8 +31,10 @@ pub enum Data {
     /// Being opened as far as it opens with nothing a user knows, which is
     /// also when each user's screen lock is read.
     Opening,
-    /// Open, with this user's own files waiting on their screen lock,
+    /// Open, with the owner's own files waiting on their screen lock,
     /// answered with `keys`; `checking` while what they entered is checked.
+    /// Another user's own files stay closed: the recovery asks no one but
+    /// the owner.
     Locked { user: u32, keys: Keys, checking: bool },
     /// Open, every user's own files with it.
     Open,
@@ -45,21 +47,16 @@ pub enum Data {
 
 impl Data {
     /// Whether the owner's internal storage can be read: the partition is
-    /// open, and so are the owner's own files, which open first.
+    /// open, and so are the owner's own files.
     pub fn storage_open(&self) -> bool {
-        match self {
-            Data::Open => true,
-            // The owner is user 0.
-            Data::Locked { user, .. } => *user != 0,
-            _ => false,
-        }
+        matches!(self, Data::Open)
     }
 }
 
 impl App {
     /// The data partition is open: every user's own files with it, or
-    /// those of `waiting`, the user and the control their screen lock is
-    /// answered with, still closed.
+    /// the owner's own files, waiting on their screen lock and answered
+    /// with `keys`, still closed.
     pub fn data_waiting(&mut self, waiting: Option<(u32, Keys)>) {
         self.state.data = match waiting {
             Some((user, keys)) => Data::Locked { user, keys, checking: false },

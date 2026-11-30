@@ -218,6 +218,8 @@ locked = "Les données ne sont pas déchiffrées pour {who}\u00A0; rien n’a é
 [users]
 owner = "le propriétaire"
 user = "l’utilisateur {u}"
+what = "Les fichiers du propriétaire s'ouvrent avec son verrouillage. Les fichiers propres d'un autre utilisateur restent fermés."
+note = "Ouvrir les fichiers propres d'un autre utilisateur n'est pas encore disponible dans cette recovery."
 
 [parts.wipe]
 going = "Effacement en cours"
@@ -610,6 +612,8 @@ wipe = "Effacer les données"
 relabel = "Corriger les contextes SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "utilisateurs multiutilisateur second espace"
+users = "Utilisateurs"
 filesystems = "Systèmes de fichiers"
 
 [home]
@@ -700,9 +704,7 @@ made_anew = "Recréée au prochain démarrage du téléphone"
 not_now = "Pas maintenant"
 needed = "Déchiffrement requis"
 draw_pattern = "Dessinez le schéma de verrouillage"
-draw_pattern_of = "Dessinez le schéma de l’utilisateur {user}"
 enter_lock = "Saisissez le code de verrouillage"
-enter_lock_of = "Saisissez le code de l’utilisateur {user}"
 checking = "Vérification"
 to_see_files = "Déchiffrez pour voir les fichiers du téléphone"
 wrong_credential = "Ce n'est pas le code de déverrouillage"

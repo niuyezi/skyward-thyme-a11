@@ -261,13 +261,6 @@ pub fn file_secret(synthetic_password: &[u8]) -> Vec<u8> {
     derived(synthetic_password, FILE_KEY)
 }
 
-/// What the secure world checks the user's own secret against. The keys
-/// the phone keeps for a user are guarded by this rather than by what the
-/// user types, so this is what a note for those keys follows from.
-pub fn secret_gatekeeper_password(synthetic_password: &[u8]) -> Vec<u8> {
-    derived(synthetic_password, SECRET_GATEKEEPER)
-}
-
 /// One of the keys that follow from the user's secret, under a fixed name
 /// for what it is for.
 fn derived(synthetic_password: &[u8], purpose: &[u8]) -> Vec<u8> {

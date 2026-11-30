@@ -218,6 +218,8 @@ locked = "I dati {who} non sono decriptati, quindi non è stato cancellato nulla
 [users]
 owner = "del proprietario"
 user = "dell'utente {u}"
+what = "I file del proprietario si aprono con il suo blocco schermo. I file personali di un altro utente restano chiusi."
+note = "Aprire i file personali di un altro utente non è ancora disponibile in questa recovery."
 
 [parts.wipe]
 going = "Cancellazione in corso"
@@ -610,6 +612,8 @@ wipe = "Cancella dati"
 relabel = "Correggi contesti SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "utenti multiutente secondo spazio"
+users = "Utenti"
 filesystems = "File system"
 
 [home]
@@ -700,9 +704,7 @@ made_anew = "Verrà ricreata al prossimo avvio del telefono"
 not_now = "Non ora"
 needed = "Prima decripta"
 draw_pattern = "Traccia la sequenza di sblocco"
-draw_pattern_of = "Traccia la sequenza di sblocco dell'utente {user}"
 enter_lock = "Inserisci il blocco schermo"
-enter_lock_of = "Inserisci il blocco schermo dell'utente {user}"
 checking = "Verifica in corso"
 to_see_files = "Decripta per vedere i file del telefono"
 wrong_credential = "Quella non è la password di blocco"

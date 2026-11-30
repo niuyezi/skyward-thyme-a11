@@ -467,15 +467,14 @@ fn main() -> Result<()> {
                 None => println!("{} is mounted already", data::MOUNT),
             }
             let mut closed = opening.closed;
-            let asked = closed.iter().find(|c| !c.made_up).map(|c| c.user);
+            // Only the owner is asked for their screen lock; another
+            // user's own files stay closed.
+            let asked = closed.iter().find(|c| c.user == 0).map(|c| c.user);
             if let (Some(credential), Some(user), Some(service)) = (&credential, asked, &service) {
                 closed = data::unlock(service, &closed, user, credential.as_bytes())?;
             }
             for c in &closed {
-                match &c.why {
-                    Some(why) => println!("user {}'s own files stay closed: {why}", c.user),
-                    None => println!("user {}'s own files stay closed", c.user),
-                }
+                println!("user {}'s own files stay closed", c.user);
             }
             if closed.is_empty() {
                 println!("every user's own files can be read");

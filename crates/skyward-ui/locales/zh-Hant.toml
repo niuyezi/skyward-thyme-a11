@@ -218,6 +218,8 @@ locked = "{who}的資料尚未解密，未清除任何內容。請先在「解�
 [users]
 owner = "擁有者"
 user = "使用者 {u}"
+what = "機主的檔案用機主的螢幕鎖定打開，其他使用者的檔案保持關閉。"
+note = "解密其他使用者的檔案在目前版本暫不可用。"
 
 [parts.wipe]
 going = "正在清除"
@@ -600,6 +602,8 @@ wipe = "清除資料"
 relabel = "修復 SELinux 上下文"
 magisk = "面具修補 Boot"
 avb = "AVB2.0 驗證"
+users = "duoshiyongzhe dsyz di'erkongjian"
+users = "多使用者"
 filesystems = "檔案系統"
 
 [home]
@@ -690,9 +694,7 @@ made_anew = "下次開機時將重新建立"
 not_now = "暫不解密"
 needed = "需先完成「解密」"
 draw_pattern = "繪製螢幕鎖定圖案"
-draw_pattern_of = "繪製使用者 {user} 的螢幕鎖定圖案"
 enter_lock = "輸入螢幕鎖定密碼"
-enter_lock_of = "輸入使用者 {user} 的螢幕鎖定密碼"
 checking = "正在驗證"
 to_see_files = "解密後可查看本機檔案"
 wrong_credential = "鎖屏密碼不正確"

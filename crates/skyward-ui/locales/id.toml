@@ -218,6 +218,8 @@ locked = "Data {who} belum didekripsi, jadi tidak ada yang dihapus. Masukkan kun
 [users]
 owner = "pemilik"
 user = "pengguna {u}"
+what = "File pemilik terbuka dengan kunci layarnya. File milik pengguna lain tetap terkunci."
+note = "Membuka file milik pengguna lain belum tersedia di recovery ini."
 
 [parts.wipe]
 going = "Menghapus"
@@ -600,6 +602,8 @@ wipe = "Hapus data"
 relabel = "Perbaiki konteks SELinux"
 magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
+users = "pengguna multiuser ruang kedua"
+users = "Pengguna"
 filesystems = "Sistem file"
 
 [home]
@@ -690,9 +694,7 @@ made_anew = "Akan dibuat ulang saat ponsel booting berikutnya"
 not_now = "Lain kali"
 needed = "Dekripsi dulu"
 draw_pattern = "Gambar pola kunci layar"
-draw_pattern_of = "Gambar pola kunci layar pengguna {user}"
 enter_lock = "Masukkan kunci layar"
-enter_lock_of = "Masukkan kunci layar pengguna {user}"
 checking = "Memeriksa"
 to_see_files = "Dekripsi untuk melihat file ponsel"
 wrong_credential = "Itu bukan kata sandi kunci layar"
