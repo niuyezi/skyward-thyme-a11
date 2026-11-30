@@ -2053,7 +2053,7 @@ pub fn magisk(cx: &Ctx) -> Frame {
                 JobEnd::Failed(why) => texts::magisk::failed(l, why),
                 _ => String::new(),
             };
-            let y = widgets::footnote(&mut c, t, f, y, ¬e);
+            let y = widgets::footnote(&mut c, t, f, y, &note);
             let finish = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::common::DONE)).trail(Trail::None)]);
             out.extend(hits(&finish.rows, &[Action::Back]));
         }
