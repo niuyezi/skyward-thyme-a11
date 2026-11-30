@@ -290,11 +290,17 @@ fn main() -> Result<()> {
                 // rules through points init at them, so the port this
                 // recovery serves MTP on comes up the same way it does on
                 // the third-party base, whose own list holds them already.
+                // The line goes at the top of the list, beside the imports
+                // the stock init puts there: a rule file's own commands sit
+                // in its `on` sections past that point, and init takes an
+                // `import` only outside every section, so a line at the end
+                // is a command no section names and the whole file dies with
+                // it — the recovery never comes up and the phone restarts.
                 let stock_init = rd
                     .find("system/etc/init/hw/init.rc")
                     .with_context(|| "the stock base holds no init rules of its own")?;
-                let mut imports = stock_init.data.clone();
-                imports.extend_from_slice(b"import /system/etc/init/skyward-mtp.rc\n");
+                let mut imports = b"import /system/etc/init/skyward-mtp.rc\n".to_vec();
+                imports.extend_from_slice(&stock_init.data);
                 rd.replace("system/etc/init/hw/init.rc", imports)?;
             }
             img.ramdisk = rd.encode_with(compression)?;
