@@ -67,10 +67,12 @@ impl Patcher {
     /// `branch`, writing the patched image back into the boot partitions
     /// of both slots.
     pub fn start(branch: Branch) -> Result<Patcher> {
-        let worker = Worker::start("magisk", move |tell| tell.tell(match patch(branch) {
-            Ok(slots) => Ended::Patched(slots),
-            Err(e) => Ended::Failed(format!("{e:#}")),
-        }))?;
+        let worker = Worker::start("magisk", move |tell| {
+            tell.tell(match patch(branch) {
+                Ok(slots) => Ended::Patched(slots),
+                Err(e) => Ended::Failed(format!("{e:#}")),
+            });
+        })?;
         Ok(Patcher { worker })
     }
 
