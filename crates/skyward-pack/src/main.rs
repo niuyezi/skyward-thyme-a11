@@ -284,25 +284,15 @@ fn main() -> Result<()> {
                 let mut props = without(stock_props, &BUILD_VERSION);
                 props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
                 rd.replace(paths::PROP_DEFAULT, props)?;
-                // The stock init reads a fixed list of its own rule files,
-                // and the MTP rules added here by their path are not on it:
-                // one more import line in the list the stock init reads its
-                // rules through points init at them, so the port this
-                // recovery serves MTP on comes up the same way it does on
-                // the third-party base, whose own list holds them already.
-                // The line goes at the top of the list, beside the imports
-                // the stock init puts there: a rule file's own commands sit
-                // in its `on` sections past that point, and init takes an
-                // `import` only outside every section, so a line at the end
-                // is a command no section names and the whole file dies with
-                // it — the recovery never comes up and the phone restarts.
-                let stock_init = rd
-                    .find("system/etc/init/hw/init.rc")
-                    .with_context(|| "the stock base holds no init rules of its own")?;
-                let mut imports = b"import /system/etc/init/skyward-mtp.rc\n".to_vec();
-                imports.extend_from_slice(&stock_init.data);
-                rd.replace("system/etc/init/hw/init.rc", imports)?;
             }
+            // The MTP rules go where init reads a rule file without being
+            // told: `/system/etc/init/` is the folder init scans itself,
+            // beside the base's own `vold.rc` and `logd.rc` there, so the
+            // file needs no `import` line and gets none. An `import` of a
+            // file init has already read on its own reads it a second time,
+            // and the second read is what the stock init dies on: the
+            // recovery never comes up and the phone restarts before the
+            // screen ever lights.
             img.ramdisk = rd.encode_with(compression)?;
             // A command line written here is the bootloader's to add to its
             // own, and none of the stock one's is dropped: the phone's
