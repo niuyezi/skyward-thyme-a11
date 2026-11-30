@@ -438,11 +438,11 @@ pub struct Target {
 /// `<name>.img.000` on, so a last part of three digits is a cut's number
 /// and comes off with the extension before it.
 pub fn named(file_name: &str) -> &str {
-    let stem = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let mut stem = stem(file_name);
+    let without_extension = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let mut stem = without_extension(file_name);
     if let Some((_, last)) = stem.rsplit_once('.') {
         if last.len() == 3 && last.bytes().all(|b| b.is_ascii_digit()) {
-            stem = stem(stem);
+            stem = without_extension(stem);
         }
     }
     [Slot::A, Slot::B].iter().find_map(|slot| stem.strip_suffix(slot.suffix())).unwrap_or(stem)
