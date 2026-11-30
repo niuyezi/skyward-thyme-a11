@@ -140,56 +140,47 @@ jobs:
             echo "::warning::no SHA-256 given for the base; the image was not checked"
           fi
 
-      - name: Pack the two images
+      - name: Pack the one image
         id: pack
         run: |
           version="${GITHUB_SHA::7}"
-          mkdir -p out
+          mkdir -p out work
           # The image a flash of the boot partition leaves: built on the stock
           # boot image, keeping the stock first stage so a normal start goes
           # on into the system, while a start asked for the recovery comes up
-          # in Skyward. `fastboot flash boot` with it is the install, done
-          # from the computer, with no button to press and no image carried.
-          # It is built first, so the tempboot that follows can carry its
-          # ramdisk to make itself permanent from inside.
-          boot="skyward-$version-thyme-boot"
-          tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMagiskNext.apk             --partition boot             --tight             --out "out/$boot.img"
-          # The image a start from memory runs, built on the third-party base
-          # whose init brings it up in the recovery from `fastboot boot` with
-          # no key held and no misc write. It carries the ramdisk the boot
-          # image leaves, so that from inside it can rebuild the phone's own
+          # in Skyward. It is not published; it is only built so the tempboot
+          # that follows can carry its ramdisk to make itself permanent from
+          # inside, and it is kept out of out/ so only one file ships.
+          tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMagiskNext.apk             --partition boot             --tight             --out "work/boot.img"
+          # The one image a user runs: a start from memory on the third-party
+          # base whose init brings it up in the recovery from `fastboot boot`
+          # with no key held and no misc write. It carries the ramdisk the
+          # boot image leaves, so from inside it can rebuild the phone's own
           # boot image around that ramdisk, foot it again and write it back:
-          # a start from memory made permanent with no second kernel and no
-          # computer.
-          temp="skyward-$version-thyme-tempboot"
-          tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMagiskNext.apk             --partition boot             --embed "out/$boot.img"             --out "out/$temp.img"
-          echo "temp=$temp" >> "$GITHUB_OUTPUT"
-          echo "boot=$boot" >> "$GITHUB_OUTPUT"
+          # a start from memory made permanent with no second kernel, no
+          # computer and no second file to choose between.
+          image="skyward-$version-thyme"
+          tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMagiskNext.apk             --partition boot             --embed "work/boot.img"             --out "out/$image.img"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
 
-      - name: Check the images can be read back
+      - name: Check the image can be read back
         env:
-          TEMP: ${{ steps.pack.outputs.temp }}
-          BOOT: ${{ steps.pack.outputs.boot }}
+          IMAGE: ${{ steps.pack.outputs.image }}
         run: |
-          for name in "$TEMP" "$BOOT"; do
-            echo "=== $name ==="
-            tools/skyward-pack list "out/$name.img" | tail -3
-            echo "--- footer ---"
-            tail -c 64 "out/$name.img" | head -c 4; echo
-            echo "--- Skyward replaced the recovery program ---"
-            tools/skyward-pack list "out/$name.img" | grep -E 'system/bin/recovery|skyward/device.toml|skyward/system-init'
-            echo "--- carries the boot partition's own ramdisk? (0 = no) ---"
-            tools/skyward-pack list "out/$name.img" | grep -c final-ramdisk.cpio.gz || true
-            ls -l "out/$name.img"
-          done
-          echo "--- the boot image keeps the stock first stage ---"
-          tools/skyward-pack list "out/$BOOT.img" | grep -c 'first_stage_ramdisk' || true
+          echo "=== $IMAGE ==="
+          tools/skyward-pack list "out/$IMAGE.img" | tail -3
+          echo "--- footer ---"
+          tail -c 64 "out/$IMAGE.img" | head -c 4; echo
+          echo "--- Skyward replaced the recovery program ---"
+          tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml|skyward/system-init'
+          echo "--- carries the boot partition's own ramdisk? (1 = yes) ---"
+          tools/skyward-pack list "out/$IMAGE.img" | grep -c final-ramdisk.cpio.gz || true
+          ls -l "out/$IMAGE.img"
 
-      - name: Record the images' SHA-256
+      - name: Record the image's SHA-256
         env:
-          TEMP: ${{ steps.pack.outputs.temp }}
-          BOOT: ${{ steps.pack.outputs.boot }}
-        run: sha256sum "out/$TEMP.img" "out/$BOOT.img" | tee out/SHA256SUMS
+          IMAGE: ${{ steps.pack.outputs.image }}
+        run: sha256sum "out/$IMAGE.img" | tee out/SHA256SUMS
 
 
       - uses: actions/upload-artifact@v7
