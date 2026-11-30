@@ -4,6 +4,7 @@ use crate::filework;
 use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
+use crate::magisk;
 use crate::merge;
 use crate::partwork;
 use crate::pty;
@@ -1247,6 +1248,8 @@ struct Pages<'a> {
     worker: Option<filework::Worker>,
     /// Giving the data partition's files their SELinux labels under way.
     relabeler: Option<filework::Worker>,
+    /// Patching the boot image for root under way.
+    patcher: Option<magisk::Patcher>,
     /// Backing up or restoring under way.
     backuper: Option<backup::Worker>,
     /// An update's merge followed: one the recovery found under way, which
@@ -1496,6 +1499,7 @@ impl<'a> Pages<'a> {
             part_worker: None,
             worker: None,
             relabeler: None,
+            patcher: None,
             backuper: None,
             merger: None,
             systems_worker,
@@ -1691,6 +1695,7 @@ impl<'a> Pages<'a> {
         self.eraser_told(now)?;
         self.files_told(now)?;
         self.relabel_told(now);
+        self.magisk_told(now);
         self.parts_told(now)?;
         self.backup_told(now);
         self.merge_told(now)?;
@@ -1868,6 +1873,9 @@ impl<'a> Pages<'a> {
         if let Some(r) = &self.relabeler {
             fds.push(r.fd());
         }
+        if let Some(p) = &self.patcher {
+            fds.push(p.fd());
+        }
         if let Some(b) = &self.backuper {
             fds.push(b.fd());
         }
@@ -1913,6 +1921,7 @@ impl<'a> Pages<'a> {
             || self.eraser.is_some()
             || self.worker.is_some()
             || self.relabeler.is_some()
+            || self.patcher.is_some()
             || self.backuper.is_some()
             || self.merger.is_some()
             || self.decryptor.is_some()
@@ -2140,6 +2149,18 @@ impl Pages<'_> {
         if relabeled {
             self.relabeler = None;
         }
+    }
+
+    /// What patching the boot image for root told.
+    fn magisk_told(&mut self, now: u64) {
+        let Some(patcher) = &self.patcher else { return };
+        let Some(ended) = patcher.ended() else { return };
+        let ended = match ended {
+            magisk::Ended::Patched(slots) => Ok(slots),
+            magisk::Ended::Failed(why) => Err(why),
+        };
+        self.app.magisk_ended(ended, now);
+        self.patcher = None;
     }
 
     /// What the work on whole partitions told.
@@ -2685,6 +2706,29 @@ impl Pages<'_> {
             Effect::StopRelabel => self.relabeler.as_ref().context("there is no relabeling to stop")?.stop(),
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
+            Effect::PatchBoot(branch) => {
+                ensure!(self.patcher.is_none(), "a boot patch is under way already");
+                let branch = match branch {
+                    0 => magisk::Branch::Magisk,
+                    1 => magisk::Branch::Alpha,
+                    _ => magisk::Branch::Kitsune,
+                };
+                match magisk::Patcher::start(branch) {
+                    Ok(patcher) => {
+                        self.patcher = Some(patcher);
+                        self.app.magisk_started(branch as usize);
+                    }
+                    Err(e) => self.app.magisk_ended(Err(format!("{e:#}")), now),
+                }
+            }
+            Effect::ReadAvb => {
+                let read = skyward_install::commands::avbctl::screen::checks().map_err(|e| format!("{e:#}"));
+                self.app.set_avb(read);
+            }
+            Effect::SetAvb(on) => {
+                let worked = skyward_install::commands::avbctl::screen::set(on).map_err(|e| format!("{e:#}"));
+                self.app.avb_ended(worked, now);
+            }
             Effect::Filesystem { name, action } => self.filesystem(&name, action, now)?,
             Effect::Backup { parts, place, compress, verify } => self.back_up(parts, place, compress, verify, now)?,
             Effect::Restore { place, name, parts } => self.restore(place, &name, parts, now)?,

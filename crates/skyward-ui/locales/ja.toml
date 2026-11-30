@@ -515,6 +515,21 @@ other = "{n} 件の SELinux コンテキストをルールに従って設定し�
 [relabel.stopped]
 other = "停止しました。{n} 件を設定し直しました。"
 
+[magisk]
+what = "Patches the boot image for root with the Magisk branch chosen. The patched image is written to the boot partitions of both slots."
+patched = "Boot patched with {branch}, written to slots {slots}."
+failed = "Patching failed: {why}"
+
+[avb]
+what = "Verified boot checks the partitions as they are read and as they start. Turning its checks off lets a system that was changed start."
+on = "Verified boot's checks are on."
+off = "Verified boot's checks are off."
+mixed = "One of verified boot's checks is on and the other is off."
+unreadable = "Couldn't read verified boot's checks: {why}"
+enabled = "Verified boot's checks are on again."
+disabled = "Verified boot's checks are off."
+failed = "Turning verified boot's checks failed: {why}"
+
 [logs]
 exported = "{folder} にエクスポートしました"
 export_failed = "エクスポートできませんでした：{why}"
@@ -551,6 +566,9 @@ delete = "スライドして削除"
 install_and_wipe = "スライドしてインストールと消去"
 merge = "スライドしてマージ"
 fix = "スライドして修復"
+patch = "Slide to patch"
+turn_on = "Slide to turn on"
+turn_off = "Slide to turn off"
 switch_and_reboot = "スライドして切り替えと再起動"
 remove = "スライドして削除"
 
@@ -580,6 +598,8 @@ restore = "復元"
 mount = "マウント"
 wipe = "データを消去"
 relabel = "SELinux コンテキストを修復"
+magisk = "Patch boot (Magisk)"
+avb = "Verified boot"
 filesystems = "ファイルシステム"
 
 [home]
@@ -885,6 +905,8 @@ advanced = "shousaisettei shousai"
 files = "fairumaneja fairu kanri"
 terminal = "taminaru sheru"
 relabel = "kontekisuto shuufuku raberu"
+magisk = "magisk root patch"
+avb = "avb verity verification"
 filesystems = "fairushisutemu shuufuku henkou"
 logs = "rogu ekusupoto roguekusupoto"
 update = "shisutemuappudeto appudeto koushin maji daunrodo"

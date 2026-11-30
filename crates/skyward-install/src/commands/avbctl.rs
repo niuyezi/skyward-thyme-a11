@@ -7,6 +7,7 @@
 //! and how it ends are what those scripts read.
 
 use super::Io;
+use anyhow::{bail, Result};
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
@@ -95,6 +96,41 @@ pub(super) fn run(args: &[OsString], io: &mut Io) -> i32 {
     let suffix = skyward_sys::prop("ro.boot.slot_suffix").unwrap_or_default();
     let locked = skyward_sys::prop("ro.boot.vbmeta.device_state").as_deref() == Some("locked");
     avbctl(args, io, &Phone { by_name: Path::new(skyward_block::BY_NAME), suffix: &suffix, locked })
+}
+
+/// What the screen asks of verified boot's checks, as the advanced page
+/// offers them: whether each check is on in the slot's top-level vbmeta
+/// image, and turning one on or off there. A locked bootloader refuses,
+/// as `avbctl --force` would be asked to insist.
+pub mod screen {
+    use super::*;
+
+    /// Whether the verity and the verification checks are on, verity
+    /// first.
+    pub fn checks() -> Result<(bool, bool)> {
+        let phone = phone();
+        let verity = is_on(&phone, Check::Verity)?;
+        let verification = is_on(&phone, Check::Verification)?;
+        Ok((verity, verification))
+    }
+
+    /// Turn both checks on or off, as `on` says, in the slot's top-level
+    /// vbmeta image.
+    pub fn set(on: bool) -> Result<()> {
+        let phone = phone();
+        if phone.locked {
+            bail!("the bootloader is locked, and a locked bootloader does not boot a slot whose vbmeta image has been changed");
+        }
+        super::set(&phone, Check::Verity, on)?;
+        super::set(&phone, Check::Verification, on)?;
+        Ok(())
+    }
+
+    fn phone() -> Phone<'static> {
+        let suffix = skyward_sys::prop("ro.boot.slot_suffix").unwrap_or_default();
+        let locked = skyward_sys::prop("ro.boot.vbmeta.device_state").as_deref() == Some("locked");
+        Phone { by_name: Path::new(skyward_block::BY_NAME), suffix: Box::leak(suffix.into_boxed_str()), locked }
+    }
 }
 
 fn avbctl(args: &[OsString], io: &mut Io, phone: &Phone) -> i32 {

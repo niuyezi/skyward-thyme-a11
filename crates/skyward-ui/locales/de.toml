@@ -520,6 +520,21 @@ other = "{n} Einträge haben den SELinux-Kontext erhalten, den die Regeln vorseh
 one = "Gestoppt, {n} Eintrag wurde neu gesetzt."
 other = "Gestoppt, {n} Einträge wurden neu gesetzt."
 
+[magisk]
+what = "Patches the boot image for root with the Magisk branch chosen. The patched image is written to the boot partitions of both slots."
+patched = "Boot patched with {branch}, written to slots {slots}."
+failed = "Patching failed: {why}"
+
+[avb]
+what = "Verified boot checks the partitions as they are read and as they start. Turning its checks off lets a system that was changed start."
+on = "Verified boot's checks are on."
+off = "Verified boot's checks are off."
+mixed = "One of verified boot's checks is on and the other is off."
+unreadable = "Couldn't read verified boot's checks: {why}"
+enabled = "Verified boot's checks are on again."
+disabled = "Verified boot's checks are off."
+failed = "Turning verified boot's checks failed: {why}"
+
 [logs]
 exported = "Exportiert nach {folder}"
 export_failed = "Export fehlgeschlagen: {why}"
@@ -556,6 +571,9 @@ delete = "Zum Löschen schieben"
 install_and_wipe = "Zum Installieren und Löschen schieben"
 merge = "Zum Mergen schieben"
 fix = "Zum Reparieren schieben"
+patch = "Slide to patch"
+turn_on = "Slide to turn on"
+turn_off = "Slide to turn off"
 switch_and_reboot = "Zum Wechseln und Neustarten schieben"
 remove = "Zum Entfernen schieben"
 
@@ -585,6 +603,8 @@ restore = "Wiederherstellen"
 mount = "Einhängen"
 wipe = "Daten löschen"
 relabel = "SELinux-Kontexte reparieren"
+magisk = "Patch boot (Magisk)"
+avb = "Verified boot"
 filesystems = "Dateisysteme"
 
 [home]
@@ -891,6 +911,8 @@ advanced = "erweitert"
 files = "dateien dateimanager ordner"
 terminal = "konsole befehl kommandozeile"
 relabel = "kontext kontexte reparieren"
+magisk = "magisk root patch"
+avb = "avb verity verification"
 filesystems = "dateisystem dateisysteme reparieren aendern"
 logs = "protokoll protokolle exportieren"
 update = "systemupdate aktualisierung aktualisieren herunterladen mergen"

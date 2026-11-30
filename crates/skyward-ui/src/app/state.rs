@@ -158,6 +158,13 @@ pub struct State {
     /// Giving the data partition's files their SELinux labels under way, or
     /// how it last ended.
     pub relabel: Option<RelabelJob>,
+    /// A boot patch under way, or how it last ended.
+    pub magisk: Option<MagiskJob>,
+    /// Which Magisk branch the Magisk page patches with, by its place
+    /// among [`MAGISK_BRANCHES`].
+    pub magisk_branch: usize,
+    /// Verified boot's checks, as the runtime last read them.
+    pub avb: Avb,
     /// The filesystem page's partitions, as the runtime last read them, or
     /// why it could not; none until it has.
     pub filesystems: Option<Result<Vec<FsRow>, String>>,
@@ -271,6 +278,9 @@ impl Default for State {
             clash: None,
             job: None,
             relabel: None,
+            magisk: None,
+            magisk_branch: 0,
+            avb: Avb::Unknown,
             filesystems: None,
             fs_chosen: 0,
             fs_action: FsAction::Repair,

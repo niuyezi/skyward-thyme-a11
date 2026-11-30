@@ -515,6 +515,21 @@ other = "{n} entri mendapat konteks SELinux sesuai aturan."
 [relabel.stopped]
 other = "Dihentikan, dengan {n} entri sudah disetel ulang."
 
+[magisk]
+what = "Patches the boot image for root with the Magisk branch chosen. The patched image is written to the boot partitions of both slots."
+patched = "Boot patched with {branch}, written to slots {slots}."
+failed = "Patching failed: {why}"
+
+[avb]
+what = "Verified boot checks the partitions as they are read and as they start. Turning its checks off lets a system that was changed start."
+on = "Verified boot's checks are on."
+off = "Verified boot's checks are off."
+mixed = "One of verified boot's checks is on and the other is off."
+unreadable = "Couldn't read verified boot's checks: {why}"
+enabled = "Verified boot's checks are on again."
+disabled = "Verified boot's checks are off."
+failed = "Turning verified boot's checks failed: {why}"
+
 [logs]
 exported = "Diekspor ke {folder}"
 export_failed = "Tidak dapat mengekspor: {why}"
@@ -551,6 +566,9 @@ delete = "Geser untuk hapus"
 install_and_wipe = "Geser untuk instal dan hapus"
 merge = "Geser untuk gabungkan"
 fix = "Geser untuk perbaiki"
+patch = "Slide to patch"
+turn_on = "Slide to turn on"
+turn_off = "Slide to turn off"
 switch_and_reboot = "Geser untuk beralih dan mulai ulang"
 remove = "Geser untuk hapus"
 
@@ -580,6 +598,8 @@ restore = "Pulihkan"
 mount = "Mount"
 wipe = "Hapus data"
 relabel = "Perbaiki konteks SELinux"
+magisk = "Patch boot (Magisk)"
+avb = "Verified boot"
 filesystems = "Sistem file"
 
 [home]
@@ -885,6 +905,8 @@ advanced = "lanjutan"
 files = "pengelola berkas folder"
 terminal = "perintah konsol"
 relabel = "perbaiki konteks selinux"
+magisk = "magisk root patch"
+avb = "avb verity verification"
 filesystems = "sistem berkas perbaiki ubah"
 logs = "ekspor log catatan"
 update = "pembaruan perbarui unduh gabungkan sistem"

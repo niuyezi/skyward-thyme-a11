@@ -515,6 +515,21 @@ other = "已按規則重新設定 {n} 項的 SELinux 上下文。"
 [relabel.stopped]
 other = "已停止，已重新設定 {n} 項。"
 
+[magisk]
+what = "用所選的 Magisk 分支修補 Boot 鏡像以取得 Root。修補後的鏡像會寫入兩個槽位的 boot 分區。"
+patched = "已用 {branch} 修補 Boot，並寫入槽位 {slots}。"
+failed = "修補失敗：{why}"
+
+[avb]
+what = "AVB2.0 會在分區讀取和啟動時驗證它們。關閉驗證後，被修改過的系統才能啟動。"
+on = "AVB2.0 驗證已開啟。"
+off = "AVB2.0 驗證已關閉。"
+mixed = "AVB2.0 的兩項驗證一項開啟、一項關閉。"
+unreadable = "無法讀取 AVB2.0 驗證狀態：{why}"
+enabled = "AVB2.0 驗證已重新開啟。"
+disabled = "AVB2.0 驗證已關閉。"
+failed = "設定 AVB2.0 驗證失敗：{why}"
+
 [logs]
 exported = "已匯出到 {folder}"
 export_failed = "匯出失敗：{why}"
@@ -551,6 +566,9 @@ delete = "滑動以刪除"
 install_and_wipe = "滑動以安裝並清除"
 merge = "滑動以合併"
 fix = "滑動以修復"
+patch = "滑動修補"
+turn_on = "滑動開啟"
+turn_off = "滑動關閉"
 switch_and_reboot = "滑動以切換並重新啟動"
 remove = "滑動以刪除"
 
@@ -580,6 +598,8 @@ restore = "還原"
 mount = "掛載"
 wipe = "清除資料"
 relabel = "修復 SELinux 上下文"
+magisk = "面具修補 Boot"
+avb = "AVB2.0 驗證"
 filesystems = "檔案系統"
 
 [home]
@@ -885,6 +905,8 @@ advanced = "gaoji gj"
 files = "wenjianguanli wjgl"
 terminal = "zhongduan zd"
 relabel = "xiufuselinuxshangxiawen xfsxw xiufu xf shangxiawen"
+magisk = "mianju xiubu root magisk"
+avb = "avb yanzheng verity verification"
 filesystems = "wenjianxitong wjxt genghuan gh"
 logs = "daochurizhi dcrz rizhi rz"
 update = "xitonggengxin xtgx hebing hb xiazai xz wanzhenggengxinbao wzgxb"

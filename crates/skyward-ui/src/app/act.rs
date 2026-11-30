@@ -250,6 +250,10 @@ impl App {
                     return vec![Effect::StopRelabel];
                 }
             }
+            Action::PickMagisk(k) => {
+                self.state.magisk_branch = k;
+                self.refresh();
+            }
             Action::OpenFilesystem(k) => {
                 self.state.fs_chosen = k;
                 self.state.fs_action = FsAction::Repair;
@@ -813,6 +817,21 @@ impl App {
                 Data::Erased => self.say(l.pick(DATA_ERASED), now),
                 Data::Closed | Data::Failed(_) => self.say(l.pick(texts::toast::OPEN_DATA_FIRST), now),
             },
+            Confirm::Magisk => {
+                if self.state.magisk.is_none() {
+                    let branch = self.state.magisk_branch;
+                    self.magisk_started(branch);
+                    fx.push(Effect::PatchBoot(branch));
+                }
+            }
+            Confirm::Avb => {
+                if matches!(self.state.avb, Avb::On | Avb::Off | Avb::Mixed) {
+                    let on = self.state.avb.both_on() != Some(true);
+                    self.state.avb = Avb::Setting;
+                    self.refresh();
+                    fx.push(Effect::SetAvb(on));
+                }
+            }
             // The data partition is reached through its own key whether or
             // not it is open, but not while it is being opened or erased.
             Confirm::Filesystem => {

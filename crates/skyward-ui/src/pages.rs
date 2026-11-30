@@ -1,8 +1,8 @@
 use crate::app::{
-    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
+    Action, Avb, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MagiskJob, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -85,6 +85,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Editor => editor(cx),
         Screen::Terminal => terminal(cx),
         Screen::Relabel => relabel(cx),
+        Screen::Magisk => magisk(cx),
+        Screen::Avb => avb(cx),
         Screen::Filesystems => filesystems(cx),
         Screen::Filesystem => filesystem(cx),
         Screen::PartWork => part_work(cx),
@@ -134,6 +136,12 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::RunScript => (confirm::INSTALL, true),
         Confirm::Merge => (confirm::MERGE, true),
         Confirm::Relabel => (confirm::FIX, true),
+        Confirm::Magisk => (confirm::PATCH, true),
+        Confirm::Avb => match s.avb.both_on() {
+            Some(true) => (confirm::TURN_OFF, true),
+            Some(false) => (confirm::TURN_ON, false),
+            None => (confirm::TURN_OFF, true),
+        },
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
@@ -1909,6 +1917,8 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::FILES)).icon(BLUE, Icon::Folder),
         Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
+        Row::new(l.pick(texts::page::MAGISK)).icon(GREEN, Icon::Install),
+        Row::new(l.pick(texts::page::AVB)).icon(ORANGE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
@@ -1917,6 +1927,8 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Files),
         Action::Open(Screen::Terminal),
         Action::Open(Screen::Relabel),
+        Action::Open(Screen::Magisk),
+        Action::Open(Screen::Avb),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
@@ -1982,6 +1994,84 @@ pub fn relabel(cx: &Ctx) -> Frame {
         }
     }
     Frame { back: job.outcome.is_some(), ..Frame::new(t, c, out, title, top) }
+}
+
+/// Patching the boot image for root with one of the Magisk branches the
+/// recovery carries: which branch, and a swipe to patch with it; then how
+/// the patch is coming and how it ended.
+pub fn magisk(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let title = l.pick(texts::page::MAGISK);
+    let Some(job) = &s.magisk else {
+        let mut y = widgets::paragraph(&mut c, t, f, top, l.pick(texts::magisk::WHAT));
+        let branches: Vec<Row> = MAGISK_BRANCHES
+            .iter()
+            .enumerate()
+            .map(|(k, name)| Row::new(name).trail(Trail::Check(k == s.magisk_branch)))
+            .collect();
+        let picked = widgets::list(&mut c, t, f, y + t.m.card_gap, &branches);
+        out.extend(hits(&picked.rows, &(0..MAGISK_BRANCHES.len()).map(Action::PickMagisk).collect::<Vec<_>>()));
+        y = picked.bottom;
+        let (label, danger) = confirm_label(Confirm::Magisk, cx.state);
+        let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
+        out.push(Hit { rect: track, action: Action::Confirm(Confirm::Magisk) });
+        return Frame::new(t, c, out, title, top);
+    };
+    let heading = match &job.outcome {
+        None => l.pick(texts::installing::GETTING_READY).to_string(),
+        Some(JobEnd::Done) => l.pick(texts::common::DONE).to_string(),
+        Some(JobEnd::Failed(_)) => l.pick(texts::magisk::FAILED).to_string(),
+        Some(JobEnd::Stopped) => l.pick(texts::common::STOPPED).to_string(),
+    };
+    let detail = MAGISK_BRANCHES[job.branch];
+    let y = widgets::progress_card(&mut c, t, f, top, &heading, detail, None);
+    match &job.outcome {
+        None => {}
+        Some(end) => {
+            let note = match end {
+                JobEnd::Done => texts::magisk::patched(l, MAGISK_BRANCHES[job.branch], ""),
+                JobEnd::Failed(why) => texts::magisk::failed(l, why),
+                _ => String::new(),
+            };
+            let y = widgets::footnote(&mut c, t, f, y, ¬e);
+            let finish = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::common::DONE)).trail(Trail::None)]);
+            out.extend(hits(&finish.rows, &[Action::Back]));
+        }
+    }
+    Frame { back: job.outcome.is_some(), ..Frame::new(t, c, out, title, top) }
+}
+
+/// Verified boot's checks: whether each is on, and a swipe to turn both
+/// on or off.
+pub fn avb(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let title = l.pick(texts::page::AVB);
+    let mut y = widgets::paragraph(&mut c, t, f, top, l.pick(texts::avb::WHAT));
+    let (standing, note) = match &s.avb {
+        Avb::On => (l.pick(texts::avb::ON), None),
+        Avb::Off => (l.pick(texts::avb::OFF), None),
+        Avb::Mixed => (l.pick(texts::avb::MIXED), None),
+        Avb::Unreadable(why) => (String::new(), Some(texts::avb::unreadable(l, why))),
+        Avb::Unknown | Avb::Setting => (String::new(), None),
+        Avb::Failed(why) => (String::new(), Some(texts::avb::failed(l, why))),
+    };
+    if !standing.is_empty() {
+        let card = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(&standing).trail(Trail::None)]);
+        y = card.bottom;
+    }
+    if let Some(text) = note {
+        y = widgets::footnote(&mut c, t, f, y, &text);
+    }
+    let (label, danger) = confirm_label(Confirm::Avb, cx.state);
+    let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
+    out.push(Hit { rect: track, action: Action::Confirm(Confirm::Avb) });
+    Frame::new(t, c, out, title, top)
 }
 
 /// The partitions whose filesystems can be repaired or made afresh as

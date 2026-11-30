@@ -43,6 +43,7 @@ mod frame;
 mod input;
 mod install;
 mod keys;
+mod magisk;
 mod manager;
 mod mount;
 mod nav;
@@ -67,6 +68,7 @@ pub use entry::*;
 pub use filesystem::*;
 pub use frame::*;
 pub use install::*;
+pub use magisk::*;
 pub use manager::*;
 pub use mount::*;
 pub use prefs::*;
@@ -125,6 +127,13 @@ pub enum Screen {
     /// system's rules give them: what it does and a swipe to start, then
     /// how far it has come and how it ended.
     Relabel,
+    /// Patching the boot image for root with one of the Magisk branches
+    /// the recovery carries: which branch, and a swipe to patch with it,
+    /// then how the patch is coming and how it ended.
+    Magisk,
+    /// Verified boot's checks, as the advanced page offers them: whether
+    /// each is on, and a swipe to turn both on or off.
+    Avb,
     /// The partitions whose filesystems can be repaired or made afresh as
     /// another.
     Filesystems,
@@ -218,6 +227,10 @@ pub enum Confirm {
     /// Give the data partition's files the SELinux labels the installed
     /// system's rules give them.
     Relabel,
+    /// Patch the boot image with the Magisk branch picked.
+    Magisk,
+    /// Turn verified boot's checks on or off, as the Avb page chose.
+    Avb,
     /// Do to the partition the filesystem page shows what it chose.
     Filesystem,
     /// Switch to the system picked on the systems page, and restart into
@@ -345,6 +358,9 @@ pub enum Action {
     Resolve(ClashChoice),
     /// Stop giving the data partition's files their labels.
     StopRelabel,
+    /// Pick the Magisk branch the Magisk page patches with, by its place
+    /// among the branches the recovery carries.
+    PickMagisk(usize),
     /// Open the page of the filesystem page's partition at this place.
     OpenFilesystem(usize),
     /// Choose what to do to the partition that page shows.
@@ -547,6 +563,16 @@ pub enum Effect {
     /// Read the partitions for the filesystem page, which has just opened,
     /// telling them with [`App::set_filesystems`].
     ReadFilesystems,
+    /// Patch the boot image with the Magisk branch at this place among
+    /// those the recovery carries, telling how it went with
+    /// [`App::magisk_ended`].
+    PatchBoot(usize),
+    /// Read whether verified boot's checks are on, telling it with
+    /// [`App::set_avb`].
+    ReadAvb,
+    /// Turn verified boot's checks on or off, telling how it went with
+    /// [`App::avb_ended`].
+    SetAvb(bool),
     /// Do `action` to the filesystem page's partition by its name, telling
     /// how it goes with [`App::part_work_started`], [`App::part_listed`],
     /// [`App::part_at`], [`App::part_ended`] and [`App::part_work_ended`];

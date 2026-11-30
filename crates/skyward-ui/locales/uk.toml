@@ -530,6 +530,21 @@ few = "Зупинено. Контекст виправлено для {n} еле
 many = "Зупинено. Контекст виправлено для {n} елементів."
 other = "Зупинено. Контекст виправлено для {n} елемента."
 
+[magisk]
+what = "Patches the boot image for root with the Magisk branch chosen. The patched image is written to the boot partitions of both slots."
+patched = "Boot patched with {branch}, written to slots {slots}."
+failed = "Patching failed: {why}"
+
+[avb]
+what = "Verified boot checks the partitions as they are read and as they start. Turning its checks off lets a system that was changed start."
+on = "Verified boot's checks are on."
+off = "Verified boot's checks are off."
+mixed = "One of verified boot's checks is on and the other is off."
+unreadable = "Couldn't read verified boot's checks: {why}"
+enabled = "Verified boot's checks are on again."
+disabled = "Verified boot's checks are off."
+failed = "Turning verified boot's checks failed: {why}"
+
 [logs]
 exported = "Експортовано в {folder}"
 export_failed = "Не вдалося експортувати: {why}"
@@ -566,6 +581,9 @@ delete = "Проведіть, щоб видалити"
 install_and_wipe = "Проведіть, щоб встановити й очистити"
 merge = "Проведіть, щоб об’єднати"
 fix = "Проведіть, щоб виправити"
+patch = "Slide to patch"
+turn_on = "Slide to turn on"
+turn_off = "Slide to turn off"
 switch_and_reboot = "Проведіть, щоб перемкнути й перезапустити"
 remove = "Проведіть, щоб видалити"
 
@@ -595,6 +613,8 @@ restore = "Відновлення"
 mount = "Монтування"
 wipe = "Очищення даних"
 relabel = "Виправлення контекстів SELinux"
+magisk = "Patch boot (Magisk)"
+avb = "Verified boot"
 filesystems = "Файлові системи"
 
 [home]
@@ -903,6 +923,8 @@ advanced = "dodatkovo"
 files = "faily fail menedzher providnyk"
 terminal = "konsol obolonka komanda"
 relabel = "kontekst vypravyty mitky"
+magisk = "magisk root patch"
+avb = "avb verity verification"
 filesystems = "failova systema vypravlennia fs"
 logs = "zhurnal zhurnaly lohy eksport"
 update = "onovlennia obiednannia zavantazhyty paket"
