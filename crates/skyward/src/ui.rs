@@ -379,7 +379,7 @@ fn in_place(place: Place, path: &str) -> PathBuf {
 /// from a computer would leave, and the tempboot carries no second kernel.
 fn build_refit_image() -> Result<()> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-    let donor = skyward_block::BY_NAME.join(format!("boot{}", slot.suffix()));
+    let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
     ensure!(donor.exists(), "the phone has no {} to rebuild", donor.display());
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
