@@ -399,7 +399,7 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
         }
         None => crate::user::stretched_without_credential(),
     };
-    let secret = match (&protector.bound, &protector.lock) {
+    let (secret, note) = match (&protector.bound, &protector.lock) {
         // The weaver checks the credential itself, and gives back the value
         // the secret is bound to only for the right one. The key holding
         // the secret is then guarded by nothing else.
@@ -408,21 +408,23 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
             let weaver = Weaver::open(&binder)?;
             let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
             let value = weaver.read(*slot, &key)?;
-            crate::user::weaver_protector_secret(&stretched, &value)
+            (crate::user::weaver_protector_secret(&stretched, &value), None)
         }
         // The key holding this user's secret is guarded by the screen lock,
         // so the secure world has to be shown the credential itself before
-        // it will use that key.
+        // it will use that key. The note it writes for a right answer is
+        // what the key service then asks to see before it hands the key
+        // over, so keep it for the blob it holds closed.
         (Bound::Secdiscardable(secdiscardable), Some(lock)) => {
             let (binder, hardware) = (Binder::open()?, Binder::hardware()?);
-            Gatekeeper::open(&binder, &hardware)?.verify(
+            let note = Gatekeeper::open(&binder, &hardware)?.verify(
                 TYPED_SLOT + user,
                 &lock.enrolled,
                 &crate::user::gatekeeper_password(&stretched),
             )?;
-            crate::user::protector_secret(&stretched, secdiscardable)
+            (crate::user::protector_secret(&stretched, secdiscardable), Some(note))
         }
-        (Bound::Secdiscardable(secdiscardable), None) => crate::user::protector_secret(&stretched, secdiscardable),
+        (Bound::Secdiscardable(secdiscardable), None) => (crate::user::protector_secret(&stretched, secdiscardable), None),
     };
     let held = crate::keystore2::key_blob(Path::new(crate::keystore2::DATABASE), &protector.key_alias())?;
     let content = crate::user::content(&protector.blob)?;
@@ -431,7 +433,7 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
     }
     let (nonce, body) = content.split_at(NONCE_BYTES);
     let inner = service
-        .gcm_decrypt(&held, &[], nonce, body, None)
+        .gcm_decrypt(&held, &[], nonce, body, note.as_ref())
         .context("open what the secure world holds the user's blob closed with")?;
     let synthetic_password = crate::user::open_inner(&secret, &inner)?;
     let file_secret = crate::user::file_secret(&synthetic_password);
