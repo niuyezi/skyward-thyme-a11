@@ -829,8 +829,18 @@ fn recovery() -> Result<()> {
         skyward_sys::keep_log(Path::new(skyward_sys::LOG))?;
         // A recovery that ended with a function of its own in the port took
         // the port with it; going through "none" takes that function off.
+        // The port is not always answerable here: it may already rest at
+        // "none", which is what the wait asks for, or the state may not move
+        // at all. The screen and the keys work without it, and adbd is told
+        // to come up below anyway, so a port that does not settle goes to the
+        // kernel log instead of ending the recovery: ending it has init start
+        // the recovery again, and the screen goes back to the splash, which
+        // looks like the phone restarting on its own.
         if skyward_sys::prop("sys.usb.state").is_some_and(|s| s != "adb") {
-            skyward_sys::usb::set("none", std::time::Duration::from_secs(5))?;
+            match skyward_sys::usb::set("none", std::time::Duration::from_secs(5)) {
+                Ok(()) => {}
+                Err(e) => skyward_sys::kmsg(&format!("the port is not taken to none: {e:#}"))?,
+            }
         }
         skyward_sys::set_prop("sys.usb.config", "adb")?;
         let misc = bcb::misc();

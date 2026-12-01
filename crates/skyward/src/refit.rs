@@ -5,7 +5,7 @@
 //! screen frozen for as long as it runs.
 
 use anyhow::{ensure, Context, Result};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::os::fd::RawFd;
 use std::path::Path;
 
@@ -73,7 +73,18 @@ fn build() -> Result<()> {
     let mut ramdisk = fs::File::open(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?;
     let mut donor_file = fs::File::open(&donor).with_context(|| format!("read {}", donor.display()))?;
     let size = usize::try_from(skyward_block::size_bytes(&donor)?).context("find the size of the boot partition")?;
-    let mut out = fs::File::create(SELF_IMG).with_context(|| format!("write {SELF_IMG}"))?;
+    // Opened to read as well as write: the digest that goes into the vbmeta
+    // image is taken by reading the image back out of the file just written,
+    // and a file opened only to write cannot be read, which the read fails
+    // on with EBADF. The seek past the image's end leaves the middle a hole,
+    // so the file stays as small as what is in it.
+    let mut out = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(SELF_IMG)
+        .with_context(|| format!("write {SELF_IMG}"))?;
     skyward_bootimg::refit_into(&mut out, &mut donor_file, &mut ramdisk, ramdisk_len, "boot", size)
         .context("rebuild the boot image around this recovery's ramdisk")?;
     out.sync_all().context("the boot image rebuilt does not reach the disk")?;

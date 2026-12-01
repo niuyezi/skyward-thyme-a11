@@ -2311,7 +2311,10 @@ impl Pages<'_> {
         }
         if let Some(why) = failed {
             self.refitter = None;
-            skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk failed: {why}"))?;
+            // The reason goes to the kernel log, and to the screen either
+            // way: a log that cannot be written must not take the page down
+            // with it, which would leave the recovery to be started again.
+            let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk failed: {why}"));
             self.app.report(&format!("{why}"), now);
             return Ok(());
         }
