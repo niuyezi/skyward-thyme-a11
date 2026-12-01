@@ -1,80 +1,90 @@
-# Skyward Recovery — Xiaomi 10S (thyme) Android 11 移植
+![Skyward Recovery](assets/hero.jpg)
 
-[English notes at the bottom](#english-notes)
+# Skyward Recovery — 小米 10S（thyme）
 
-本仓库是 [kirklin/skyward](https://github.com/kirklin/skyward) 向 **小米 10S（thyme，M2102J2SC）** 的移植分支，目标系统为基于 Android 11（MIUI 12.5.3 / ANXIN ROM，SDK 30）的官方包。
+[English](README.en.md) | 简体中文
 
-上游 Skyward 面向 Android 13+ 的 A/B 动态分区设备（recovery 独立分区、AIDL KeyMint、GKI boot）。thyme 是 Android 11 的 **recovery-in-boot** 设备：没有独立 recovery 分区，recovery 与系统共用 boot 分区，HAL 全部是 HIDL（keymaster@4.0、boot@1.0/1.1、gatekeeper@1.0）。本分支把这些差异逐项补齐。
+本仓库是 [kirklin/skyward](https://github.com/kirklin/skyward) 向 **小米 10S（thyme，M2102J2SC）** 的移植分支，适配系统为 **安星 ROM（ANXIN）12.5.3.0**（基于 MIUI 12.5.3 / Android 11，SDK 30）的官方线刷包。
+
+上游 Skyward 面向 Android 13+ 的 A/B 动态分区设备：recovery 有独立分区、密钥服务是 AIDL KeyMint、boot 遵循 GKI。thyme 是 Android 11 的 **recovery-in-boot** 设备，差异逐项补齐后，Skyward 在这台 2016 年底定型的 4.19 内核机器上完整可用。
+
+## 对安星 12.5.3.0 的适配
+
+| 差异 | 适配方式 |
+| --- | --- |
+| 无独立 recovery 分区，recovery 打包在 boot 镜像的 ramdisk 里 | `skyward-pack recovery --as-boot --partition boot`，以原厂 boot.img 为基准构建，保留原厂分区大小与 AVB footer 布局 |
+| 原厂 init 校验系统版本，`fastboot boot` 官方风格镜像会被带回系统 | 以 TWRP 的 ramdisk 为底座构建临时启动镜像：底座的 AOSP init 按 bootloader 的 flag 区分启动路径，`fastboot boot` 直接进 Recovery |
+| HAL 全部是 HIDL（keymaster@4.0、boot@1.0/1.1、gatekeeper@1.0） | 新增 HIDL `keymaster@4.0` 客户端（plain union KeyParameter 布局），与 AIDL KeyMint 统一在 `KeyMint` 枚举后；槽位读取走 HIDL boot@1.0/1.1 并回退 `ro.boot.slot_suffix`；密钥服务发现先试 AIDL 再试 HIDL，并为 HIDL 拉起 hwservicemanager |
+| 降权后的 qseecomd 无法注册 listener，任何合法 blob 报 `-33 INVALID_KEY_BLOB` | 启动 qseecomd 前把 `/dev/qseecom` 置为 `system:drmrpc 0660`、`/dev/ion` 置为 `system:system 0644` |
+| Android 11 上所有 binder 调用返回 `BAD_TYPE (-2147483647)` | `parcel.rs` 的 AIDL 头从 `RECO` 改为 AOSP 标准的 `SYST` |
+| 电脑只认厂商 USB ID 的复合设备 | MTP 规则使用厂商 ID `0x2717:0xff68` 的 `mtp,adb` 复合配置，adb 与 MTP 并存；修复了 adbd 永不启动的死条件触发器 |
+| 内核 4.19，早于 GKI，模块全在 vendor 分区 | 按需加载 vendor 的 `exfat.ko`（exFAT U 盘）；面板与触摸驱动内建，无需预载 |
+| 震动马达为 Awinic aw8697 | 从驱动的 `f0_value` 读共振频率，按频率合成点击与熄屏双击的波形样本，经 force-feedback 接口播放 |
+| 面板在 90Hz 下半屏出现雪花条纹（dtbo 所致） | 锁定 60Hz |
+| 挖孔在左上角，压住默认时钟位置 | `clock_x_dp = 65.7`、`clock_y_dp = -4.0`，时钟避开挖孔 |
+
+设备差异集中在 [`devices/thyme.toml`](devices/thyme.toml)。
 
 ## 当前状态
 
 | 功能 | 状态 |
 | --- | --- |
-| 临时启动（`fastboot boot`，免改 misc，直接进 Recovery） | ✅ 可用，基于 TWRP ramdisk 底座 |
-| 触摸 / 显示 / 60Hz 刷新 | ✅ 正常（雪花条纹已修复） |
-| 时钟避开左上角挖孔 | ✅ `clock_x_dp = 65.7`、`clock_y_dp = -3.0` |
-| 槽位（slot）读取 | ✅ HIDL boot@1.0/1.1 回退 + `ro.boot.slot_suffix` |
-| Data 解密 | ✅ HIDL keymaster@4.0，真机验证通过（qseecomd 11 线程） |
-| exFAT U 盘 | ✅ 启动时加载 vendor 的 `exfat.ko` |
-| Wi-Fi | ⏸ 显示但禁用（`[wlan] disabled = true`） |
-| 90Hz 刷新率 | ⏸ 按需求暂缓，当前锁定 60Hz |
+| 临时启动（`fastboot boot`，免改 misc，不写任何分区） | ✅ 真机验证 |
+| 固化（安装页一键写回 boot，双启动形态） | ✅ 真机验证 |
+| 触摸 / 显示 / 60Hz 刷新 | ✅ |
+| 时钟避开挖孔 | ✅ |
+| 槽位（slot）读取 | ✅ |
+| Data 解密（主用户锁屏密码） | ✅ 真机验证 |
+| USB：MTP 文件传输 + adb 并存 | ✅ 真机验证 |
+| exFAT U 盘 | ✅ |
+| 震动（aw8697 波形合成） | ✅ |
+| Wi-Fi | ❌ 未修复（见下） |
+| 多用户 / 手机分身解密 | ❌ 未修复（见下） |
 
-## 与上游的主要差异
+## 已知问题（未修复）
 
-- **binder 头**：`parcel.rs` 的 AIDL 头从 `RECO` 改为 AOSP 标准的 `SYST`，修复 Android 11 上所有 binder 调用返回 `BAD_TYPE (-2147483647)` 的问题。
-- **Data 解密**：新增 `skyward-crypto/src/keymaster.rs`，实现 HIDL `android.hardware.keymaster@4.0::IKeymasterDevice` 客户端（plain union KeyParameter 布局），`keymint.rs` 中以 `KeyMint` 枚举统一 AIDL KeyMint（新设备）与 HIDL keymaster（本机）两条路径。**根因修复**：`keys.rs` 启动 qseecomd 前先把 `/dev/qseecom` 置为 `system:drmrpc 0660`、`/dev/ion` 置为 `system:system 0644`，否则降权后的 qseecomd 无法注册 listener，任何合法 blob 都报 `-33 INVALID_KEY_BLOB`。
-- **槽位读取**：`skyward-vab/src/boot.rs` 支持 HIDL boot@1.0/1.1/1.2，低版本回退读 `ro.boot.slot_suffix`。
-- **服务发现**：`skyward-programs/src/secure.rs` 的密钥服务查找同时尝试 AIDL `android.hardware.security.keymint` 与 HIDL `android.hardware.keymaster`，并为 HIDL 场景拉起 hwservicemanager。
-- **设备配置**：`devices/thyme.toml` — 60Hz 刷新、时钟避开挖孔、exFAT 模块加载、Wi-Fi 禁用、面板/触摸/背光节点按本机修正。
-- **打包**：`skyward-pack recovery --twrp-base` 以第三方 recovery 的 ramdisk 为底座（见下）。
+- **Wi-Fi 不可用**：QCA6391 的驱动（`qca_cld3_qca6390`）能加载、芯片能上电，但在 recovery 内开启 WLAN 最终会导致手机重启。目前 Wi-Fi 开关在界面中**显示但禁用**（`devices/thyme.toml` 中 `disabled = true`），不启动任何驱动，待修复后恢复。
+- **多用户解密失败**：主用户（user 0）的锁屏密码解密 data 分区正常；**手机分身 / 第二用户**的凭据解密会报 key service refused（错误码 `-26`），暂不支持。多用户设备请先用主用户密码解密。
 
-## 临时启动（推荐用法）
+## 使用方法
 
-本机没有独立 recovery 分区，`fastboot boot` 官方风格的镜像会被小米原厂 init 带回系统：原厂 init 会校验系统版本，发现 boot 里不是它写的 recovery 就 `skip recovery, retry reboot`，直接启动系统（实测移除 `first_stage_ramdisk` 也无效，init 仍会挂载真实 system 分区并 switch_root）。
-
-因此本分支以 **TWRP 的 ramdisk 为底座**构建：底座自带 AOSP 原版 init，能按 bootloader 的 flag 区分 recovery 启动与系统启动，`fastboot boot` 直接进 Recovery。打包时只把 `system/bin/recovery` 换成 Skyward 二进制，并加入 Skyward 自己的文件（字体、配置、system-init、自携带镜像），底座的其余 init/sepolicy/库保持不变。
+### 临时启动（推荐，零风险）
 
 ```sh
-# 手机进入 fastboot 后
-fastboot boot skyward-thyme.img
+# 手机进入 fastboot 模式后
+fastboot boot skyward-<version>-thyme.img
 ```
 
-- **不写任何分区**（boot_a、boot_b、misc 均不动），重启即恢复原样。
-- 临时启动默认直接进入 Skyward Recovery，无需按键组合。
-- 底座是 `twrp-base` release 里的 `twrp-thyme.img`（构建输入，非最终产物）。
+- **不写任何分区**（boot、misc 均不动），重启即恢复原样。
+- 直接进入 Skyward Recovery，无需按键组合。
 
-### 固化（可选）
+### 固化（双启动形态）
 
-需要免电脑启动时，可在 Skyward 的「安装 → 固化 Skyward 到 boot 分区」把镜像写入**另一个槽**（保留系统所在槽），从「系统」页切回系统即可。这样两个槽一槽系统、一槽 Recovery，适配同版本 Android 的任意 MIUI 12.5.3 系统。
+在 Skyward 的「安装」页选择固化，会把 Recovery 写进当前槽的 boot 分区：
+
+- 临时启动镜像内嵌了「原厂第一阶段 ramdisk + Skyward」的组合 ramdisk；
+- 固化时读取当前槽 boot 分区，**保留原厂 kernel 与 header，只替换 ramdisk**，重算 AVB 校验后写回；
+- 固化后**正常重启进系统，音量上 + 电源键进 Skyward Recovery**，系统与 Recovery 共存于一个 boot 分区；
+- 重建在后台线程进行，界面不卡顿。
+
+### 恢复原厂
+
+固化改写了当前槽的 boot 与 vbmeta 校验数据。要恢复原厂，需刷回原厂三件套，否则会卡 LOGO 循环：
+
+```sh
+fastboot flash boot boot.img
+fastboot flash vbmeta vbmeta.img --disable-verity --disable-verification
+fastboot flash misc misc.img
+```
 
 ## 构建
 
-本机无 Rust 工具链，使用 GitHub Actions 云端构建（`.github/workflows/build-thyme.yml`，push 到 master 自动触发；也可在 Actions 页手动 Run workflow）。
+本机无需 Rust 工具链，使用 GitHub Actions 云端构建（`.github/workflows/build-thyme.yml`）。构建输入（发布在仓库的 Release 里，不进 git）：
 
-构建输入（均在 release 里，不进 git）：
-
-- `stock-boot` release 的 `boot.img`：原厂 boot 镜像，提供分区大小与 AVB footer 基准。
+- `stock-boot` release 的 `boot.img`：原厂 boot 镜像，提供分区大小与 AVB footer 基准；
 - `twrp-base` release 的 `twrp-thyme.img`：TWRP 底座，提供能直接进 Recovery 的 init 与用户空间。
 
-打包命令（CI 内执行）：
-
-```sh
-tools/skyward-pack recovery \
-  --stock stock/boot.img \
-  --twrp-base base/twrp.img \
-  --binary tools/skyward \
-  --system-init tools/system-init \
-  --config devices/thyme.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --partition boot --embed \
-  --out out/skyward-thyme.img
-```
-
-`--twrp-base` 取底座的 ramdisk，把 `system/bin/recovery` 换成 Skyward 并加入 Skyward 文件；`--embed` 让镜像把自身（含 AVB footer）gzip 后塞进 ramdisk 的 `skyward/self.img.gz`，供「安装 → 固化」写回 boot 分区。
-
-产物只有一个 `.img`（Actions Artifacts 里的 `skyward-thyme`）；其 SHA-256 打印在构建日志里。
+CI 产出**唯一一个镜像文件** `skyward-<sha>-thyme.img`（SHA-256 见构建日志），它既是临时启动镜像，也内嵌了固化所需的 ramdisk。
 
 上游完整构建方式见 [kirklin/skyward](https://github.com/kirklin/skyward) 的 README。
 
@@ -86,28 +96,3 @@ tools/skyward-pack recovery \
 ## License
 
 [GPL-3.0-or-later](LICENSE)
-
----
-
-## English notes
-
-This fork ports [kirklin/skyward](https://github.com/kirklin/skyward) to the **Xiaomi 10S (thyme)** running Android 11 (MIUI 12.5.3 / ANXIN ROM, SDK 30).
-
-thyme is a recovery-in-boot device on Android 11 with HIDL-only HALs (keymaster@4.0, boot@1.0/1.1), unlike the AIDL / dedicated-recovery devices upstream targets. Key changes:
-
-- AIDL binder header fixed to AOSP `SYST` (upstream `RECO` caused `BAD_TYPE` on every call).
-- HIDL `keymaster@4.0` client added for data decryption, unified behind a `KeyMint` enum with the AIDL path. **Root cause fixed**: before starting qseecomd, `keys.rs` sets `/dev/qseecom` to `system:drmrpc 0660` and `/dev/ion` to `system:system 0644`; otherwise the demoted qseecomd cannot register its listener and every valid blob returns `-33 INVALID_KEY_BLOB`.
-- HIDL boot control fallback (`ro.boot.slot_suffix`) for slot detection.
-- Key service discovery tries AIDL keymint first, then HIDL keymaster, and starts hwservicemanager when needed.
-- `devices/thyme.toml`: 60 Hz panel, clock past the camera hole (`clock_x_dp = 65.7`, `clock_y_dp = -3.0`), the vendor `exfat.ko` loaded at start, Wi-Fi shown but disabled.
-- `skyward-pack recovery --twrp-base`: builds on a third-party recovery's ramdisk.
-
-**Temporary boot** (recommended, no partition is written, lands straight in the recovery):
-
-```sh
-fastboot boot skyward-thyme.img
-```
-
-Xiaomi's stock init checks the system's version and, finding no match for a recovery it did not write, skips the recovery and starts the system -- `fastboot boot` of a stock-style image bounces into the system, and dropping `first_stage_ramdisk` does not help (init still mounts the real system and switches root to it). Building on a TWRP ramdisk base, whose AOSP init tells a recovery start from a system start by the bootloader's own flags, boots straight into Skyward. Only `system/bin/recovery` is replaced with the Skyward binary and Skyward's own files are added; the base's init, sepolicy and libraries stay.
-
-Status: temp boot (straight into the recovery), touch/display/60 Hz, slot reading, data decryption (HIDL keymaster, verified on device) and exFAT USB drives all work; Wi-Fi is shown but disabled; 90 Hz is deferred by request. Optionally the image writes itself into the other slot from the install page, keeping the installed system in the slot it runs from.
