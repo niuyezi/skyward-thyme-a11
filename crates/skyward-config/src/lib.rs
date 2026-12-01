@@ -246,6 +246,13 @@ pub struct Haptics {
     /// magnitude between none and the full one it is given.
     #[serde(default)]
     pub scale_samples: bool,
+    /// The file the driver is told to load its firmware again by, on
+    /// phones whose driver asks for its firmware before the partition
+    /// that holds it is mounted: writing 1 to it once the partition is
+    /// up loads the firmware the driver went without, whose waveforms
+    /// the motor plays as the phone's own system has it.
+    #[serde(default)]
+    pub firmware_reload: Option<String>,
 }
 
 /// How strongly the click plays, each as a share of the most its waveform

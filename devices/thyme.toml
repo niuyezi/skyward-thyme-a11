@@ -112,10 +112,15 @@ server = "https://update.miui.com/updates/miotaV3.php"
 # effects on its input device and says its resonant frequency in f0_value,
 # in tenths of a hertz, beside the driver's other calibration files. The
 # click is made from samples at that frequency, and the strengths are the
-# 17 Ultra's, which were felt on that phone's motor.
+# 17 Ultra's, which were felt on that phone's motor. The driver asks for
+# its firmware, aw8697_haptic.bin, before the vendor partition that holds
+# it is mounted, and plays its device tree's built-in waveforms without
+# it; writing 1 to ram_update once vendor is up loads the firmware, whose
+# RAM waveforms the motor plays as the phone's own system has it.
 [haptics]
 resonance = "/sys/class/input/input3/device/f0_value"
 strength = { lightest = 0.45, strongest = 1.0 }
+firmware_reload = "/sys/class/input/input3/device/ram_update"
 
 # The partitions a backup of the baseband and EFS takes: the baseband's
 # settings, with the IMEI, and the sensors' calibration. And what of the

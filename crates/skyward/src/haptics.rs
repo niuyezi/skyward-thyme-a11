@@ -55,10 +55,20 @@ enum Click {
 impl Haptics {
     /// The force-feedback device and the configured click. Loading a click
     /// fills the driver's queue with what it plays, so the click is loaded
-    /// only as it is played.
+    /// only as it is played. Where the driver asks for its firmware before
+    /// the partition that holds it is mounted, it is told to load it again
+    /// now that the partition is up.
     pub fn open(cfg: &skyward_config::Haptics) -> Result<Haptics> {
         let (path, dev) = motor()?;
         let hz = resonance(&cfg.resonance)?;
+        if let Some(reload) = &cfg.firmware_reload {
+            // The driver reads the firmware as this is written, and keeps
+            // what it loaded: a driver that asks for none, or whose
+            // firmware is loaded already, takes the write the same way.
+            if let Err(e) = fs::write(reload, b"1") {
+                eprintln!("haptics: tell the driver to load its firmware again: {e}");
+            }
+        }
         let click = match cfg.click {
             Some(id) => {
                 eprintln!("haptics {}: clicks with waveform {id}, ticks made for a motor swinging at {hz} Hz", path.display());

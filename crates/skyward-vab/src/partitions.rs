@@ -67,9 +67,15 @@ fn bytes(p: &Partition) -> u64 {
 }
 
 /// Map partition `p` from super read-only with device-mapper and mount it
-/// over its point. A device that does not mount is removed again.
+/// over its point. A device that does not mount is removed again. A device
+/// left mapped by an unmount that could not take it away, as one whose files
+/// a running service still holds, is mounted as it is: it reads the same
+/// partition, and taking it apart first would fail for the same holder.
 fn map_and_mount(p: &Partition, devices: &[(u32, u32)], slot: Slot) -> Result<Mounted> {
-    let device = dm::create(&p.name, &targets(p, devices), true)?;
+    let device = match dm::status(&p.name)? {
+        Some((_, minor)) => PathBuf::from(format!("/dev/block/dm-{minor}")),
+        None => dm::create(&p.name, &targets(p, devices), true)?,
+    };
     let mount_point = mount_point(base(p, slot));
     let mounted = (|| -> Result<String> {
         fs::create_dir_all(&mount_point).with_context(|| format!("create {}", mount_point.display()))?;
@@ -414,13 +420,29 @@ fn dm_node(name: &str) -> Result<String> {
 /// Unmount the partition mapped as `name` where its own device is what
 /// shows on `point`, and take it apart: its device-mapper device, and where
 /// it reads through a snapshot, the snapshot's own devices too. A partition
-/// that is not mapped is left as it is.
+/// that is not mapped is left as it is. A partition whose files a running
+/// service still holds is taken out of the tree as far as it can be: the
+/// mount is detached, and its device-mapper device stays for the service
+/// until it lets go, as one that cannot be taken apart would keep the
+/// unmount from ending at all.
 fn unmap(name: &str, point: &Path) -> Result<()> {
     let Some(dev) = dm::status(name)? else { return Ok(()) };
     if mount::visible(point)?.is_some_and(|v| v.device == dev) {
-        mount::umount_over(point)?;
+        if let Err(e) = mount::umount_over(point) {
+            let busy = e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.raw_os_error() == Some(libc::EBUSY));
+            if !busy {
+                return Err(e);
+            }
+            mount::umount_detach_over(point)?;
+        }
     }
-    snapshots::unmap_snapshot(name)
+    if let Err(e) = snapshots::unmap_snapshot(name) {
+        let busy = e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.raw_os_error() == Some(libc::EBUSY));
+        if !busy {
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 /// Unmount one of the slot's logical partitions by its base name and remove
@@ -435,7 +457,13 @@ pub fn unmount_one(slot: Slot, base_name: &str) -> Result<()> {
     }
     let dev = dm::status(&name)?.with_context(|| format!("{name} is not mapped"))?;
     if mount::visible(&point)?.is_some_and(|v| v.device == dev) {
-        mount::umount_over(&point)?;
+        if let Err(e) = mount::umount_over(&point) {
+            let busy = e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.raw_os_error() == Some(libc::EBUSY));
+            if !busy {
+                return Err(e);
+            }
+            mount::umount_detach_over(&point)?;
+        }
     }
     Ok(())
 }
