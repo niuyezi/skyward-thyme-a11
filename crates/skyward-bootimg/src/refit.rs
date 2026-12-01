@@ -39,7 +39,7 @@ pub fn refit(donor: &[u8], ramdisk: Vec<u8>, partition: &str, partition_size: us
 /// whole: only these are kept of it, so the rest of the partition is not
 /// read at all. The ramdisk is replaced, so whatever the donor's own was
 /// never reaches memory.
-pub fn donor_head(donor: &mut impl Read + Seek) -> Result<(HeaderV3, Vec<u8>)> {
+pub fn donor_head<D: Read + Seek>(donor: &mut D) -> Result<(HeaderV3, Vec<u8>)> {
     donor.rewind().context("rewind the boot partition")?;
     let mut head = vec![0u8; 1 << 20];
     let read = donor.read(&mut head).context("read the boot image's header")?;
@@ -65,14 +65,19 @@ pub fn donor_head(donor: &mut impl Read + Seek) -> Result<(HeaderV3, Vec<u8>)> {
 /// file the recovery's own storage holds stays as small as what is in it;
 /// the digest of the image is taken as it is written, so the image itself
 /// is never held whole.
-pub fn refit_into(
-    out: &mut impl Read + Write + Seek,
-    donor: &mut impl Read + Seek,
-    ramdisk: &mut impl Read,
+pub fn refit_into<O, D, R>(
+    out: &mut O,
+    donor: &mut D,
+    ramdisk: &mut R,
     ramdisk_len: u64,
     partition: &str,
     partition_size: usize,
-) -> Result<()> {
+) -> Result<()>
+where
+    O: Read + Write + Seek,
+    D: Read + Seek,
+    R: Read,
+{
     let (mut header, kernel) = donor_head(donor)?;
     header.ramdisk_size = u32::try_from(ramdisk_len).context("ramdisk size")?;
     header.v4_signature_size = header.v4_signature_size.map(|_| 0);
