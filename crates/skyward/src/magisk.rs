@@ -94,12 +94,27 @@ fn patch(branch: Branch) -> Result<Vec<String>> {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).with_context(|| format!("make {}", work.display()))?;
     // The branch's installer, taken apart where its patcher looks for its
-    // parts: the script and the binaries of the phone's architecture.
+    // parts: the script and the binaries of the phone's architecture. The
+    // apk names its binaries as Android libraries, `libmagiskboot.so` and
+    // the rest, while the script calls them by their plain names,
+    // `./magiskboot` and the rest, so each is written under the name the
+    // script calls it by. `init-ld` is taken too: the script compresses it
+    // into the ramdisk it builds, and a patcher without it ends before it
+    // writes its image.
     let apk = fs::File::open(branch.apk()).with_context(|| format!("open {}", branch.apk()))?;
     let mut zip = zip::ZipArchive::new(apk).with_context(|| format!("read {}", branch.apk()))?;
-    for name in ["assets/boot_patch.sh", "assets/util_functions.sh", "lib/arm64-v8a/libmagiskboot.so", "lib/arm64-v8a/libmagiskinit.so", "lib/arm64-v8a/libmagisk.so", "lib/arm64-v8a/libbusybox.so"] {
+    let parts = [
+        ("assets/boot_patch.sh", "boot_patch.sh"),
+        ("assets/util_functions.sh", "util_functions.sh"),
+        ("lib/arm64-v8a/libmagiskboot.so", "magiskboot"),
+        ("lib/arm64-v8a/libmagiskinit.so", "magiskinit"),
+        ("lib/arm64-v8a/libmagisk.so", "magisk"),
+        ("lib/arm64-v8a/libinit-ld.so", "init-ld"),
+        ("lib/arm64-v8a/libbusybox.so", "libbusybox.so"),
+    ];
+    for (name, as_named) in parts {
         let mut entry = zip.by_name(name).with_context(|| format!("open {name} in {}", branch.apk()))?;
-        let to = work.join(Path::new(name).file_name().expect("a named file"));
+        let to = work.join(as_named);
         let mut out = fs::File::create(&to).with_context(|| format!("make {}", to.display()))?;
         std::io::copy(&mut entry, &mut out).with_context(|| format!("write {}", to.display()))?;
         fs::set_permissions(&to, fs::Permissions::from_mode(0o755)).with_context(|| format!("make {} runnable", to.display()))?;
@@ -112,7 +127,10 @@ fn patch(branch: Branch) -> Result<Vec<String>> {
     std::io::copy(&mut from, &mut to).with_context(|| format!("read {}", boot.display()))?;
     // The patcher runs as an install script does: from its folder, with the
     // busybox it carries as its shell and the image to patch as its
-    // argument. What it prints goes to the log the screen shows.
+    // argument. What it prints goes to the log the screen shows, and on a
+    // failure the tail of it goes with the error, for the script says why it
+    // ended where the exit status alone does not.
+    let out = fs::File::create(work.join("patcher.log")).with_context(|| format!("make {}", work.join("patcher.log").display()))?;
     let status = Command::new(work.join("libbusybox.so"))
         .arg("sh")
         .arg("boot_patch.sh")
@@ -124,9 +142,16 @@ fn patch(branch: Branch) -> Result<Vec<String>> {
         .env("PATCHVBMETAFLAG", "false")
         .env("RECOVERYMODE", "false")
         .env("BOOTMODE", "false")
+        .stdout(out.try_clone().context("share the patcher's log")?)
+        .stderr(std::process::Stdio::null())
         .status()
         .with_context(|| format!("run {}'s boot patcher", branch.name()))?;
-    ensure!(status.success(), "{}'s boot patcher ended with {status}", branch.name());
+    if !status.success() {
+        let said = fs::read_to_string(work.join("patcher.log")).unwrap_or_default();
+        let mut tail: Vec<&str> = said.lines().rev().take(5).collect();
+        tail.reverse();
+        anyhow::bail!("{}'s boot patcher ended with {status}; it said: {}", branch.name(), tail.join(" | "));
+    }
     let patched = work.join(NEW_BOOT);
     ensure!(patched.exists(), "the boot patcher wrote no {}", patched.display());
     // The patched image goes back into the boot partitions of both slots,

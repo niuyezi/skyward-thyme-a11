@@ -240,14 +240,21 @@ enum Cmd {
 }
 
 fn main() -> Result<()> {
-    // init starts the recovery service by path with no arguments.
+    // init starts the recovery service by path with no arguments. Arguments
+    // mean a command run from a shell instead: the service takes the port
+    // down to "none" as it starts, which ends the adb and file-transfer
+    // session a computer already has, so a command named this way must not
+    // start the service. The commands linked to this binary by other names
+    // are taken below, and a command spelled out after "recovery" is parsed
+    // by the argument parser like any other.
     let started_as = std::env::args_os().next().unwrap_or_default();
     let name = Path::new(&started_as).file_name().unwrap_or_default();
-    if name == "recovery" {
+    let rest: Vec<_> = std::env::args_os().skip(1).collect();
+    if name == "recovery" && rest.is_empty() {
         return recovery();
     }
     // Install scripts run the commands linked to this binary by their names.
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args = rest;
     if let Some(code) = skyward_install::commands::run(name, &args) {
         std::process::exit(code);
     }
