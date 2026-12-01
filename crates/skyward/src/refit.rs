@@ -59,6 +59,10 @@ fn build() -> Result<()> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
     ensure!(donor.exists(), "the phone has no {} to rebuild", donor.display());
+    // Each step is said as it is reached: the rebuild runs on a thread of
+    // its own and its failure only reaches the screen, which cannot be read
+    // from a computer, so what it got through is the kernel log's to keep.
+    let _ = skyward_sys::kmsg(&format!("rebuilding {} around {FINAL_RAMDISK_GZ} into {SELF_IMG}", donor.display()));
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
@@ -85,6 +89,7 @@ fn build() -> Result<()> {
         .truncate(true)
         .open(SELF_IMG)
         .with_context(|| format!("write {SELF_IMG}"))?;
+    let _ = skyward_sys::kmsg(&format!("the ramdisk of {ramdisk_len} bytes goes into an image of {size} bytes"));
     skyward_bootimg::refit_into(&mut out, &mut donor_file, &mut ramdisk, ramdisk_len, "boot", size)
         .context("rebuild the boot image around this recovery's ramdisk")?;
     out.sync_all().context("the boot image rebuilt does not reach the disk")?;

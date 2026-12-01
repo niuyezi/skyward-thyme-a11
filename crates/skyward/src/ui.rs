@@ -1191,6 +1191,11 @@ struct Pages<'a> {
     backlight: Backlight,
     keeper: Keeper,
     shown_clock: String,
+    /// The page last said in the kernel log. A page cannot be seen from a
+    /// computer: what it shows is only on the panel, so a tap that opened
+    /// the wrong page is not told from one that opened nothing, and work
+    /// that has to be driven from a computer needs to know where it is.
+    said_page: Option<Screen>,
     /// The page shown first, until it has been told it shows.
     arriving: Option<Incoming>,
     /// The readings are taken again on a thread of their own; those taken
@@ -1491,6 +1496,7 @@ impl<'a> Pages<'a> {
             backlight,
             keeper,
             shown_clock: String::new(),
+            said_page: None,
             arriving: Some(Incoming::Arrived),
             readings,
             read_at,
@@ -1673,6 +1679,14 @@ impl<'a> Pages<'a> {
     /// stands.
     fn turn(&mut self, sleeper: &Sleeper, uevents: &uevent::Listener) -> Result<()> {
         let now = monotonic_ms();
+        // Which page stands, said once each time it changes: the panel is
+        // the only place a page shows, so work driven from a computer has
+        // no other way to know what a tap opened.
+        let page = self.app.screen();
+        if self.said_page != Some(page) {
+            self.said_page = Some(page);
+            let _ = skyward_sys::kmsg(&format!("the page is now {page:?}"));
+        }
         if self.leave_at.is_some_and(|at| now >= at) {
             self.leave_at = None;
             power(self.leave)?;
