@@ -253,6 +253,20 @@ pub struct Haptics {
     /// the motor plays as the phone's own system has it.
     #[serde(default)]
     pub firmware_reload: Option<String>,
+    /// The driver's own files set before the motor is played, for a
+    /// driver whose firmware leaves its drive weaker than the phone's
+    /// own system gives: its voltage ceiling, its boost, and so on.
+    #[serde(default)]
+    pub driver: Vec<DriverSet>,
+}
+
+/// One of the driver's own files, set to `value` before the motor is
+/// played, as the phone's own system sets it: the driver reads how hard
+/// it drives the motor from files such as its voltage ceiling `vmax`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct DriverSet {
+    pub file: String,
+    pub value: String,
 }
 
 /// How strongly the click plays, each as a share of the most its waveform

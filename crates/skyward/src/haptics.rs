@@ -69,6 +69,16 @@ impl Haptics {
                 eprintln!("haptics: tell the driver to load its firmware again: {e}");
             }
         }
+        // The driver reads how hard it drives the motor from files of its
+        // own once the firmware has set the motor up; without these the
+        // motor may drive weaker than the phone's own system has it.
+        // A file that is not there is left alone, as the recovery runs
+        // whether the driver takes it or not.
+        for driver in &cfg.driver {
+            if let Err(e) = fs::write(&driver.file, &driver.value) {
+                eprintln!("haptics: set {} to {}: {e}", driver.file, driver.value);
+            }
+        }
         let click = match cfg.click {
             Some(id) => {
                 eprintln!("haptics {}: clicks with waveform {id}, ticks made for a motor swinging at {hz} Hz", path.display());

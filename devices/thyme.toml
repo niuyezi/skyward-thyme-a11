@@ -112,15 +112,25 @@ server = "https://update.miui.com/updates/miotaV3.php"
 # effects on its input device and says its resonant frequency in f0_value,
 # in tenths of a hertz, beside the driver's other calibration files. The
 # click is made from samples at that frequency, and the strengths are the
-# 17 Ultra's, which were felt on that phone's motor. The driver asks for
-# its firmware, aw8697_haptic.bin, before the vendor partition that holds
-# it is mounted, and plays its device tree's built-in waveforms without
-# it; writing 1 to ram_update once vendor is up loads the firmware, whose
-# RAM waveforms the motor plays as the phone's own system has it.
+# 17 Ultra's, which were felt on that phone's motor; the lightest is raised
+# so the motor drives from the slider's left end, and the fullest is the
+# whole of itself. The driver asks for its firmware, aw8697_haptic.bin,
+# before the vendor partition that holds it is mounted, and plays its
+# device tree's built-in waveforms without it; writing 1 to ram_update once
+# vendor is up loads the firmware, whose RAM waveforms the motor plays as
+# the phone's own system has it.
 [haptics]
 resonance = "/sys/class/input/input3/device/f0_value"
-strength = { lightest = 0.45, strongest = 1.0 }
+strength = { lightest = 0.7, strongest = 1.0 }
 firmware_reload = "/sys/class/input/input3/device/ram_update"
+# The driver, by itself, drives the motor at a voltage ceiling its device
+# tree leaves low, weaker at its fullest than the phone's own system has
+# it; the files below set the ceiling and its boost, and are written as
+# the motor is opened. They read as the phone's own system leaves them.
+driver = [
+    { file = "/sys/class/input/input3/device/vmax", value = "0x48" },
+    { file = "/sys/class/input/input3/device/auto_boost", value = "1" },
+]
 
 # The partitions a backup of the baseband and EFS takes: the baseband's
 # settings, with the IMEI, and the sensors' calibration. And what of the
