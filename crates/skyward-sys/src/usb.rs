@@ -43,7 +43,21 @@ pub fn set(config: &str, timeout: Duration) -> Result<()> {
 /// Hand the port to `config` through "none", which stops the programs
 /// serving it and takes every function off; init then sets the port up
 /// once the programs behind the new configuration are ready.
+///
+/// A configuration that does not come up leaves the port at "none", with no
+/// function on it at all: no adb, no files, nothing a computer can see. So
+/// the port is taken back to adb alone, which asks nothing of the programs
+/// the failed configuration needed, and the reason still goes to the caller.
 pub fn switch(config: &str, timeout: Duration) -> Result<()> {
     set("none", timeout)?;
-    set(config, timeout)
+    match set(config, timeout) {
+        Ok(()) => Ok(()),
+        Err(e) if config != "adb" && config != "none" => {
+            // Best effort: the port is already without a function, so
+            // nothing worse comes of this failing as well.
+            let _ = set("adb", timeout);
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
 }

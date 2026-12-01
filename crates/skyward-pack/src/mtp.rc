@@ -13,7 +13,14 @@ on fs && property:sys.usb.configfs=1
     mkdir /dev/usb-ffs/mtp 0770 root root
     mount functionfs mtp /dev/usb-ffs/mtp rmode=0770,fmode=0660,uid=0,gid=0
 
-on property:sys.usb.config=mtp,adb && property:sys.usb.config_disable=0
+# adbd comes up as soon as the port is asked for the composite, without
+# waiting for anything else: its function has to be written before the
+# configuration below can bind it, and a rule that waited on the state this
+# rule is part of leaving it unset would leave adbd never started, which is
+# how the port came to sit at none with neither function on it. Nothing in
+# this recovery sets sys.usb.config_disable, and a property that was never
+# set matches no trigger: a rule asking for it to be 0 never runs.
+on property:sys.usb.config=mtp,adb
     start adbd
 
 on property:sys.usb.config=mtp,adb && property:sys.usb.ffs.ready=1 && property:sys.usb.ffs.mtp.ready=1 && property:sys.usb.configfs=1

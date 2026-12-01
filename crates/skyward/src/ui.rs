@@ -1148,7 +1148,17 @@ pub fn run(cfg: &DeviceConfig, programs: &[Service], font: &Path, mono: &Path, r
     // battery is read at once, and the phone stays awake until it is.
     let uevents = uevent::Listener::open()?;
     loop {
-        pages.turn(&sleeper, &uevents)?;
+        // A turn that fails is one step that could not be taken, not the
+        // end of the recovery: ending the loop ends the process, which init
+        // starts again, and the phone goes back to the splash it showed on
+        // the way in, as if it had restarted on its own. So the reason goes
+        // to the kernel log and the next turn is taken; a page that cannot
+        // be drawn at all fails every turn the same way, and the log says
+        // so as often as it is tried.
+        if let Err(e) = pages.turn(&sleeper, &uevents) {
+            let _ = skyward_sys::kmsg(&format!("a turn of the pages failed: {e:#}"));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 }
 
