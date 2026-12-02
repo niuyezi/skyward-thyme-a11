@@ -72,7 +72,9 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             # Errors also go out as annotations, which read without signing in.
-            grep -nE '^(error(\[E[0-9]+\])?|  --> )' build.log | head -60 | while IFS= read -r line; do
+            # A whole tail goes out, since a compile may stop at a build
+            # script's panic or at a dependency's lint, not at an `error`.
+            tail -n 150 build.log | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
