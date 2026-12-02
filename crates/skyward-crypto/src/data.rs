@@ -228,11 +228,12 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
     let mut closed = Vec::new();
     for user in open_users(service)? {
         let protector = protector(user)?;
-        match protector.lock {
-            None => {
-                open_user_files(service, user, None)?;
-            }
+        // A user the phone keeps no synthetic password blob for has set no
+        // screen lock, and their files open with nothing typed at all.
+        let held = protector.as_ref().and_then(|p| p.lock.as_ref());
+        match held {
             Some(lock) => closed.push(Closed { user, lock: lock.kind }),
+            None => open_user_files_with(service, user, None, protector)?,
         }
     }
     Ok(Opening { mounted, closed })
@@ -306,8 +307,20 @@ const PROTECTORS: &str = "/data/system_de";
 /// credential before can still be used. Which of them the user's current
 /// credential opens is the phone's own business, and it writes that down,
 /// so this reads it rather than guess.
-fn protector(user: u32) -> Result<crate::user::Protector> {
+///
+/// `None` where the phone keeps no synthetic password blob for the user at
+/// all: a phone whose user has set no screen lock may keep none, and their
+/// own files are then wrapped with no secret. Where the phone does record
+/// a protector for the user, its blob being gone is a real loss, and is
+/// said so rather than taken for no lock.
+fn protector(user: u32) -> Result<Option<crate::user::Protector>> {
     let dir = blobs(user);
+    if !dir.exists() {
+        if let Some(recorded) = crate::locksettings::current_protector(Path::new(crate::locksettings::DATABASE), user)? {
+            anyhow::bail!("the phone keeps user {user}'s secret behind the blob {recorded}, but the folder {} is gone", dir.display());
+        }
+        return Ok(None);
+    }
     let mut ids = Vec::new();
     for entry in std::fs::read_dir(&dir).with_context(|| format!("read {}", dir.display()))? {
         let path = entry.with_context(|| format!("read {}", dir.display()))?.path();
@@ -362,12 +375,12 @@ fn protector(user: u32) -> Result<crate::user::Protector> {
             std::fs::read(dir.join(format!("{id}.secdis"))).with_context(|| format!("read what the blob in {} is bound to", dir.display()))?,
         ),
     };
-    Ok(crate::user::Protector {
+    Ok(Some(crate::user::Protector {
         blob: std::fs::read(dir.join(format!("{id}.spblob"))).with_context(|| format!("read the blob in {}", dir.display()))?,
         bound,
         id,
         lock,
-    })
+    }))
 }
 
 /// Which of the secure world's slots a user's enrolments sit in. What the
@@ -396,6 +409,17 @@ const TAG_BYTES: usize = 16;
 /// The owner's files open, their shared storage shows at /sdcard.
 fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> Result<()> {
     let protector = protector(user)?;
+    open_user_files_with(service, user, credential, protector)
+}
+
+/// Open a user's own files with their protector read already: `None` where
+/// the phone keeps no synthetic password blob for them, whose files are
+/// wrapped with no secret at all.
+fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>, protector: Option<crate::user::Protector>) -> Result<()> {
+    let Some(protector) = protector else {
+        anyhow::ensure!(credential.is_none(), "user {user} has no synthetic password on the phone, and nothing typed opens their files");
+        return open_files_without_secret(service, user);
+    };
     let stretched = match &protector.lock {
         Some(lock) => {
             let typed = credential
@@ -449,6 +473,34 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
     let dir = Path::new(USER_KEYS).join("ce").join(user.to_string()).join("current");
     let stored = StoredKey::load(&dir).with_context(|| format!("read the key in {}", dir.display()))?;
     let raw = stored.unwrap(Unwrap::<KeyMint>::Secret(&file_secret)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
+    let raw = match wrapped {
+        true => service.ephemeral_storage_key(&raw).with_context(|| format!("make the key in {} usable now", dir.display()))?,
+        false => raw,
+    };
+    crate::fscrypt::add_key(Path::new(MOUNT), &raw, wrapped)?;
+    if user == OWNER {
+        show_owner_storage()?;
+    }
+    Ok(())
+}
+
+/// Let in the key for the own files of a user the phone keeps no synthetic
+/// password blob for: a user who has set no screen lock, whose key is
+/// wrapped with no secret at all. Where the wrapping was made by the key
+/// service rather than in software, that is tried as well. The owner's
+/// shared storage shows at /sdcard.
+fn open_files_without_secret(service: &KeyMint, user: u32) -> Result<()> {
+    let mode = std::fs::read_to_string(FILE_MODE).with_context(|| format!("read {FILE_MODE}"))?;
+    let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
+    let dir = Path::new(USER_KEYS).join("ce").join(user.to_string()).join("current");
+    let stored = StoredKey::load(&dir).with_context(|| format!("read the key in {}", dir.display()))?;
+    let raw = match stored.unwrap(Unwrap::<KeyMint>::Secret(&[])) {
+        Ok(raw) => raw,
+        Err(why) if stored.key_blob().is_some() => stored
+            .unwrap(Unwrap::Hardware(service))
+            .map_err(|again| why.context(format!("unwrap the key in {} with no secret ({again:#})", dir.display())))?,
+        Err(why) => return Err(why).with_context(|| format!("unwrap the key in {} with no secret", dir.display())),
+    };
     let raw = match wrapped {
         true => service.ephemeral_storage_key(&raw).with_context(|| format!("make the key in {} usable now", dir.display()))?,
         false => raw,
