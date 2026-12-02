@@ -69,6 +69,10 @@ jobs:
               grep -E '^(error|warning: unused)' -A 12 build.log | head -200 || tail -120 build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            # Errors also go out as annotations, which read without signing in.
+            grep -nE '^(error(\[E[0-9]+\])?|  --> )' build.log | head -60 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
           fi
           exit $status
       - name: Build the second system's first program, static
