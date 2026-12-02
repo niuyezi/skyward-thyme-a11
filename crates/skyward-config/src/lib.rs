@@ -44,11 +44,13 @@ pub mod ramdisk {
     /// from memory permanent without a second image or a computer.
     pub const FINAL_RAMDISK: &str = "skyward/final-ramdisk.cpio.gz";
     /// The Magisk installers this recovery carries, each a zip an install
-    /// runs the script of: the branches its advanced page offers to patch a
-    /// boot image with, and to install after a system. A branch is packed
-    /// only while its apk fits the boot partition; Kitsune Mask is kept in
-    /// resources/magisk for devices whose partition has room for it.
-    pub const MAGISK: [&str; 2] = ["skyward/magisk/Magisk.apk", "skyward/magisk/MagiskAlpha.apk"];
+    /// runs the script of: the three branches its advanced page offers to
+    /// patch a boot image with, and to install after a system. Kitsune Mask
+    /// is the older 11.6 MB apk here, because an apk is carried twice (the
+    /// tempboot's ramdisk and the embedded final ramdisk) and the newer 21
+    /// MB one would put the image past thyme's 192 MiB boot partition. That
+    /// newer apk stays in resources/magisk for devices with more room.
+    pub const MAGISK: [&str; 3] = ["skyward/magisk/Magisk.apk", "skyward/magisk/MagiskAlpha.apk", "skyward/magisk/KitsuneMagiskNext.apk"];
 
     /// Whether the running root is Skyward's recovery ramdisk.
     pub fn in_recovery() -> bool {

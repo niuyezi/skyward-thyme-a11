@@ -9,7 +9,7 @@ use super::*;
 /// runs as the zip it is: Magisk's own `update-binary` patches the boot
 /// image, as it does from any recovery, so nothing here patches a boot
 /// image itself.
-pub const MAGISK_BRANCHES: [&str; 2] = ["Magisk", "Magisk Alpha"];
+pub const MAGISK_BRANCHES: [&str; 3] = ["Magisk", "Magisk Alpha", "Kitsune Mask"];
 
 /// Verified boot's checks, as the runtime last read them: verity and
 /// verification, or why they could not be read.
