@@ -69,8 +69,9 @@ enum Cmd {
         #[arg(long)]
         mono_license: PathBuf,
         /// The Magisk installers the recovery carries, one for each branch
-        /// its advanced page offers: Magisk, Magisk Alpha and KitsuneMagisk
-        /// Next, in that order.
+        /// the install page offers: Magisk, Magisk Alpha and Kitsune Mask,
+        /// in that order. Each is an apk, which the install engine runs as
+        /// the zip it is.
         #[arg(long = "magisk", num_args = 3, required = true)]
         magisk: Vec<PathBuf>,
         /// The partition the image is for, named in its AVB footer. A phone
@@ -235,8 +236,9 @@ fn main() -> Result<()> {
             rd.add(paths::FONT, 0o644, read(&font)?)?;
             rd.add(paths::MONO, 0o644, read(&mono)?)?;
             rd.add(paths::MONO_LICENSE, 0o644, read(&mono_license)?)?;
-            // The Magisk installers, one for each branch the advanced page
-            // offers: an install runs the script inside the one chosen.
+            // The Magisk installers, one for each branch the install page
+            // offers: the engine runs the script inside the one chosen, as
+            // it runs any zip's.
             for (path, apk) in paths::MAGISK.iter().zip(&magisk) {
                 rd.add(path, 0o644, read(apk)?)?;
             }

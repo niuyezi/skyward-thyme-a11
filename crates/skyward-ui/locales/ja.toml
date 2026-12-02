@@ -517,11 +517,6 @@ other = "{n} 件の SELinux コンテキストをルールに従って設定し�
 [relabel.stopped]
 other = "停止しました。{n} 件を設定し直しました。"
 
-[magisk]
-what = "Patches the boot image for root with the Magisk branch chosen. The patched image is written to the boot partitions of both slots."
-patched = "Boot patched with {branch}, written to slots {slots}."
-failed = "Patching failed: {why}"
-
 [avb]
 what = "Verified boot checks the partitions as they are read and as they start. Turning its checks off lets a system that was changed start."
 on = "Verified boot's checks are on."
@@ -568,7 +563,6 @@ delete = "スライドして削除"
 install_and_wipe = "スライドしてインストールと消去"
 merge = "スライドしてマージ"
 fix = "スライドして修復"
-patch = "Slide to patch"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
 switch_and_reboot = "スライドして切り替えと再起動"
@@ -600,7 +594,6 @@ restore = "復元"
 mount = "マウント"
 wipe = "データを消去"
 relabel = "SELinux コンテキストを修復"
-magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
 users = "ユーザー"
 filesystems = "ファイルシステム"
@@ -717,6 +710,8 @@ flash_skyward_again = "Skyward を再フラッシュ"
 flash_skyward_again_note = "オンにすると、システムアップデートやフラッシュ用 zip で上書きされた recovery パーティションに、Skyward をもう一度フラッシュします。"
 patch_after_install = "Patch for root after installing"
 patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
+patch_now = "今すぐ起動イメージにパッチ"
+patch_now_note = "タップすると、システムをインストールせずに選択したブランチで起動イメージに今すぐパッチを適用します。スクリプトの実行前にインストールページで確認します。"
 
 [install.title]
 from_computer = "パソコンからインストール"
@@ -727,7 +722,7 @@ system_update = "システムアップデートをインストール"
 security_update = "セキュリティアップデートをインストール"
 rescue = "レスキューモード"
 self_image = "Skywardをbootパーティションに書き込む"
-
+magisk = "Patch boot (Magisk)"
 [place]
 storage = "内部ストレージ"
 usb_drive = "USB ドライブ"
@@ -909,7 +904,6 @@ advanced = "shousaisettei shousai"
 files = "fairumaneja fairu kanri"
 terminal = "taminaru sheru"
 relabel = "kontekisuto shuufuku raberu"
-magisk = "magisk root patch"
 avb = "avb verity verification"
 users = "yuzha yuza maruchiuser sekondo"
 filesystems = "fairushisutemu shuufuku henkou"

@@ -824,7 +824,7 @@ pub fn mount_failure(l: Lang, m: &MountFailure) -> String {
 fn sent(source: Source) -> bool {
     match source {
         Source::Computer | Source::Rescue => true,
-        Source::File(_) | Source::Opened { .. } | Source::Asked { .. } | Source::SelfImage => false,
+        Source::File(_) | Source::Opened { .. } | Source::Asked { .. } | Source::SelfImage | Source::Magisk(_) => false,
     }
 }
 

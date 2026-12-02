@@ -162,13 +162,6 @@ impl App {
                 }
                 self.state.relabel = None;
             }
-            Screen::Magisk => {
-                if self.state.magisk.as_ref().is_some_and(|j| j.outcome.is_none()) {
-                    self.say(l.pick(WAIT_OR_STOP), now);
-                    return fx;
-                }
-                self.state.magisk = None;
-            }
             // Work on a partition cannot be stopped halfway. Done, the
             // partition may hold another filesystem, and what is to be done
             // to it is chosen afresh.

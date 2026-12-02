@@ -339,12 +339,18 @@ fn protector(user: u32) -> Result<crate::user::Protector> {
         },
     };
     // A user who has set a screen lock has what the phone recorded about
-    // it beside the blob; a user who has set none has nothing there.
+    // it beside the blob; a user who has set none has nothing there. A
+    // record that names no lock at all is the same as none: the phone
+    // writes one for a user who has set no screen lock, and its own
+    // numbering calls that `Lock::NONE`, which nothing typed can satisfy.
     let recorded = dir.join(format!("{id}.pwd"));
     let lock = match recorded.exists() {
-        true => Some(crate::user::Lock::of(
-            &std::fs::read(&recorded).with_context(|| format!("read {}", recorded.display()))?,
-        )?),
+        true => {
+            let lock = crate::user::Lock::of(
+                &std::fs::read(&recorded).with_context(|| format!("read {}", recorded.display()))?,
+            )?;
+            (lock.kind != crate::user::Lock::NONE).then_some(lock)
+        }
         false => None,
     };
     // A phone with a weaver records the slot it keeps for the blob; any

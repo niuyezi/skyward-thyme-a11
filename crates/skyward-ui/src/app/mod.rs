@@ -127,10 +127,6 @@ pub enum Screen {
     /// system's rules give them: what it does and a swipe to start, then
     /// how far it has come and how it ended.
     Relabel,
-    /// Patching the boot image for root with one of the Magisk branches
-    /// the recovery carries: which branch, and a swipe to patch with it,
-    /// then how the patch is coming and how it ended.
-    Magisk,
     /// Verified boot's checks, as the advanced page offers them: whether
     /// each is on, and a swipe to turn both on or off.
     Avb,
@@ -231,8 +227,6 @@ pub enum Confirm {
     /// Give the data partition's files the SELinux labels the installed
     /// system's rules give them.
     Relabel,
-    /// Patch the boot image with the Magisk branch picked.
-    Magisk,
     /// Turn verified boot's checks on or off, as the Avb page chose.
     Avb,
     /// Do to the partition the filesystem page shows what it chose.
@@ -362,9 +356,12 @@ pub enum Action {
     Resolve(ClashChoice),
     /// Stop giving the data partition's files their labels.
     StopRelabel,
-    /// Pick the Magisk branch the Magisk page patches with, by its place
+    /// Pick the Magisk branch the install page patches with, by its place
     /// among the branches the recovery carries.
     PickMagisk(usize),
+    /// Patch the boot image now with the Magisk branch picked, without
+    /// installing a system first.
+    PatchMagisk,
     /// Open the page of the filesystem page's partition at this place.
     OpenFilesystem(usize),
     /// Choose what to do to the partition that page shows.
@@ -567,9 +564,9 @@ pub enum Effect {
     /// Read the partitions for the filesystem page, which has just opened,
     /// telling them with [`App::set_filesystems`].
     ReadFilesystems,
-    /// Patch the boot image with the Magisk branch at this place among
-    /// those the recovery carries, telling how it went with
-    /// [`App::magisk_ended`].
+    /// Install the apk the ramdisk carries for the Magisk branch at this
+    /// place among [`MAGISK_BRANCHES`], as the install engine installs any
+    /// zip: Magisk's own script patches the boot image.
     PatchBoot(usize),
     /// Read whether verified boot's checks are on, telling it with
     /// [`App::set_avb`].
@@ -1349,9 +1346,6 @@ impl App {
     /// backlight eases, else when a shown message should disappear or the
     /// panel should dim or go off.
     pub fn deadline(&self, now: u64) -> Option<u64> {
-        if self.state.magisk.as_ref().is_some_and(|j| j.outcome.is_none()) {
-            return Some(0);
-        }
         let sliding = matches!(self.button, Some((_, Press::Slide { .. }))) && self.state.confirm < 1.0;
         let moving = self.display_on
             && (self.fling.is_some()
@@ -1413,11 +1407,6 @@ impl App {
     pub fn tick(&mut self, now: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.state.clock = now;
-        // A boot patch under way has no share of its work to show, so its
-        // bar moves with the clock and the page is drawn again each turn.
-        if self.state.magisk.as_ref().is_some_and(|j| j.outcome.is_none()) {
-            self.dirty = true;
-        }
         // The key waiting for its partner in a screenshot, left alone long
         // enough, does what it does alone.
         if self.chord.is_some_and(|(_, at)| now >= at + CHORD_MS) {

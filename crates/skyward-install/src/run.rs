@@ -932,7 +932,7 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
     }
     // A script may write over any partition, so whoever is at the screen
     // agrees to it first; the system agreed to what it asked for.
-    if !matches!(ctx.origin, Origin::Asked { .. }) {
+    if !matches!(ctx.origin, Origin::Asked { .. }) && !ctx.options.agreed {
         ctx.send(Event::Script);
         match ctx.commands.recv() {
             Ok(Command::Install) => {}

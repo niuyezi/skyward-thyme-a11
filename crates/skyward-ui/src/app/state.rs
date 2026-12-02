@@ -165,14 +165,13 @@ pub struct State {
     /// Giving the data partition's files their SELinux labels under way, or
     /// how it last ended.
     pub relabel: Option<RelabelJob>,
-    /// A boot patch under way, or how it last ended.
-    pub magisk: Option<MagiskJob>,
-    /// When the boot patch under way started, in milliseconds of the
-    /// recovery's own clock: the page's bar moves with it while the patch
-    /// runs, as its share of the work is not known.
-    pub magisk_began: Option<u64>,
-    /// Which Magisk branch the Magisk page patches with, by its place
-    /// among [`MAGISK_BRANCHES`].
+    /// How far the install script under way has really got, as the words it
+    /// prints say: a script that tells no share of its own, as Magisk's
+    /// does, has the milestones it reaches stand for the share. None until
+    /// it prints one.
+    pub script_share: Option<f32>,
+    /// Which Magisk branch the install page patches the boot image with, by
+    /// its place among [`MAGISK_BRANCHES`].
     pub magisk_branch: usize,
     /// Verified boot's checks, as the runtime last read them.
     pub avb: Avb,
@@ -291,8 +290,7 @@ impl Default for State {
             clash: None,
             job: None,
             relabel: None,
-            magisk: None,
-            magisk_began: None,
+            script_share: None,
             magisk_branch: 0,
             avb: Avb::Unknown,
             filesystems: None,

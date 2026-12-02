@@ -125,8 +125,8 @@ mod tests {
         let px = |screen: &Canvas, y: u32| screen.data[((y * W + x) * 4) as usize];
         let bar = |screen: &Canvas| (0..SHORT).filter(|&y| px(screen, y) == t.pal.search.r).collect::<Vec<_>>();
         let card = |screen: &Canvas| (fold.bar.y as u32..SHORT).find(|&y| px(screen, y) == t.pal.card.r).expect("the card shows");
-        // The large title's band.
-        let (top, bottom) = ((m.title_top - m.dp(14.0)) as u32, fold.bar.y as u32);
+        // The large title's band, on the home page, whose title sits higher.
+        let (top, bottom) = ((m.title_top_home - m.dp(14.0)) as u32, fold.bar.y as u32);
         let title = |screen: &Canvas| screen.crop(0, top, W, bottom - top).data.clone();
 
         app.compose(&mut screen, &f, &i, "12:00", 0);

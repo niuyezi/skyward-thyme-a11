@@ -600,11 +600,6 @@ other = "{n} entries got the SELinux context the rules give them."
 one = "Stopped, with {n} entry set again."
 other = "Stopped, with {n} entries set again."
 
-[magisk]
-what = "Patches the boot image for root with the Magisk branch chosen. The patched image is written to the boot partitions of both slots."
-patched = "Boot patched with {branch}, written to slots {slots}."
-failed = "Patching failed: {why}"
-
 [avb]
 what = "Verified boot checks the partitions as they are read and as they start. Turning its checks off lets a system that was changed start."
 on = "Verified boot's checks are on."
@@ -652,7 +647,6 @@ delete = "Slide to delete"
 install_and_wipe = "Slide to install and wipe"
 merge = "Slide to merge"
 fix = "Slide to fix"
-patch = "Slide to patch"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
 switch_and_reboot = "Slide to switch and reboot"
@@ -686,7 +680,6 @@ restore = "Restore"
 mount = "Mount"
 wipe = "Wipe data"
 relabel = "Fix SELinux contexts"
-magisk = "Patch boot (Magisk)"
 avb = "Verified boot"
 users = "Users"
 filesystems = "Filesystems"
@@ -813,6 +806,8 @@ flash_skyward_again = "Flash Skyward again"
 flash_skyward_again_note = "When on, Skyward goes back into the recovery partitions a system update or flashable zip writes over."
 patch_after_install = "Patch for root after installing"
 patch_after_install_note = "When on, the boot image is patched with the Magisk branch chosen once a system has installed."
+patch_now = "Patch boot now"
+patch_now_note = "Tap to patch the boot image now with the branch chosen, without installing a system. The install page asks before the script runs."
 
 # How installing from each source is named: on the install page, and as
 # the title of the page that installs.
@@ -825,7 +820,7 @@ system_update = "Install a system update"
 security_update = "Install a security update"
 rescue = "Rescue mode"
 self_image = "Install Skyward to the boot partition"
-
+magisk = "Patch boot (Magisk)"
 # What a place is called at the top of its folders.
 [place]
 storage = "Internal storage"
@@ -1034,7 +1029,6 @@ advanced = "advanced"
 files = "files file"
 terminal = "terminal shell"
 relabel = "context restorecon label"
-magisk = "magisk root patch"
 avb = "avb verity verification"
 users = "users multiuser second space"
 filesystems = "fsck filesystem f2fs ext4"

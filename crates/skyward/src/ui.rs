@@ -4,7 +4,6 @@ use crate::filework;
 use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
-use crate::magisk;
 use crate::merge;
 use crate::partwork;
 use crate::pty;
@@ -39,8 +38,8 @@ use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING, DATA_PARTITION,
-    DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
+    RenameRefused, Screen, Shot, Source, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING,
+    DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::Keeper;
@@ -62,6 +61,17 @@ const USB_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the page shows that the work the system asked for is done
 /// before the phone starts the system or powers off.
 const LEAVE_AFTER_MS: u64 = 1500;
+
+/// What an install that ended asked for after it, kept while the patch for
+/// root that follows it runs: whether a system installed, whether all user
+/// data is erased after it, and whether its script asked for the cache
+/// partition to be erased.
+#[derive(Clone, Copy)]
+struct AfterInstall {
+    installed: bool,
+    wipe_after: bool,
+    script_cache: bool,
+}
 
 /// How long after the screen starts a touch panel may still come up; with
 /// none by then, the pages are worked with the keys, their light shown.
@@ -925,7 +935,10 @@ fn log_mounted(mounted: &Opened) -> Result<()> {
 fn show_closed(app: &mut App, closed: &[Closed]) -> Result<()> {
     use skyward_crypto::user::Lock;
     skyward_sys::kmsg(&format!("the users whose own files are still closed: {:?}", closed.iter().map(|c| c.user).collect::<Vec<_>>()))?;
-    let waiting = closed.iter().find(|c| c.user == 0).map(|c| {
+    // A record that names no lock at all asks for nothing: nothing typed
+    // can satisfy it, and the page would ask for a password the phone never
+    // set. Such a user's files are opened without a credential.
+    let waiting = closed.iter().filter(|c| c.lock != Lock::NONE).find(|c| c.user == 0).map(|c| {
         let keys = match c.lock {
             Lock::PATTERN => Keys::Pattern,
             Lock::PIN => Keys::Digits,
@@ -1062,7 +1075,7 @@ fn detach(services: Vec<Service>) -> Detach {
 /// on a phone that has them, and checks a zip's signature before its
 /// install script runs.
 fn install_options(app: &App) -> Options {
-    Options { keep: app.state.keep_recovery && app.state.recovery_partitions, signed: app.state.check_signature }
+    Options { keep: app.state.keep_recovery && app.state.recovery_partitions, signed: app.state.check_signature, agreed: false }
 }
 
 /// How often the WLAN page scans while it shows.
@@ -1246,6 +1259,10 @@ struct Pages<'a> {
     /// Erasing all user data rescue asked for, whose end goes back to rescue
     /// rather than to a page of its own.
     rescue_erasing: bool,
+    /// What the install that ended asked for after it, kept while the patch
+    /// for root that follows it runs, so the phone is not left before the
+    /// boot image is patched.
+    patch_after_install: Option<AfterInstall>,
     /// Opening the data partition, or a user's own files in it, under way,
     /// and the users whose own files are still closed once it is open.
     decryptor: Option<Decryptor>,
@@ -1256,8 +1273,6 @@ struct Pages<'a> {
     worker: Option<filework::Worker>,
     /// Giving the data partition's files their SELinux labels under way.
     relabeler: Option<filework::Worker>,
-    /// Patching the boot image for root under way.
-    patcher: Option<magisk::Patcher>,
     /// Backing up or restoring under way.
     backuper: Option<backup::Worker>,
     /// An update's merge followed: one the recovery found under way, which
@@ -1509,12 +1524,12 @@ impl<'a> Pages<'a> {
             eraser: None,
             erase_leaves: false,
             rescue_erasing: false,
+            patch_after_install: None,
             decryptor: None,
             closed: Vec::new(),
             part_worker: None,
             worker: None,
             relabeler: None,
-            patcher: None,
             backuper: None,
             merger: None,
             systems_worker,
@@ -1719,7 +1734,6 @@ impl<'a> Pages<'a> {
         self.eraser_told(now)?;
         self.files_told(now)?;
         self.relabel_told(now);
-        self.magisk_told(now);
         self.parts_told(now)?;
         self.backup_told(now);
         self.merge_told(now)?;
@@ -1898,9 +1912,6 @@ impl<'a> Pages<'a> {
         if let Some(r) = &self.relabeler {
             fds.push(r.fd());
         }
-        if let Some(p) = &self.patcher {
-            fds.push(p.fd());
-        }
         if let Some(b) = &self.backuper {
             fds.push(b.fd());
         }
@@ -1950,7 +1961,6 @@ impl<'a> Pages<'a> {
             || self.eraser.is_some()
             || self.worker.is_some()
             || self.relabeler.is_some()
-            || self.patcher.is_some()
             || self.backuper.is_some()
             || self.merger.is_some()
             || self.decryptor.is_some()
@@ -2029,61 +2039,76 @@ impl Pages<'_> {
             }
             self.app.install(ev, now);
             // A system that installed is patched for root with the Magisk
-            // branch chosen, as the install page asked.
-            if installed && self.app.state.patch_after_install && self.patcher.is_none() {
-                let branch = match self.app.state.magisk_branch {
-                    0 => magisk::Branch::Magisk,
-                    1 => magisk::Branch::Alpha,
-                    _ => magisk::Branch::Kitsune,
-                };
-                match magisk::Patcher::start(branch) {
-                    Ok(patcher) => {
-                        self.patcher = Some(patcher);
-                        self.app.magisk_started(branch as usize);
-                    }
-                    Err(e) => self.app.magisk_ended(Err(format!("{e:#}")), now),
-                }
-            }
-            if finished {
+            // branch chosen, as the install page asked: the branch's apk is
+            // installed in turn, as any zip is. The installer that ran is
+            // let go first, so the patch has the engine to itself, and what
+            // the install asked for after it, such as leaving, waits for the
+            // patch to end.
+            let patch_after = installed && self.app.state.patch_after_install && !matches!(self.app.state.source, Source::Magisk(_));
+            if patch_after {
                 self.installer = None;
                 self.sideloading = false;
-                // A sideload or an update the system asked for is done
-                // with however it went, and so is rescue, once its page
-                // is left or the computer asks the phone to leave. A
-                // sideload asked to leaves on its own after it, and an
-                // update that went in does, once what the package or the
-                // request asked to be erased is.
-                if matches!(self.request.work, Work::Sideload { .. } | Work::Update(_) | Work::Rescue) {
-                    self.done_with_request()?;
+                self.patch_after_install = Some(AfterInstall { installed, wipe_after, script_cache });
+                let branch = self.app.state.magisk_branch;
+                self.patch_boot(branch, true, now)?;
+            } else if finished && matches!(self.app.state.source, Source::Magisk(_)) {
+                // The patch for root ended: what the system's install asked
+                // for after it is carried out now, with the boot image
+                // patched.
+                let after = self.patch_after_install.take();
+                self.settle_install(installed, wipe_after, script_cache, now)?;
+                if let Some(after) = after {
+                    self.settle_install(after.installed, after.wipe_after, after.script_cache, now)?;
                 }
-                let (leaves, cache_after) = match &self.request.work {
-                    Work::Sideload { auto_reboot } => (*auto_reboot, script_cache),
-                    Work::Update(update) => (installed, script_cache || (installed && update.wipe_cache)),
-                    _ => (false, script_cache),
-                };
-                if cache_after && !self.app.state.cache_partition {
-                    skyward_sys::kmsg("the install asked for the cache partition to be erased, and the phone has none")?;
-                }
-                if wipe_after {
-                    ensure!(self.eraser.is_none(), "erasing is under way already");
-                    self.eraser = Some(factory_reset(&mut self.app, false, false, None)?);
-                    self.erase_leaves = leaves;
-                } else if cache_after && self.app.state.cache_partition {
-                    ensure!(self.eraser.is_none(), "erasing is under way already");
-                    self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None)?);
-                    self.erase_leaves = leaves;
-                } else if leaves {
-                    self.leave_at = Some(now + LEAVE_AFTER_MS);
-                }
-                // Rescue asked to come back is told so in misc, as
-                // Android's own recovery tells it.
-                if let Some((target, again)) = self.rescue_leaves.take() {
-                    if again {
-                        bcb::write(&self.misc, &bcb::Bcb { command: "boot-rescue".into(), args: Vec::new() })?;
-                    }
-                    power(target)?;
-                }
+            } else if finished {
+                self.settle_install(installed, wipe_after, script_cache, now)?;
             }
+        }
+        Ok(())
+    }
+
+    /// What an install asked for once it ended, carried out: the installer
+    /// let go, the system's request done with, the cache erased or all user
+    /// data, and the phone left where it asked to. A patch for root made
+    /// after a system installed keeps this until it ends, so the phone is
+    /// not left before the boot image is patched.
+    fn settle_install(&mut self, installed: bool, wipe_after: bool, script_cache: bool, now: u64) -> Result<()> {
+        self.installer = None;
+        self.sideloading = false;
+        // A sideload or an update the system asked for is done with however
+        // it went, and so is rescue, once its page is left or the computer
+        // asks the phone to leave. A sideload asked to leaves on its own
+        // after it, and an update that went in does, once what the package
+        // or the request asked to be erased is.
+        if matches!(self.request.work, Work::Sideload { .. } | Work::Update(_) | Work::Rescue) {
+            self.done_with_request()?;
+        }
+        let (leaves, cache_after) = match &self.request.work {
+            Work::Sideload { auto_reboot } => (*auto_reboot, script_cache),
+            Work::Update(update) => (installed, script_cache || (installed && update.wipe_cache)),
+            _ => (false, script_cache),
+        };
+        if cache_after && !self.app.state.cache_partition {
+            skyward_sys::kmsg("the install asked for the cache partition to be erased, and the phone has none")?;
+        }
+        if wipe_after {
+            ensure!(self.eraser.is_none(), "erasing is under way already");
+            self.eraser = Some(factory_reset(&mut self.app, false, false, None)?);
+            self.erase_leaves = leaves;
+        } else if cache_after && self.app.state.cache_partition {
+            ensure!(self.eraser.is_none(), "erasing is under way already");
+            self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None)?);
+            self.erase_leaves = leaves;
+        } else if leaves {
+            self.leave_at = Some(now + LEAVE_AFTER_MS);
+        }
+        // Rescue asked to come back is told so in misc, as Android's own
+        // recovery tells it.
+        if let Some((target, again)) = self.rescue_leaves.take() {
+            if again {
+                bcb::write(&self.misc, &bcb::Bcb { command: "boot-rescue".into(), args: Vec::new() })?;
+            }
+            power(target)?;
         }
         Ok(())
     }
@@ -2194,18 +2219,6 @@ impl Pages<'_> {
         if relabeled {
             self.relabeler = None;
         }
-    }
-
-    /// What patching the boot image for root told.
-    fn magisk_told(&mut self, now: u64) {
-        let Some(patcher) = &self.patcher else { return };
-        let Some(ended) = patcher.ended() else { return };
-        let ended = match ended {
-            magisk::Ended::Patched(slots) => Ok(slots),
-            magisk::Ended::Failed(why) => Err(why),
-        };
-        self.app.magisk_ended(ended, now);
-        self.patcher = None;
     }
 
     /// What the work on whole partitions told.
@@ -2792,21 +2805,10 @@ impl Pages<'_> {
             Effect::StopRelabel => self.relabeler.as_ref().context("there is no relabeling to stop")?.stop(),
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
-            Effect::PatchBoot(branch) => {
-                ensure!(self.patcher.is_none(), "a boot patch is under way already");
-                let branch = match branch {
-                    0 => magisk::Branch::Magisk,
-                    1 => magisk::Branch::Alpha,
-                    _ => magisk::Branch::Kitsune,
-                };
-                match magisk::Patcher::start(branch) {
-                    Ok(patcher) => {
-                        self.patcher = Some(patcher);
-                        self.app.magisk_started(branch as usize);
-                    }
-                    Err(e) => self.app.magisk_ended(Err(format!("{e:#}")), now),
-                }
-            }
+            // The branch's apk is installed as the zip it is: the install
+            // engine runs the script Magisk put in it, which patches the
+            // boot image itself, as it does from any recovery.
+            Effect::PatchBoot(branch) => self.patch_boot(branch, false, now)?,
             Effect::ReadAvb => {
                 let read = skyward_install::commands::avbctl::screen::checks().map_err(|e| format!("{e:#}"));
                 self.app.set_avb(read);
@@ -2942,6 +2944,27 @@ impl Pages<'_> {
     fn may_install(&mut self, now: u64) -> Result<bool> {
         ensure!(self.installer.is_none(), "an installer is running already");
         withhold(&mut self.transfer, &mut self.app, now)
+    }
+
+    /// Patch the boot image for root with the Magisk branch at `branch`,
+    /// now: the apk the ramdisk carries for it is opened as the zip it is,
+    /// and the install engine runs Magisk's own script from inside it, which
+    /// patches the boot image and writes it back, as it does from any
+    /// recovery. The page follows it as it follows any install.
+    fn patch_boot(&mut self, branch: usize, agreed: bool, now: u64) -> Result<()> {
+        ensure!(self.installer.is_none(), "an installer is running already");
+        if !withhold(&mut self.transfer, &mut self.app, now)? {
+            return Ok(());
+        }
+        let apk = PathBuf::from("/").join(skyward_config::paths::MAGISK[branch]);
+        // A Magisk apk is signed by its maker, not by this phone, so the
+        // page's signature check does not apply to it: the branch is one
+        // the ramdisk carries, packed in with this recovery.
+        let options = Options { agreed, signed: false, ..install_options(&self.app) };
+        self.installer = Some(Installer::open(apk, detach(self.programs.to_vec()), options)?);
+        // The page follows the patch as it follows any install.
+        self.app.begin_patch(branch, now);
+        Ok(())
     }
 
     /// Erase all user data, as the page the system's request showed asks.

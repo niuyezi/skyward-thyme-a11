@@ -85,7 +85,6 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Editor => editor(cx),
         Screen::Terminal => terminal(cx),
         Screen::Relabel => relabel(cx),
-        Screen::Magisk => magisk(cx),
         Screen::Avb => avb(cx),
         Screen::Users => users(cx),
         Screen::Filesystems => filesystems(cx),
@@ -137,7 +136,6 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::RunScript => (confirm::INSTALL, true),
         Confirm::Merge => (confirm::MERGE, true),
         Confirm::Relabel => (confirm::FIX, true),
-        Confirm::Magisk => (confirm::PATCH, true),
         Confirm::Avb => match s.avb.both_on() {
             Some(true) => (confirm::TURN_OFF, true),
             Some(false) => (confirm::TURN_ON, false),
@@ -205,8 +203,10 @@ pub fn home(cx: &Ctx) -> Frame {
     let mut c = long_page(cx);
     let mut out = Vec::new();
     // The search bar is left room on the page and drawn over it, folding
-    // away as the page scrolls up.
-    let bar = Rect::new(t.m.margin, t.m.content_top, t.m.w as f32 - t.m.margin * 2.0, t.m.search_h);
+    // away as the page scrolls up. The home page has no chevron over its
+    // title, so its bar and everything under it sit higher than a page's
+    // that has one.
+    let bar = Rect::new(t.m.margin, t.m.content_top_home, t.m.w as f32 - t.m.margin * 2.0, t.m.search_h);
     let mut y = bar.y + bar.h + t.m.after_search;
     let cards_top = y;
     let fold = Fold { bar, hint: l.pick(texts::search::HINT), span: cards_top - bar.y };
@@ -860,22 +860,29 @@ pub fn install(cx: &Ctx) -> Frame {
         out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepRecovery)]));
         y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::FLASH_SKYWARD_AGAIN_NOTE));
     }
-    // A system that installs can be patched for root with the Magisk
-    // branch chosen once it is in.
+    // The boot image is patched for root with one of the Magisk branches
+    // the ramdisk carries, which the install engine runs as the zip it is:
+    // Magisk's own script does the patching. A branch is picked here, and
+    // the patch is made either once a system installs or now, without one.
     let patch = Row::new(l.pick(texts::install::PATCH_AFTER_INSTALL)).trail(Trail::Switch(cx.state.patch_after_install));
     let options = widgets::list(&mut c, t, f, y + t.m.card_gap, &[patch]);
     out.extend(hits(&options.rows, &[Action::Toggle(Switch::PatchAfterInstall)]));
     y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::PATCH_AFTER_INSTALL_NOTE));
-    if cx.state.patch_after_install {
-        let branches: Vec<Row> = MAGISK_BRANCHES
-            .iter()
-            .enumerate()
-            .map(|(k, name)| Row::new(name).trail(Trail::Check(k == cx.state.magisk_branch)))
-            .collect();
-        let picked = widgets::list(&mut c, t, f, y + t.m.card_gap, &branches);
-        out.extend(hits(&picked.rows, &(0..MAGISK_BRANCHES.len()).map(Action::PickMagisk).collect::<Vec<_>>()));
-        y = picked.bottom;
-    }
+    let branches: Vec<Row> = MAGISK_BRANCHES
+        .iter()
+        .enumerate()
+        .map(|(k, name)| Row::new(name).trail(Trail::Check(k == cx.state.magisk_branch)))
+        .collect();
+    let picked = widgets::list(&mut c, t, f, y + t.m.card_gap, &branches);
+    out.extend(hits(&picked.rows, &(0..MAGISK_BRANCHES.len()).map(Action::PickMagisk).collect::<Vec<_>>()));
+    y = picked.bottom;
+    // Patching now runs the branch's script straight away; the install page
+    // asks before a script runs, as it does for any zip, so a tap is enough
+    // here and the swipe comes there.
+    let patch_now = Row::new(l.pick(texts::install::PATCH_NOW)).icon(GREEN, Icon::Install);
+    let patching = widgets::list(&mut c, t, f, y + t.m.card_gap, &[patch_now]);
+    out.extend(hits(&patching.rows, &[Action::PatchMagisk]));
+    y = widgets::footnote(&mut c, t, f, patching.bottom, l.pick(texts::install::PATCH_NOW_NOTE));
     Frame::new(t, fit(c, t, y), out, l.pick(texts::page::INSTALL), top)
 }
 
@@ -892,6 +899,7 @@ fn install_title(l: Lang, source: Source) -> &'static str {
         Source::Asked { security: true } => title::SECURITY_UPDATE,
         Source::Rescue => title::RESCUE,
         Source::SelfImage => title::SELF_IMAGE,
+        Source::Magisk(_) => title::MAGISK,
     })
 }
 
@@ -962,16 +970,21 @@ fn system_stage(l: Lang, stage: Option<&Stage>) -> (String, Option<f32>) {
     }
 }
 
+/// How long, in milliseconds, a script that says no share of its own takes
+/// to fill the bar. Magisk's scripts print lines and no progress, so this is
 /// What the card says while an install script runs, and how far it is: the
 /// last line the script showed and how far it says it is, then Skyward
-/// going back into the recovery partitions it wrote over.
-fn script_stage<'a>(l: Lang, stage: Option<&Stage>, said: &'a [String]) -> (&'a str, Option<f32>) {
+/// going back into the recovery partitions it wrote over. A script that
+/// says no share of its own, as Magisk's does, has the milestones it
+/// reaches stand for the share, so the bar shows the work it has really
+/// done; until it prints one, the bar is empty.
+fn script_stage<'a>(l: Lang, stage: Option<&Stage>, said: &'a [String], reached: Option<f32>) -> (&'a str, Option<f32>) {
     let running = l.pick(texts::installing::RUNNING_SCRIPT);
     let last = said.iter().rev().map(|line| line.trim()).find(|line| !line.is_empty()).unwrap_or(running);
     match stage {
         Some(Stage::Reflashing { done, total }) => (l.pick(texts::installing::REFLASHING), Some(*done as f32 / *total as f32)),
         Some(Stage::Script { thousandths }) => (last, Some(f32::from(*thousandths) / 1000.0)),
-        _ => (last, None),
+        _ => (last, reached),
     }
 }
 
@@ -1078,7 +1091,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let note = l.pick(match s.source {
                 Source::Computer => texts::installing::CANCEL_ENDS_SIDELOAD,
                 Source::Rescue => texts::installing::CANCEL_LEAVES_RESCUE,
-                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage => texts::installing::CANCEL,
+                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage | Source::Magisk(_) => texts::installing::CANCEL,
                 Source::File(Place::UsbDrive) | Source::Opened { drive: true } => texts::installing::CANCEL_KEEP_USB_DRIVE,
             });
             widgets::footnote(&mut c, t, f, y, note)
@@ -1088,7 +1101,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::list(&mut c, t, f, top, &[standing(l.pick(texts::installing::READING_FILE), GREEN, Icon::Install, &detail)]).bottom;
             match s.source {
                 Source::Computer | Source::Rescue => widgets::footnote(&mut c, t, f, y, l.pick(texts::installing::KEEP_CABLE)),
-                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage => y,
+                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage | Source::Magisk(_) => y,
                 Source::File(Place::UsbDrive) | Source::Opened { drive: true } => widgets::footnote(&mut c, t, f, y, l.pick(texts::installing::KEEP_USB_DRIVE)),
             }
         }
@@ -1132,7 +1145,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let note = l.pick(match s.source {
                 Source::Computer => texts::flash::OVERWRITES_ENDS_SIDELOAD,
                 Source::Rescue => texts::flash::OVERWRITES_LEAVES_RESCUE,
-                Source::File(_) | Source::Opened { .. } | Source::Asked { .. } | Source::SelfImage => texts::flash::OVERWRITES,
+                Source::File(_) | Source::Opened { .. } | Source::Asked { .. } | Source::SelfImage | Source::Magisk(_) => texts::flash::OVERWRITES,
             });
             widgets::footnote(&mut c, t, f, track.y + track.h, note)
         }
@@ -1197,7 +1210,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::progress_card(&mut c, t, f, top, &texts::flash::flashing(l, partition), &detail, done);
             let keep = l.pick(match s.source {
                 Source::Computer | Source::Rescue => texts::flash::KEEP_CABLE,
-                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage => texts::flash::KEEP_POWER,
+                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage | Source::Magisk(_) => texts::flash::KEEP_POWER,
                 Source::File(Place::UsbDrive) | Source::Opened { drive: true } => texts::flash::KEEP_USB_DRIVE,
             });
             widgets::footnote(&mut c, t, f, y, keep)
@@ -1243,7 +1256,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             widgets::footnote(&mut c, t, f, track.y + track.h, l.pick(texts::installing::CANCEL_RUNS_NOTHING))
         }
         Install::Scripting { stage, .. } => {
-            let (detail, done) = script_stage(l, stage.as_ref(), &s.script_output);
+            let (detail, done) = script_stage(l, stage.as_ref(), &s.script_output, s.script_share);
             let y = widgets::progress_card(&mut c, t, f, top, l.pick(texts::installing::SCRIPT), detail, done);
             let y = widgets::footnote(&mut c, t, f, y, until_installed(l, s.source));
             script_output(&mut c, cx, y, &mut rows)
@@ -1285,7 +1298,7 @@ fn asked_package(c: &mut Canvas, cx: &Ctx, y: f32) -> f32 {
 fn until_installed(l: Lang, source: Source) -> &'static str {
     l.pick(match source {
         Source::Computer | Source::Rescue => texts::installing::UNTIL_KEEP_CABLE,
-        Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage => texts::installing::UNTIL_KEEP_POWER,
+        Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } | Source::SelfImage | Source::Magisk(_) => texts::installing::UNTIL_KEEP_POWER,
         Source::File(Place::UsbDrive) | Source::Opened { drive: true } => texts::installing::UNTIL_KEEP_USB_DRIVE,
     })
 }
@@ -1310,7 +1323,7 @@ fn finished(
         Source::File(_) | Source::Opened { .. } => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Back),
         Source::Asked { .. } => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Open(Screen::Install)),
         Source::Rescue => (Row::new(l.pick(installed::LEAVE_RESCUE)).icon(GREEN, Icon::Usb), Action::Back),
-        Source::SelfImage => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Open(Screen::Install)),
+        Source::SelfImage | Source::Magisk(_) => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Open(Screen::Install)),
     };
     let restart = Row::new(l.pick(installed::REBOOT_TO_SYSTEM)).icon(ORANGE, Icon::Power);
     let done = l.pick(installed::INSTALLED);
@@ -1932,7 +1945,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::FILES)).icon(BLUE, Icon::Folder),
         Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
-        Row::new(l.pick(texts::page::MAGISK)).icon(GREEN, Icon::Install),
         Row::new(l.pick(texts::page::AVB)).icon(ORANGE, Icon::Shield),
         Row::new(l.pick(texts::page::USERS)).icon(SLATE, Icon::Phone),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
@@ -1943,7 +1955,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Files),
         Action::Open(Screen::Terminal),
         Action::Open(Screen::Relabel),
-        Action::Open(Screen::Magisk),
         Action::Open(Screen::Avb),
         Action::Open(Screen::Users),
         Action::Open(Screen::Filesystems),
@@ -2004,66 +2015,6 @@ pub fn relabel(cx: &Ctx) -> Frame {
                 JobEnd::Done => texts::relabel::changed(l, changed),
                 JobEnd::Stopped => texts::relabel::stopped(l, changed),
                 JobEnd::Failed(why) => texts::relabel::failed(l, why),
-            };
-            let y = widgets::footnote(&mut c, t, f, y, &note);
-            let finish = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::common::DONE)).trail(Trail::None)]);
-            out.extend(hits(&finish.rows, &[Action::Back]));
-        }
-    }
-    Frame { back: job.outcome.is_some(), ..Frame::new(t, c, out, title, top) }
-}
-
-/// Patching the boot image for root with one of the Magisk branches the
-/// recovery carries: which branch, and a swipe to patch with it; then how
-/// the patch is coming and how it ended.
-pub fn magisk(cx: &Ctx) -> Frame {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let mut c = page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let title = l.pick(texts::page::MAGISK);
-    let Some(job) = &s.magisk else {
-        let mut y = widgets::paragraph(&mut c, t, f, top, l.pick(texts::magisk::WHAT));
-        let branches: Vec<Row> = MAGISK_BRANCHES
-            .iter()
-            .enumerate()
-            .map(|(k, name)| Row::new(name).trail(Trail::Check(k == s.magisk_branch)))
-            .collect();
-        let picked = widgets::list(&mut c, t, f, y + t.m.card_gap, &branches);
-        out.extend(hits(&picked.rows, &(0..MAGISK_BRANCHES.len()).map(Action::PickMagisk).collect::<Vec<_>>()));
-        y = picked.bottom;
-        let (label, danger) = confirm_label(Confirm::Magisk, cx.state);
-        let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
-        out.push(Hit { rect: track, action: Action::Confirm(Confirm::Magisk) });
-        return Frame::new(t, c, out, title, top);
-    };
-    let heading = match &job.outcome {
-        None => l.pick(texts::installing::GETTING_READY).to_string(),
-        Some(JobEnd::Done) => l.pick(texts::common::DONE).to_string(),
-        Some(JobEnd::Failed(_)) => l.pick(texts::common::UNEXPECTED).to_string(),
-        Some(JobEnd::Stopped) => l.pick(texts::common::STOPPED).to_string(),
-    };
-    let detail = MAGISK_BRANCHES[job.branch];
-    // While the patch runs its share done is not known, so the bar sweeps
-    // from the moment it began, as the phone's own system shows such a job.
-    let y = match &job.outcome {
-        None => {
-            const SWEEP_MS: u64 = 1400;
-            let phase = match s.magisk_began {
-                Some(began) => (s.clock.saturating_sub(began) % SWEEP_MS) as f32 / SWEEP_MS as f32,
-                None => 0.0,
-            };
-            widgets::progress_card_moving(&mut c, t, f, top, &heading, detail, phase)
-        }
-        Some(_) => widgets::progress_card(&mut c, t, f, top, &heading, detail, None),
-    };
-    match &job.outcome {
-        None => {}
-        Some(end) => {
-            let note = match end {
-                JobEnd::Done => texts::magisk::patched(l, MAGISK_BRANCHES[job.branch], ""),
-                JobEnd::Failed(why) => texts::magisk::failed(l, why),
-                _ => String::new(),
             };
             let y = widgets::footnote(&mut c, t, f, y, &note);
             let finish = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::common::DONE)).trail(Trail::None)]);
@@ -3616,10 +3567,16 @@ mod tests {
     fn a_script_shows_its_last_line_until_skyward_goes_back() {
         let said = ["- Flashing boot".to_string(), "  ".to_string()];
         let l = Lang::Hans;
-        assert_eq!(script_stage(l, None, &[]), ("正在运行安装脚本", None));
-        assert_eq!(script_stage(Lang::En, None, &[]), ("Running the install script", None));
-        assert_eq!(script_stage(l, Some(&Stage::Script { thousandths: 250 }), &said), ("- Flashing boot", Some(0.25)), "past a blank line");
-        assert_eq!(script_stage(l, Some(&Stage::Reflashing { done: 1, total: 4 }), &said), ("正在重新刷入 Skyward", Some(0.25)));
+        // With no share said, the bar shows only what the script's own
+        // words say it has reached, and nothing until then.
+        assert_eq!(script_stage(l, None, &[], None), ("正在运行安装脚本", None));
+        assert_eq!(script_stage(Lang::En, None, &[], None), ("Running the install script", None));
+        let patching = ["- Patching ramdisk".to_string()];
+        assert_eq!(script_stage(l, None, &patching, Some(0.6)), ("- Patching ramdisk", Some(0.6)), "a milestone the script reached");
+        let done = ["- Done".to_string()];
+        assert_eq!(script_stage(l, None, &done, Some(1.0)), ("- Done", Some(1.0)));
+        assert_eq!(script_stage(l, Some(&Stage::Script { thousandths: 250 }), &said, None), ("- Flashing boot", Some(0.25)), "past a blank line");
+        assert_eq!(script_stage(l, Some(&Stage::Reflashing { done: 1, total: 4 }), &said, None), ("正在重新刷入 Skyward", Some(0.25)));
         assert_eq!(update_stage(Lang::En, Some(&Stage::Reflashing { done: 3, total: 4 })), ("Flashing Skyward again".to_string(), Some(0.75)));
         assert_eq!(update_stage(Lang::Hant, Some(&Stage::Writing { done: 1, total: 4 })).0, "第 1 步，共 3 步：寫入新系統 25%");
     }

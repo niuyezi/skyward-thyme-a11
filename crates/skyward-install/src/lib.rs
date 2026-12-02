@@ -68,6 +68,10 @@ pub struct Options {
     /// A zip with an install script runs only if it was signed with one of
     /// the keys the phone's updates are signed with.
     pub signed: bool,
+    /// The screen already agreed to this install's script, so it is not
+    /// asked again: the patch for root the install page makes once a system
+    /// is in, which was switched on before the system was installed.
+    pub agreed: bool,
 }
 
 /// What the installer tells the screen, in the order it happens.

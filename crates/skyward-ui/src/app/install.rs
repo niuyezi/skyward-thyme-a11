@@ -6,6 +6,24 @@ use super::*;
 /// What an install is told while the last one has not ended.
 pub const INSTALL_UNFINISHED: Text = texts::toast::INSTALL_UNFINISHED;
 
+/// How far a line an install script prints says the work has got. Magisk's
+/// script tells no share of its own, only words for each step it takes, so
+/// its own words stand for the share; any other line says nothing.
+fn milestone(line: &str) -> Option<f32> {
+    const STEPS: [(&str, f32); 9] = [
+        ("- Target image", 0.05),
+        ("- Constructing environment", 0.15),
+        ("- Adding addon.d survival script", 0.2),
+        ("- Unpacking boot image", 0.3),
+        ("- Checking ramdisk status", 0.4),
+        ("- Patching ramdisk", 0.6),
+        ("- Repacking boot image", 0.8),
+        ("- Flashing new boot image", 0.9),
+        ("- Done", 1.0),
+    ];
+    STEPS.iter().find(|(word, _)| line.contains(*word)).map(|(_, share)| *share)
+}
+
 /// What the install page says at once when the recovery's own image is
 /// asked for: the boot image it is written from is built first, on a
 /// thread of its own, and the page stays live while it is.
@@ -29,6 +47,9 @@ pub enum Source {
     /// This recovery itself, packed into its own ramdisk, being written
     /// into the boot partition from a start in memory.
     SelfImage,
+    /// The apk the ramdisk carries for the Magisk branch at this place
+    /// among [`MAGISK_BRANCHES`], patching the boot image for root.
+    Magisk(usize),
 }
 
 /// What the system asked of the recovery before it started, as the pages
@@ -203,12 +224,38 @@ impl App {
         self.open(Screen::Installing);
     }
 
+    /// The patch for root with the branch at `branch` has started, its apk
+    /// being installed as the zip it is: the installing page shows it as it
+    /// shows any install, with the branch as its name.
+    pub fn begin_patch(&mut self, branch: usize, _now: u64) {
+        let name = MAGISK_BRANCHES.get(branch).map(|n| (*n).to_string());
+        self.begin_install(Install::Checking { size: 0, stage: None }, Source::Magisk(branch), name);
+        self.open(Screen::Installing);
+    }
+
+    /// Patch the boot image for root with the Magisk branch at `branch`
+    /// among [`MAGISK_BRANCHES`], now: the branch's apk is installed as the
+    /// zip it is, its own script patching the boot image. One install runs
+    /// at a time, so a patch waits while another is under way.
+    pub(super) fn install_magisk(&mut self, branch: usize, now: u64) -> Vec<Effect> {
+        match self.state.install {
+            // The runtime opens the apk and tells the page it has started,
+            // with [`App::begin_patch`].
+            Install::Idle | Install::Finished { .. } => vec![Effect::PatchBoot(branch)],
+            _ => {
+                self.say(self.state.lang.pick(INSTALL_UNFINISHED), now);
+                Vec::new()
+            }
+        }
+    }
+
     /// Start an install from `source` afresh, of the file named `name` when
     /// it is one on the phone: nothing the last install showed stays.
     pub(super) fn begin_install(&mut self, install: Install, source: Source, name: Option<String>) {
         let s = &mut self.state;
         (s.install, s.source, s.package_name) = (install, source, name);
         s.script_output.clear();
+        s.script_share = None;
         s.reflash = None;
     }
 
@@ -256,8 +303,17 @@ impl App {
             Event::Running => {
                 *install = Install::Scripting { stage: None, running: true };
                 self.state.script_output.clear();
+                self.state.script_share = None;
             }
             Event::Print(line) => {
+                // A script that says no share of its own, as Magisk's does,
+                // tells how far it is by the words it prints: the furthest
+                // milestone it has reached stands for the share, and none
+                // of it is made up.
+                if let Some(reached) = milestone(&line) {
+                    let share = &mut self.state.script_share;
+                    *share = Some(share.map_or(reached, |kept| kept.max(reached)));
+                }
                 let shown = &mut self.state.script_output;
                 if shown.len() == SCRIPT_LINES {
                     shown.remove(0);

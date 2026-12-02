@@ -827,15 +827,17 @@ fn blur_room(t: &Theme) -> f32 {
 
 /// The large title a page opens with, as ink that fades and blurs away
 /// while the page scrolls; it sits where the page starts and scrolls with
-/// it.
-pub fn big_title(t: &Theme, f: &Fonts, title: &str) -> Sprite {
+/// it. `top` is where its page puts it: [`Metrics::title_top_home`] on the
+/// home page, which has no chevron over it, and [`Metrics::title_top`] on a
+/// page that has one.
+pub fn big_title(t: &Theme, f: &Fonts, title: &str, top: f32) -> Sprite {
     let m = &t.m;
     let pad = blur_room(t);
     // A title too long for the screen is set smaller, on the same line.
     let px = Canvas::new(0, 0).fitting(&f.title, title, m.title_px, m.w as f32 - m.title_x - m.margin);
     let w = Canvas::new(0, 0).text_width(&f.title, title, px);
-    let top = if px == m.title_px { m.title_top } else { m.title_top - f.title.ink(m.title_px).0 + f.title.ink(px).0 };
-    let (x, y) = (m.title_x - pad, m.title_top - pad);
+    let top = if px == m.title_px { top } else { top - f.title.ink(m.title_px).0 + f.title.ink(px).0 };
+    let (x, y) = (m.title_x - pad, top - pad);
     let size = ((w + pad * 2.0).ceil() as u32, (m.title_px * 1.4 + pad * 2.0).ceil() as u32);
     Sprite::capture(x, y, size.0, size.1, |c, dx, dy| {
         c.text_top(&f.title, title, m.title_x + dx, top + dy, px, Rgba::rgb(0, 0, 0), None);
@@ -1995,27 +1997,12 @@ pub fn confirm(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str, dang
     Rect::new(x, top, w, h)
 }
 
-/// A bar of a job's progress. With `value`, the share done fills from the
-/// left; with none, a share of it sweeps from the left to the right and back
-/// again as `phase` goes from 0 to 1, for a job whose share done is not
-/// known, as the phone's own system shows one.
-pub fn progress_bar(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, value: Option<f32>, phase: f32) {
+/// A bar of a job's progress: the share done fills from the left.
+pub fn progress_bar(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, value: f32) {
     let m = &t.m;
     let h = m.dp(6.0);
     c.fill_round_rect(x, y, w, h, h / 2.0, t.pal.track);
-    match value {
-        Some(v) => {
-            c.fill_round_rect(x, y, (w * v.clamp(0.0, 1.0)).max(h), h, h / 2.0, t.pal.accent);
-        }
-        None => {
-            // The sweeping share is a third of the bar; it eases in and out
-            // of the ends as it goes, so it does not jump there and back.
-            let share = (w / 3.0).max(h);
-            let travel = w - share;
-            let eased = (1.0 - (std::f32::consts::PI * phase.clamp(0.0, 1.0)).cos()) / 2.0;
-            c.fill_round_rect(x + travel * eased, y, share, h, h / 2.0, t.pal.accent);
-        }
-    }
+    c.fill_round_rect(x, y, (w * value.clamp(0.0, 1.0)).max(h), h, h / 2.0, t.pal.accent);
 }
 
 /// A card for a long job: what is under way, a line on where it stands,
@@ -2036,29 +2023,9 @@ pub fn progress_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str
     c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
     c.text(&f.heading, title, x, title_base, m.row_title_px, t.pal.text, Some(width));
     c.text(&f.body, detail, x, detail_base, m.sub_px, t.pal.subtitle, Some(width));
-    if done.is_some() {
-        progress_bar(c, t, x, bar_top, width, done, 0.0);
+    if let Some(v) = done {
+        progress_bar(c, t, x, bar_top, width, v);
     }
-    bottom
-}
-
-/// The card of a job whose share done is not known: what is under way and a
-/// line on it, and a bar that sweeps while `phase` goes from 0 to 1 and back.
-/// Returns the card's bottom.
-pub fn progress_card_moving(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, detail: &str, phase: f32) -> f32 {
-    let m = &t.m;
-    let (card_x, right) = (m.margin, m.w as f32 - m.margin);
-    let x = card_x + m.inner;
-    let width = right - m.inner - x;
-    let (ink_top, _) = f.heading.ink(m.row_title_px);
-    let title_base = top + m.dp(23.5) - ink_top;
-    let detail_base = title_base + m.dp(20.2);
-    let bar_top = detail_base + m.dp(18.0);
-    let bottom = bar_top + m.dp(6.0) + m.dp(22.0);
-    c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
-    c.text(&f.heading, title, x, title_base, m.row_title_px, t.pal.text, Some(width));
-    c.text(&f.body, detail, x, detail_base, m.sub_px, t.pal.subtitle, Some(width));
-    progress_bar(c, t, x, bar_top, width, None, phase);
     bottom
 }
 

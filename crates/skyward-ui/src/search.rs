@@ -60,7 +60,6 @@ pub const ENTRIES: &[Entry] = &[
     entry(page::FILES, ADVANCED, Screen::Files, keys::FILES),
     entry(page::TERMINAL, ADVANCED, Screen::Terminal, keys::TERMINAL),
     entry(page::RELABEL, ADVANCED, Screen::Relabel, keys::RELABEL),
-    entry(page::MAGISK, ADVANCED, Screen::Magisk, keys::MAGISK),
     entry(page::AVB, ADVANCED, Screen::Avb, keys::AVB),
     entry(page::USERS, ADVANCED, Screen::Users, keys::USERS),
     entry(page::FILESYSTEMS, ADVANCED, Screen::Filesystems, keys::FILESYSTEMS),

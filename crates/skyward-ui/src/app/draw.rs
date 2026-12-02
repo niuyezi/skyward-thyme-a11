@@ -229,10 +229,14 @@ impl App {
         if self.toast.as_ref().is_some_and(|m| now >= m.1) {
             self.toast = None;
         }
-        let title = self.frame.as_ref().expect("rendered above").title;
+        let frame = self.frame.as_ref().expect("rendered above");
+        let title = frame.title;
         let key = (title, self.state.dark);
         if self.titles.as_ref().is_none_or(|(k, _, _)| *k != key) {
-            self.titles = Some((key, Blurs::new(widgets::big_title(&t, f, title)), Blurs::new(widgets::small_title(&t, f, title))));
+            // The home page has no chevron over its title, so its title sits
+            // higher than a page's that has one.
+            let top = if frame.fold.is_some() { t.m.title_top_home } else { t.m.title_top };
+            self.titles = Some((key, Blurs::new(widgets::big_title(&t, f, title, top)), Blurs::new(widgets::small_title(&t, f, title))));
         }
         if let Some(fold) = self.frame.as_ref().and_then(|fr| fr.fold) {
             let key = (fold.hint, self.state.dark);
@@ -543,7 +547,7 @@ impl App {
         let mut morph = self.morph.take().expect("composing it");
         let (q, _) = morph.at(now);
         let (field, _) = widgets::search_layout(&t);
-        let home = Rect::new(m.margin, m.content_top - morph.scroll, m.w as f32 - m.margin * 2.0, m.search_h);
+        let home = Rect::new(m.margin, m.content_top_home - morph.scroll, m.w as f32 - m.margin * 2.0, m.search_h);
         let along = |a: f32, b: f32| a + (b - a) * q;
         let bar = Rect::new(m.margin, along(home.y, field.y), along(home.w, field.w), m.search_h);
         let rise = bar.y - home.y;
@@ -568,10 +572,10 @@ impl App {
             out.lay(body, 0, *top, (now.saturating_sub(morph.start + delay) as f32 / span as f32).min(1.0));
         } else {
             // The home page under its bar comes down with it.
-            let below = m.content_top + m.search_h;
+            let below = m.content_top_home + m.search_h;
             out.put_rows(&frame.canvas, below.floor() as i32, frame.canvas.h as i32, (below - morph.scroll + rise).floor() as i32);
         }
-        let title = morph.title.get_or_insert_with(|| Blurs::new(widgets::big_title(&t, f, pages::HOME_TITLE)));
+        let title = morph.title.get_or_insert_with(|| Blurs::new(widgets::big_title(&t, f, pages::HOME_TITLE, m.title_top_home)));
         let level = (1.0 - q / MORPH_TITLE_GONE).clamp(0.0, 1.0);
         draw_faded(out, title, 0.0, rise - morph.scroll, t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
         if let Some((keys, top)) = &morph.keyboard {
@@ -865,9 +869,9 @@ mod tests {
             (m.dp(40.0) as u32..H).find(|&y| screen.data[((y * W + x) * 4) as usize] == t.pal.search.r).map(|y| y as f32)
         };
         let grey = |screen: &Canvas, y: f32| screen.data[((y as u32 * W + W / 2) * 4) as usize];
-        let (home, field) = (m.content_top, widgets::search_layout(&t).0.y);
+        let (home, field) = (m.content_top_home, widgets::search_layout(&t).0.y);
         // The device card under the home page's bar.
-        let card = m.content_top + m.search_h + m.after_search + m.dp(20.0);
+        let card = m.content_top_home + m.search_h + m.after_search + m.dp(20.0);
         app.compose(&mut screen, &f, &i, "12:00", 0);
         assert_eq!(grey(&screen, card), t.pal.card.r);
 
