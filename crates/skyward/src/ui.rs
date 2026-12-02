@@ -2956,7 +2956,7 @@ impl Pages<'_> {
         if !withhold(&mut self.transfer, &mut self.app, now)? {
             return Ok(());
         }
-        let apk = PathBuf::from("/").join(skyward_config::paths::MAGISK[branch]);
+        let apk = PathBuf::from("/").join(skyward_config::ramdisk::MAGISK[branch]);
         // A Magisk apk is signed by its maker, not by this phone, so the
         // page's signature check does not apply to it: the branch is one
         // the ramdisk carries, packed in with this recovery.
