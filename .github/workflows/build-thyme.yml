@@ -140,54 +140,6 @@ jobs:
             echo "::warning::no SHA-256 given for the base; the image was not checked"
           fi
 
-      - name: Keep only the libraries this phone can run
-        # Each Magisk installer carries its patcher for four architectures.
-        # The phone reads arm64-v8a's, and armeabi-v7a's too: Magisk puts the
-        # 32-bit magisk32 beside the 64-bit one for 32-bit apps to be rooted
-        # through, so its own scripts name both. x86 and x86_64 are 12 MiB of
-        # the 192 MiB boot partition that could never be run on this phone,
-        # and dropping them keeps the image inside the partition.
-        #
-        # Nothing else of the zip changes: its entries keep their order,
-        # their compression and their own bytes, which is what the install
-        # engine's unzip reads, and Magisk's own update-binary with it.
-        run: |
-          python3 - <<'PY'
-          import os, shutil, zipfile
-
-          DROP = ("lib/x86/", "lib/x86_64/")
-          KEEP = ("lib/arm64-v8a/", "lib/armeabi-v7a/")
-
-          for apk in sorted(p for p in os.listdir("resources/magisk") if p.endswith(".apk")):
-              path = os.path.join("resources/magisk", apk)
-              before = os.path.getsize(path)
-              with zipfile.ZipFile(path) as src:
-                  infos = src.infolist()
-                  keep = [i for i in infos if not i.filename.startswith(DROP)]
-                  dropped = len(infos) - len(keep)
-                  if dropped == 0:
-                      print(f"{apk}: {before} bytes, nothing to drop")
-                      continue
-                  tmp = path + ".lean"
-                  with zipfile.ZipFile(tmp, "w") as out:
-                      for i in keep:
-                          copy = zipfile.ZipInfo(i.filename, date_time=i.date_time)
-                          copy.compress_type = i.compress_type
-                          copy.external_attr = i.external_attr
-                          copy.create_system = i.create_system
-                          out.writestr(copy, src.read(i.filename))
-              shutil.move(tmp, path)
-              print(f"{apk}: {before} -> {os.path.getsize(path)} bytes, {dropped} entries dropped")
-              with zipfile.ZipFile(path) as check:
-                  names = check.namelist()
-                  assert check.testzip() is None, f"{apk} no longer reads"
-                  assert "META-INF/com/google/android/update-binary" in names, f"{apk} lost its installer"
-                  libs = sorted({n.split("/")[1] for n in names if n.startswith("lib/")})
-                  assert all(f"lib/{a}/" in n for a in ("arm64-v8a", "armeabi-v7a") for n in names if n.startswith(f"lib/{a}/")), apk
-                  assert not any(n.startswith(DROP) for n in names), f"{apk} kept an architecture it cannot run"
-                  print(f"   architectures left: {libs}")
-          PY
-
       - name: Pack the one image
         id: pack
         run: |

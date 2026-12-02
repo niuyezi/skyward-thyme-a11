@@ -454,16 +454,13 @@ fn strip_base_usb_and_haptics(rd: &mut Ramdisk) -> Result<()> {
     // recovery, which draws its own pages from its own tree and installs
     // what it is given: the base's theme, its images, its licences and its
     // build's file lists together are 23 MB of dead weight in a ramdisk
-    // that is read whole at every start. Its own Magisk patcher, a whole
-    // shell-and-busybox tree of its own, goes for the same reason: root is
-    // patched here by running the installer apk the install page chose, so
-    // nothing ever calls it. The shell links its install scripts start with
-    // stay, as this recovery's own scripts use them.
+    // that is read whole at every start. The base's Magisk patcher stays —
+    // it is what patches a boot image for root — as do the shell links its
+    // install scripts start with.
     for tree in [
         "twres",
         "res",
         "customzip",
-        "magiskpatch",
         "license",
         "ramdisk-files.sha256sum",
         "ramdisk-files.txt",
