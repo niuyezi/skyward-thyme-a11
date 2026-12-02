@@ -52,6 +52,7 @@ impl App {
     /// [`MAGISK_BRANCHES`] has started: its page follows how it goes.
     pub fn magisk_started(&mut self, branch: usize) {
         self.state.magisk = Some(MagiskJob { branch, outcome: None });
+        self.state.magisk_began = Some(self.state.clock);
         self.refresh();
     }
 

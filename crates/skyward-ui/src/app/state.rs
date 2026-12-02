@@ -6,6 +6,10 @@ use super::*;
 /// stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
+    /// Milliseconds of the recovery's own clock, as the last turn of the
+    /// pages read them: what moves while the panel is lit, such as the bar
+    /// of a job whose share done is not known.
+    pub clock: u64,
     /// The language the pages speak.
     pub lang: Lang,
     /// The language was chosen on the language page, now or at an earlier
@@ -163,6 +167,10 @@ pub struct State {
     pub relabel: Option<RelabelJob>,
     /// A boot patch under way, or how it last ended.
     pub magisk: Option<MagiskJob>,
+    /// When the boot patch under way started, in milliseconds of the
+    /// recovery's own clock: the page's bar moves with it while the patch
+    /// runs, as its share of the work is not known.
+    pub magisk_began: Option<u64>,
     /// Which Magisk branch the Magisk page patches with, by its place
     /// among [`MAGISK_BRANCHES`].
     pub magisk_branch: usize,
@@ -225,6 +233,7 @@ impl Default for State {
             time_zone: listed(FIRST_ZONE).expect("the first zone is one listed"),
             system_zone: None,
             now: 0,
+            clock: 0,
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,
@@ -283,6 +292,7 @@ impl Default for State {
             job: None,
             relabel: None,
             magisk: None,
+            magisk_began: None,
             magisk_branch: 0,
             avb: Avb::Unknown,
             filesystems: None,

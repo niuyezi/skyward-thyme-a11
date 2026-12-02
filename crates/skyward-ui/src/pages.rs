@@ -2044,7 +2044,19 @@ pub fn magisk(cx: &Ctx) -> Frame {
         Some(JobEnd::Stopped) => l.pick(texts::common::STOPPED).to_string(),
     };
     let detail = MAGISK_BRANCHES[job.branch];
-    let y = widgets::progress_card(&mut c, t, f, top, &heading, detail, None);
+    // While the patch runs its share done is not known, so the bar sweeps
+    // from the moment it began, as the phone's own system shows such a job.
+    let y = match &job.outcome {
+        None => {
+            const SWEEP_MS: u64 = 1400;
+            let phase = match s.magisk_began {
+                Some(began) => (s.clock.saturating_sub(began) % SWEEP_MS) as f32 / SWEEP_MS as f32,
+                None => 0.0,
+            };
+            widgets::progress_card_moving(&mut c, t, f, top, &heading, detail, phase)
+        }
+        Some(_) => widgets::progress_card(&mut c, t, f, top, &heading, detail, None),
+    };
     match &job.outcome {
         None => {}
         Some(end) => {
@@ -3584,32 +3596,6 @@ pub fn unhandled(cx: &Ctx) -> Frame {
     let y = widgets::section(&mut c, t, f, y, l.pick(texts::common::ACTIONS));
     afterwards(&mut c, t, f, l, y, true, &mut out);
     Frame { back: false, ..Frame::new(t, c, out, l.pick(texts::unhandled::TITLE), top) }
-}
-
-/// The first frame the panel shows on a start: the recovery's name and
-/// version on the theme's ground, so the wait before the pages are built is
-/// not a black screen. It is drawn with the faces already loaded and
-/// nothing else made, so it costs one frame's worth of work.
-pub fn splash(w: u32, h: u32, px_per_dp: f32, title: &crate::font::Face, body: &crate::font::Face) -> Canvas {
-    let t = Theme::dark(w, h, px_per_dp);
-    let mut c = Canvas::filled(w, h, t.pal.bg);
-    let cx = w as f32 / 2.0;
-    let mid = h as f32 / 2.0;
-    let name_px = 34.0 * px_per_dp;
-    let name = "Skyward";
-    let name_w = c.text_width(title, name, name_px);
-    c.text(title, name, cx - name_w / 2.0, mid, name_px, t.pal.text, None);
-    let note_px = 15.0 * px_per_dp;
-    // The page is drawn before the settings are read, so the words on it are
-    // the ones both languages share: the name, the word for what is starting,
-    // and the version.
-    let note = "Recovery";
-    let note_w = c.text_width(body, note, note_px);
-    c.text(body, note, cx - note_w / 2.0, mid + 42.0 * px_per_dp, note_px, t.pal.subtitle, None);
-    let ver_px = 13.0 * px_per_dp;
-    let ver_w = c.text_width(body, VERSION, ver_px);
-    c.text(body, VERSION, cx - ver_w / 2.0, mid + 72.0 * px_per_dp, ver_px, t.pal.value, None);
-    c
 }
 
 #[cfg(test)]

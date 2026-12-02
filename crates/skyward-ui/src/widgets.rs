@@ -1995,11 +1995,27 @@ pub fn confirm(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str, dang
     Rect::new(x, top, w, h)
 }
 
-pub fn progress_bar(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, value: f32) {
+/// A bar of a job's progress. With `value`, the share done fills from the
+/// left; with none, a share of it sweeps from the left to the right and back
+/// again as `phase` goes from 0 to 1, for a job whose share done is not
+/// known, as the phone's own system shows one.
+pub fn progress_bar(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, value: Option<f32>, phase: f32) {
     let m = &t.m;
     let h = m.dp(6.0);
     c.fill_round_rect(x, y, w, h, h / 2.0, t.pal.track);
-    c.fill_round_rect(x, y, (w * value.clamp(0.0, 1.0)).max(h), h, h / 2.0, t.pal.accent);
+    match value {
+        Some(v) => {
+            c.fill_round_rect(x, y, (w * v.clamp(0.0, 1.0)).max(h), h, h / 2.0, t.pal.accent);
+        }
+        None => {
+            // The sweeping share is a third of the bar; it eases in and out
+            // of the ends as it goes, so it does not jump there and back.
+            let share = (w / 3.0).max(h);
+            let travel = w - share;
+            let eased = (1.0 - (std::f32::consts::PI * phase.clamp(0.0, 1.0)).cos()) / 2.0;
+            c.fill_round_rect(x + travel * eased, y, share, h, h / 2.0, t.pal.accent);
+        }
+    }
 }
 
 /// A card for a long job: what is under way, a line on where it stands,
@@ -2020,9 +2036,29 @@ pub fn progress_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str
     c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
     c.text(&f.heading, title, x, title_base, m.row_title_px, t.pal.text, Some(width));
     c.text(&f.body, detail, x, detail_base, m.sub_px, t.pal.subtitle, Some(width));
-    if let Some(v) = done {
-        progress_bar(c, t, x, bar_top, width, v);
+    if done.is_some() {
+        progress_bar(c, t, x, bar_top, width, done, 0.0);
     }
+    bottom
+}
+
+/// The card of a job whose share done is not known: what is under way and a
+/// line on it, and a bar that sweeps while `phase` goes from 0 to 1 and back.
+/// Returns the card's bottom.
+pub fn progress_card_moving(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, detail: &str, phase: f32) -> f32 {
+    let m = &t.m;
+    let (card_x, right) = (m.margin, m.w as f32 - m.margin);
+    let x = card_x + m.inner;
+    let width = right - m.inner - x;
+    let (ink_top, _) = f.heading.ink(m.row_title_px);
+    let title_base = top + m.dp(23.5) - ink_top;
+    let detail_base = title_base + m.dp(20.2);
+    let bar_top = detail_base + m.dp(18.0);
+    let bottom = bar_top + m.dp(6.0) + m.dp(22.0);
+    c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
+    c.text(&f.heading, title, x, title_base, m.row_title_px, t.pal.text, Some(width));
+    c.text(&f.body, detail, x, detail_base, m.sub_px, t.pal.subtitle, Some(width));
+    progress_bar(c, t, x, bar_top, width, None, phase);
     bottom
 }
 

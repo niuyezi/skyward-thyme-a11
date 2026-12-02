@@ -1349,6 +1349,9 @@ impl App {
     /// backlight eases, else when a shown message should disappear or the
     /// panel should dim or go off.
     pub fn deadline(&self, now: u64) -> Option<u64> {
+        if self.state.magisk.as_ref().is_some_and(|j| j.outcome.is_none()) {
+            return Some(0);
+        }
         let sliding = matches!(self.button, Some((_, Press::Slide { .. }))) && self.state.confirm < 1.0;
         let moving = self.display_on
             && (self.fling.is_some()
@@ -1409,6 +1412,12 @@ impl App {
     /// deadline goes away.
     pub fn tick(&mut self, now: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
+        self.state.clock = now;
+        // A boot patch under way has no share of its work to show, so its
+        // bar moves with the clock and the page is drawn again each turn.
+        if self.state.magisk.as_ref().is_some_and(|j| j.outcome.is_none()) {
+            self.dirty = true;
+        }
         // The key waiting for its partner in a screenshot, left alone long
         // enough, does what it does alone.
         if self.chord.is_some_and(|(_, at)| now >= at + CHORD_MS) {

@@ -1313,15 +1313,6 @@ impl<'a> Pages<'a> {
         let fonts = Fonts::load(font, 0, mono)?;
         let mut surface = KmsSurface::open_capped("/dev/dri/card0", cfg.display.refresh_hz)?;
         let (w, h) = surface.size();
-        // The panel is dark from the start the bootloader makes until the
-        // pages are built, which takes a while on a start from memory: the
-        // ramdisk is unpacked whole and the installer read before anything
-        // is drawn. A first frame goes up as soon as the panel can take one,
-        // so the wait is not a black screen a user reads as a start that
-        // failed.
-        let splash = skyward_ui::splash(w, h, cfg.display.density as f32 / 160.0, &fonts.title, &fonts.body);
-        let _ = surface.present(&splash);
-        let _ = surface.settle();
         // A touch controller that follows the panel wakes as the panel goes
         // from rest to running, and at no other time. The recovery service
         // running again finds it as the earlier run left it, at rest where the
