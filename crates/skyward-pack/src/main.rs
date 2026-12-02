@@ -75,6 +75,18 @@ enum Cmd {
         /// partition can add one without changing this command's shape.
         #[arg(long = "magisk", num_args = paths::MAGISK.len(), required = true)]
         magisk: Vec<PathBuf>,
+        /// The KernelPatch branch packages the recovery carries, one zip for
+        /// each KernelPatch-family branch the install page offers, in
+        /// [`paths::KPATCH`]'s order. Each is a zip whose script embeds a
+        /// kernel patch image into the boot partition's kernel, which the
+        /// install engine runs as it runs a Magisk apk's.
+        #[arg(long = "kpatch", num_args = paths::KPATCH.len(), required = true)]
+        kpatch: Vec<PathBuf>,
+        /// The KernelPatch tools the scripts of [`KPATCH`] run, in
+        /// [`paths::KPATCH_TOOLS`]'s order: the patcher and the two kernel
+        /// patch images, which the ramdisk carries beside the packages.
+        #[arg(long = "kpatch-tools", num_args = paths::KPATCH_TOOLS.len(), required = true)]
+        kpatch_tools: Vec<PathBuf>,
         /// The partition the image is for, named in its AVB footer. A phone
         /// whose recovery runs from its boot partition, as Android 11 phones
         /// do, takes `boot`.
@@ -188,7 +200,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, magisk, partition, as_boot: _, cmdline, as_recovery, embed, tight, twrp_base, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, magisk, kpatch, kpatch_tools, partition, as_boot: _, cmdline, as_recovery, embed, tight, twrp_base, out } => {
             // The image whose ramdisk is the base: a third-party recovery's
             // own when one is named, the stock boot image otherwise.
             let base = twrp_base.as_ref().unwrap_or(&stock);
@@ -242,6 +254,18 @@ fn main() -> Result<()> {
             // it runs any zip's.
             for (path, apk) in paths::MAGISK.iter().zip(&magisk) {
                 rd.add(path, 0o644, read(apk)?)?;
+            }
+            // The KernelPatch tools, which the branch packages' scripts run:
+            // the patcher embeds a kernel patch image into the boot
+            // partition's kernel.
+            for (path, tool) in paths::KPATCH_TOOLS.iter().zip(&kpatch_tools) {
+                rd.add(path, 0o755, read(tool)?)?;
+            }
+            // The KernelPatch branch packages, one for each KernelPatch-family
+            // branch the install page offers: the engine runs the script
+            // inside the one chosen, as it runs a Magisk apk's.
+            for (path, package) in paths::KPATCH.iter().zip(&kpatch) {
+                rd.add(path, 0o644, read(package)?)?;
             }
             // A stock ramdisk may run logd without any scheduling profiles,
             // and logd stops as soon as it cannot find the one it asks for.

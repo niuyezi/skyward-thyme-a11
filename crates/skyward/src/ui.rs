@@ -2946,22 +2946,30 @@ impl Pages<'_> {
         withhold(&mut self.transfer, &mut self.app, now)
     }
 
-    /// Patch the boot image for root with the Magisk branch at `branch`,
-    /// now: the apk the ramdisk carries for it is opened as the zip it is,
-    /// and the install engine runs Magisk's own script from inside it, which
-    /// patches the boot image and writes it back, as it does from any
-    /// recovery. The page follows it as it follows any install.
+    /// Patch the boot image for root with the branch at `branch`, now: a
+    /// Magisk branch's apk is opened as the zip it is, and the install
+    /// engine runs Magisk's own script from inside it, which patches the
+    /// boot image and writes it back, as it does from any recovery; a
+    /// KernelPatch branch's package is run the same way, its script
+    /// embedding a kernel patch image into the boot partition's kernel
+    /// with kptools. The page follows either as it follows any install.
     fn patch_boot(&mut self, branch: usize, agreed: bool, now: u64) -> Result<()> {
         ensure!(self.installer.is_none(), "an installer is running already");
         if !withhold(&mut self.transfer, &mut self.app, now)? {
             return Ok(());
         }
-        let apk = PathBuf::from("/").join(skyward_config::ramdisk::MAGISK[branch]);
-        // A Magisk apk is signed by its maker, not by this phone, so the
-        // page's signature check does not apply to it: the branch is one
-        // the ramdisk carries, packed in with this recovery.
+        let magisk = skyward_config::ramdisk::MAGISK.len();
+        let package = if branch < magisk {
+            PathBuf::from("/").join(skyward_config::ramdisk::MAGISK[branch])
+        } else {
+            PathBuf::from("/").join(skyward_config::ramdisk::KPATCH[branch - magisk])
+        };
+        // A Magisk apk or a KernelPatch package is signed by its maker, not
+        // by this phone, so the page's signature check does not apply to
+        // it: the branch is one the ramdisk carries, packed in with this
+        // recovery.
         let options = Options { agreed, signed: false, ..install_options(&self.app) };
-        self.installer = Some(Installer::open(apk, detach(self.programs.to_vec()), options)?);
+        self.installer = Some(Installer::open(package, detach(self.programs.to_vec()), options)?);
         // The page follows the patch as it follows any install.
         self.app.begin_patch(branch, now);
         Ok(())

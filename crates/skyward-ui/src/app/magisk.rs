@@ -4,12 +4,15 @@
 
 use super::*;
 
-/// The Magisk branches the recovery carries, in the order the install page
-/// lists them. Each is an apk the ramdisk holds, which the install engine
-/// runs as the zip it is: Magisk's own `update-binary` patches the boot
-/// image, as it does from any recovery, so nothing here patches a boot
-/// image itself.
-pub const MAGISK_BRANCHES: [&str; 3] = ["Magisk", "Magisk Alpha", "Kitsune Mask"];
+/// The branches the install page offers to patch a boot image with, in
+/// the order they are listed. A branch is either a Magisk-family apk the
+/// ramdisk holds, whose own `update-binary` patches the boot image as it
+/// does from any recovery, or a KernelPatch-family package, whose script
+/// embeds a kernel patch image into the boot partition's kernel with
+/// kptools: nothing here patches a boot image itself. The Magisk branches
+/// come first, [`paths::MAGISK`], the KernelPatch ones follow in
+/// [`paths::KPATCH`]'s order.
+pub const MAGISK_BRANCHES: [&str; 4] = ["Kitsune Mask", "APatch", "FolkPatch", "Aster"];
 
 /// Verified boot's checks, as the runtime last read them: verity and
 /// verification, or why they could not be read.

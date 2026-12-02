@@ -43,14 +43,25 @@ pub mod ramdisk {
     /// phone's own boot image around it, from inside, is what makes a start
     /// from memory permanent without a second image or a computer.
     pub const FINAL_RAMDISK: &str = "skyward/final-ramdisk.cpio.gz";
-    /// The Magisk installers this recovery carries, each a zip an install
-    /// runs the script of: the three branches its advanced page offers to
-    /// patch a boot image with, and to install after a system. Kitsune Mask
-    /// is the older 11.6 MB apk here, because an apk is carried twice (the
-    /// tempboot's ramdisk and the embedded final ramdisk) and the newer 21
-    /// MB one would put the image past thyme's 192 MiB boot partition. That
-    /// newer apk stays in resources/magisk for devices with more room.
-    pub const MAGISK: [&str; 3] = ["skyward/magisk/Magisk.apk", "skyward/magisk/MagiskAlpha.apk", "skyward/magisk/KitsuneMagiskNext.apk"];
+    /// The Magisk installer this recovery carries, a zip an install runs
+    /// the script of: the branch its advanced page offers to patch a boot
+    /// image with, and to install after a system. It is Kitsune Mask, the
+    /// one Magisk-family branch that still patches this phone's boot; the
+    /// other families live in [`KPATCH`].
+    pub const MAGISK: [&str; 1] = ["skyward/magisk/KitsuneMask.apk"];
+    /// The KernelPatch tools the ramdisk carries for [`KPATCH`]: the
+    /// patcher, and the two kernel patch images it embeds, the upstream
+    /// one for APatch and Aster and LyraVoid's fork one for FolkPatch.
+    /// The tools are static arm64 binaries, the images are arm64 too, so
+    /// they run as they are from any recovery of an arm64 phone.
+    pub const KPATCH_TOOLS: [&str; 3] = ["skyward/kpatch/kptools", "skyward/kpatch/akpimg", "skyward/kpatch/fkpimg"];
+    /// The KernelPatch branch packages the ramdisk carries, each a zip an
+    /// install runs the script of, as it runs a Magisk apk's: the script
+    /// unpacks the boot partition's kernel, embeds a kernel patch image
+    /// with kptools and writes the image back, which is what KernelPatch,
+    /// APatch, FolkPatch and Aster all install from. The order here is the
+    /// order these branches follow [`MAGISK`] in on the install page.
+    pub const KPATCH: [&str; 3] = ["skyward/kpatch/APatch.zip", "skyward/kpatch/FolkPatch.zip", "skyward/kpatch/Aster.zip"];
 
     /// Whether the running root is Skyward's recovery ramdisk.
     pub fn in_recovery() -> bool {
