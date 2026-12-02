@@ -57,6 +57,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+      - name: Test the pages
+        run: cargo test -p skyward-ui
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
       - name: Build the second system's first program, static

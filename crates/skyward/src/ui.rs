@@ -1286,6 +1286,11 @@ struct Pages<'a> {
     /// back takes long enough that doing it in the loop leaves the page
     /// the button was pressed on frozen.
     refitter: Option<refit::Worker>,
+    /// The rebuild whose page was left before its installer was opened:
+    /// its thread is left to end on its own, because dropping a worker
+    /// waits for its work and would hold the page up, and what it tells
+    /// is thrown away so no installer opens after the page has gone.
+    refit_given_up: bool,
     /// A switch the system asked for, under way; then the phone starts the
     /// system switched to.
     switch_asked: bool,
@@ -1534,6 +1539,7 @@ impl<'a> Pages<'a> {
             merger: None,
             systems_worker,
             refitter: None,
+            refit_given_up: false,
             switch_asked: false,
             switched: false,
             servers: Arc::new(Mutex::new(Vec::new())),
@@ -2329,6 +2335,15 @@ impl Pages<'_> {
         if told.is_empty() {
             return Ok(());
         }
+        if self.refit_given_up {
+            // The page was left while the rebuild ran. Its result is of no
+            // use now, and opening an installer on it would write the boot
+            // partition after the install was given up. The worker has
+            // ended and told so, so letting it go does not hold the loop up.
+            self.refitter = None;
+            self.refit_given_up = false;
+            return Ok(());
+        }
         let mut built = false;
         let mut failed = None;
         for ev in told {
@@ -2737,7 +2752,7 @@ impl Pages<'_> {
                 }
             }
             Effect::InstallSelf => {
-                ensure!(self.refitter.is_none(), "the boot image is being rebuilt already");
+                ensure!(self.refitter.is_none() || self.refit_given_up, "the boot image is being rebuilt already");
                 if self.may_install(now)? {
                     // Rebuild the phone's own boot image around this
                     // recovery's ramdisk on a thread of its own; once it is
@@ -2750,7 +2765,15 @@ impl Pages<'_> {
                     // said at once, so the wait is not a page that seems to
                     // have ignored the press.
                     self.app.report(self.app.state.lang.pick(BUILDING_SELF), now);
-                    self.refitter = Some(refit::Worker::start()?);
+                    // A rebuild given up as its page was left, and asked for
+                    // again before its thread ended, is used as it is: it
+                    // builds the same image, and a second thread writing it
+                    // at the same time would leave neither sure of it.
+                    if self.refitter.is_some() {
+                        self.refit_given_up = false;
+                    } else {
+                        self.refitter = Some(refit::Worker::start()?);
+                    }
                 }
             }
             Effect::Flash { partition, place, pick } => {
@@ -2943,7 +2966,16 @@ impl Pages<'_> {
     /// internal storage go, which the page is told otherwise.
     fn may_install(&mut self, now: u64) -> Result<bool> {
         ensure!(self.installer.is_none(), "an installer is running already");
-        withhold(&mut self.transfer, &mut self.app, now)
+        let may = withhold(&mut self.transfer, &mut self.app, now)?;
+        if !may {
+            // The page has already said an install was beginning. File
+            // transfer keeping internal storage means none will, so tell
+            // the page it ended, or it would wait for an installer that
+            // never starts and refuse the next install as unfinished.
+            let cancelled = skyward_install::Event::Finished(skyward_install::Outcome::Cancelled);
+            self.app.install(cancelled, now);
+        }
+        Ok(may)
     }
 
     /// Patch the boot image for root with the branch at `branch`, now: a
@@ -3048,17 +3080,29 @@ impl Pages<'_> {
     }
 
     /// Stop waiting for the computer, for where an image goes, or for an
-    /// update to be agreed to.
+    /// update to be agreed to. A rebuild of the phone's own boot image is
+    /// given up too, before it has an installer of its own to stop.
     fn cancel_install(&mut self, now: u64) -> Result<()> {
         match &self.installer {
             Some(i) => i.cancel()?,
-            // The update the system asked for, waiting on the
-            // lock of the user whose files hold it, is given up
-            // as its page is left, and is done with.
             None => {
-                ensure!(self.pending.take().is_some(), "no installer to cancel");
-                skyward_sys::kmsg("the update asked for is given up, its page left")?;
-                self.done_with_request()?;
+                // The update the system asked for, waiting on the lock of
+                // the user whose files hold it, is given up as its page is
+                // left, and is done with.
+                if self.pending.take().is_some() {
+                    skyward_sys::kmsg("the update asked for is given up, its page left")?;
+                    self.done_with_request()?;
+                }
+                // Rebuilding the phone's own boot image has no installer
+                // yet: only the thread laying the image out is running. Its
+                // result is given up as well, but the worker is not dropped
+                // here, because dropping one waits for its work and would
+                // freeze the page; refit_told throws the result away once
+                // the thread has ended. The page is told the install ended
+                // either way: in its ending state only a Finished event
+                // clears it, and without one the next install is refused
+                // as unfinished.
+                self.refit_given_up = self.refitter.is_some();
                 let cancelled = skyward_install::Event::Finished(skyward_install::Outcome::Cancelled);
                 self.app.install(cancelled, now);
             }

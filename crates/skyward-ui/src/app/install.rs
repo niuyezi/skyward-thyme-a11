@@ -471,6 +471,29 @@ mod tests {
         assert_eq!(app.state.install, Install::Idle);
     }
 
+    /// A tempboot's "make this start permanent" has no installer while the
+    /// boot image is still being rebuilt: only the thread laying it out is
+    /// running. Leaving its page used to leave the install in its ending
+    /// state for good - cancelling had no installer to stop, so no end ever
+    /// reached the page - and the next press was refused as an unfinished
+    /// install. The end has to reach the page even so, and then a new
+    /// rebuild may be asked for.
+    #[test]
+    fn leaving_a_self_image_being_built_clears_it_for_the_next_press() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Install, &f, &i);
+        app.state.self_image = true;
+        assert_eq!(app.act(Action::InstallSelf, 0), vec![Effect::InstallSelf]);
+        assert_eq!(app.state.install, Install::Starting);
+        assert_eq!(app.screen(), Screen::Installing);
+        assert!(app.key(Key::Back, 0).contains(&Effect::Cancel), "leaving gives the rebuild up");
+        assert_eq!(app.state.install, Install::Ending);
+        app.install(Event::Finished(Outcome::Cancelled), 0);
+        assert_eq!(app.state.install, Install::Idle);
+        assert_eq!(app.act(Action::InstallSelf, 0), vec![Effect::InstallSelf]);
+        assert_eq!(app.state.install, Install::Starting);
+    }
+
     #[test]
     fn an_image_goes_where_it_is_sent_once_swiped() {
         let (f, i) = (fonts(), info());
