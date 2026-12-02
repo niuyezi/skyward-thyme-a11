@@ -167,9 +167,9 @@ pub struct State {
     pub relabel: Option<RelabelJob>,
     /// How far the install script under way has really got, as the words it
     /// prints say: a script that tells no share of its own, as Magisk's
-    /// does, has the milestones it reaches stand for the share. None until
-    /// it prints one.
-    pub script_share: Option<f32>,
+    /// does, has the milestones it reaches stand for the share, and the
+    /// bar moves to each as it is reached. Nothing until it prints one.
+    pub script_bar: ScriptBar,
     /// Which Magisk branch the install page patches the boot image with, by
     /// its place among [`MAGISK_BRANCHES`].
     pub magisk_branch: usize,
@@ -290,7 +290,7 @@ impl Default for State {
             clash: None,
             job: None,
             relabel: None,
-            script_share: None,
+            script_bar: ScriptBar::default(),
             magisk_branch: 0,
             avb: Avb::Unknown,
             filesystems: None,

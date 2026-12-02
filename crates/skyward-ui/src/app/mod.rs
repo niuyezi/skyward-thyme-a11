@@ -1358,6 +1358,7 @@ impl App {
                 || self.bar.moving(now)
                 || self.morph.is_some()
                 || self.turn.is_some()
+                || self.state.script_bar.moving(now)
                 || self.row_press.is_some_and(|p| p.changing(now) || p.gone(now))
                 || self.glowing());
         // The content going dark or coming up, and the charging screen's
@@ -1460,6 +1461,11 @@ impl App {
         }
         if self.toast.as_ref().is_some_and(|m| now >= m.1) {
             self.toast = None;
+            self.dirty = true;
+        }
+        // The install script's bar moves to a share its words said it
+        // reached, easing out as it goes.
+        if self.state.script_bar.moving(now) {
             self.dirty = true;
         }
         if self.blink_at(now).is_some_and(|(on, _)| on != self.caret_shown) || self.morph.is_some() || self.turn.is_some() {

@@ -24,6 +24,68 @@ fn milestone(line: &str) -> Option<f32> {
     STEPS.iter().find(|(word, _)| line.contains(*word)).map(|(_, share)| *share)
 }
 
+/// How long, in milliseconds, the bar takes to move to a share the
+/// script's words just said it reached, easing out as it goes.
+const SCRIPT_BAR_MS: u64 = 600;
+
+/// How far the bar of a script that says no share of its own has really
+/// got: the furthest share the words it printed said it reached, and
+/// where the bar stood when it began moving there. Nothing of the way is
+/// made up; the bar only ever moves towards a share the script itself
+/// said it reached, and a share reached while it is still moving starts
+/// the next move from where the bar stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScriptBar {
+    /// The furthest share the script's words said it reached.
+    reached: f32,
+    /// Where the bar stood when it began moving to `reached`, and when
+    /// that was; `None` while it is already there.
+    moving: Option<(f32, u64)>,
+}
+
+impl ScriptBar {
+    /// The script's words said it reached `share`: the bar moves there
+    /// from where it now stands. A share it had already reached moves it
+    /// nowhere.
+    pub fn reach(&mut self, share: f32, now: u64) {
+        if share <= self.reached {
+            return;
+        }
+        let from = self.at(now);
+        self.reached = share;
+        self.moving = Some((from, now));
+    }
+
+    /// Where the bar stands at `now`: on its way to the share furthest
+    /// reached, slowing as it goes; the share itself once there.
+    fn at(&self, now: u64) -> f32 {
+        match self.moving {
+            Some((from, since)) => {
+                let along = (now.saturating_sub(since) as f32 / SCRIPT_BAR_MS as f32).min(1.0);
+                from + (self.reached - from) * (1.0 - (1.0 - along).powi(3))
+            }
+            None => self.reached,
+        }
+    }
+
+    /// Whether the bar is still moving at `now`.
+    pub fn moving(&self, now: u64) -> bool {
+        self.moving.is_some_and(|(_, since)| now < since + SCRIPT_BAR_MS)
+    }
+
+    /// What the page's bar shows at `now`: nothing until the script's
+    /// words said it got anywhere, then where the bar stands on its way
+    /// there.
+    pub fn shown(&self, now: u64) -> Option<f32> {
+        (self.reached > 0.0).then(|| self.at(now))
+    }
+
+    /// Start over: nothing reached, nothing shown.
+    pub fn clear(&mut self) {
+        *self = ScriptBar::default();
+    }
+}
+
 /// What the install page says at once when the recovery's own image is
 /// asked for: the boot image it is written from is built first, on a
 /// thread of its own, and the page stays live while it is.
@@ -255,7 +317,7 @@ impl App {
         let s = &mut self.state;
         (s.install, s.source, s.package_name) = (install, source, name);
         s.script_output.clear();
-        s.script_share = None;
+        s.script_bar.clear();
         s.reflash = None;
     }
 
@@ -303,7 +365,7 @@ impl App {
             Event::Running => {
                 *install = Install::Scripting { stage: None, running: true };
                 self.state.script_output.clear();
-                self.state.script_share = None;
+                self.state.script_bar.clear();
             }
             Event::Print(line) => {
                 // A script that says no share of its own, as Magisk's does,
@@ -311,8 +373,7 @@ impl App {
                 // milestone it has reached stands for the share, and none
                 // of it is made up.
                 if let Some(reached) = milestone(&line) {
-                    let share = &mut self.state.script_share;
-                    *share = Some(share.map_or(reached, |kept| kept.max(reached)));
+                    self.state.script_bar.reach(reached, now);
                 }
                 let shown = &mut self.state.script_output;
                 if shown.len() == SCRIPT_LINES {

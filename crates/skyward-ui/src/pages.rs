@@ -1,7 +1,7 @@
 use crate::app::{
     Action, Avb, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
-    Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
+    Screen, ScriptBar, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
     ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
@@ -976,15 +976,16 @@ fn system_stage(l: Lang, stage: Option<&Stage>) -> (String, Option<f32>) {
 /// last line the script showed and how far it says it is, then Skyward
 /// going back into the recovery partitions it wrote over. A script that
 /// says no share of its own, as Magisk's does, has the milestones it
-/// reaches stand for the share, so the bar shows the work it has really
-/// done; until it prints one, the bar is empty.
-fn script_stage<'a>(l: Lang, stage: Option<&Stage>, said: &'a [String], reached: Option<f32>) -> (&'a str, Option<f32>) {
+/// reaches stand for the share, and the bar moves to each as it is
+/// reached, from wherever it stands; until it prints one, the bar is
+/// empty.
+fn script_stage<'a>(l: Lang, stage: Option<&Stage>, said: &'a [String], bar: &ScriptBar, now: u64) -> (&'a str, Option<f32>) {
     let running = l.pick(texts::installing::RUNNING_SCRIPT);
     let last = said.iter().rev().map(|line| line.trim()).find(|line| !line.is_empty()).unwrap_or(running);
     match stage {
         Some(Stage::Reflashing { done, total }) => (l.pick(texts::installing::REFLASHING), Some(*done as f32 / *total as f32)),
         Some(Stage::Script { thousandths }) => (last, Some(f32::from(*thousandths) / 1000.0)),
-        _ => (last, reached),
+        _ => (last, bar.shown(now)),
     }
 }
 
@@ -1256,7 +1257,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             widgets::footnote(&mut c, t, f, track.y + track.h, l.pick(texts::installing::CANCEL_RUNS_NOTHING))
         }
         Install::Scripting { stage, .. } => {
-            let (detail, done) = script_stage(l, stage.as_ref(), &s.script_output, s.script_share);
+            let (detail, done) = script_stage(l, stage.as_ref(), &s.script_output, &s.script_bar, s.clock);
             let y = widgets::progress_card(&mut c, t, f, top, l.pick(texts::installing::SCRIPT), detail, done);
             let y = widgets::footnote(&mut c, t, f, y, until_installed(l, s.source));
             script_output(&mut c, cx, y, &mut rows)
@@ -3569,14 +3570,25 @@ mod tests {
         let l = Lang::Hans;
         // With no share said, the bar shows only what the script's own
         // words say it has reached, and nothing until then.
-        assert_eq!(script_stage(l, None, &[], None), ("正在运行安装脚本", None));
-        assert_eq!(script_stage(Lang::En, None, &[], None), ("Running the install script", None));
+        let empty = ScriptBar::default();
+        assert_eq!(script_stage(l, None, &[], &empty, 0), ("正在运行安装脚本", None));
+        assert_eq!(script_stage(Lang::En, None, &[], &empty, 0), ("Running the install script", None));
+        // A milestone reached moves the bar there from where it stands,
+        // easing out over the span of the move.
+        let mut bar = ScriptBar::default();
+        bar.reach(0.6, 0);
         let patching = ["- Patching ramdisk".to_string()];
-        assert_eq!(script_stage(l, None, &patching, Some(0.6)), ("- Patching ramdisk", Some(0.6)), "a milestone the script reached");
+        assert_eq!(script_stage(l, None, &patching, &bar, 0).0, "- Patching ramdisk");
+        assert!(script_stage(l, None, &patching, &bar, 0).1.unwrap() < 0.6, "the move starts from where the bar stands");
+        assert_eq!(script_stage(l, None, &patching, &bar, 600).1, Some(0.6), "and ends at the share reached");
+        // A share reached while the bar is still moving starts the next
+        // move from where it stands, never past what was reached.
+        bar.reach(1.0, 300);
         let done = ["- Done".to_string()];
-        assert_eq!(script_stage(l, None, &done, Some(1.0)), ("- Done", Some(1.0)));
-        assert_eq!(script_stage(l, Some(&Stage::Script { thousandths: 250 }), &said, None), ("- Flashing boot", Some(0.25)), "past a blank line");
-        assert_eq!(script_stage(l, Some(&Stage::Reflashing { done: 1, total: 4 }), &said, None), ("正在重新刷入 Skyward", Some(0.25)));
+        assert!(script_stage(l, None, &done, &bar, 300).1.unwrap() < 1.0);
+        assert_eq!(script_stage(l, None, &done, &bar, 900).1, Some(1.0));
+        assert_eq!(script_stage(l, Some(&Stage::Script { thousandths: 250 }), &said, &empty, 0), ("- Flashing boot", Some(0.25)), "past a blank line");
+        assert_eq!(script_stage(l, Some(&Stage::Reflashing { done: 1, total: 4 }), &said, &empty, 0), ("正在重新刷入 Skyward", Some(0.25)));
         assert_eq!(update_stage(Lang::En, Some(&Stage::Reflashing { done: 3, total: 4 })), ("Flashing Skyward again".to_string(), Some(0.75)));
         assert_eq!(update_stage(Lang::Hant, Some(&Stage::Writing { done: 1, total: 4 })).0, "第 1 步，共 3 步：寫入新系統 25%");
     }
