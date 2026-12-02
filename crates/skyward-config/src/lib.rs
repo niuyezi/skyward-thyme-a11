@@ -43,12 +43,13 @@ pub mod ramdisk {
     /// phone's own boot image around it, from inside, is what makes a start
     /// from memory permanent without a second image or a computer.
     pub const FINAL_RAMDISK: &str = "skyward/final-ramdisk.cpio.gz";
-    /// The Magisk installer this recovery carries, a zip an install runs
-    /// the script of: the branch its advanced page offers to patch a boot
-    /// image with, and to install after a system. It is Kitsune Mask, the
-    /// one Magisk-family branch that still patches this phone's boot; the
-    /// other families live in [`KPATCH`].
-    pub const MAGISK: [&str; 1] = ["skyward/magisk/KitsuneMask.apk"];
+    /// The Magisk installers this recovery carries, each a zip an install
+    /// runs the script of: the branches its advanced page offers to patch
+    /// a boot image with, and to install after a system. Each is carried
+    /// once: pack leaves them out of the ramdisk a permanent install
+    /// rebuilds the boot image around, and the recovery doing the
+    /// rebuilding puts them in from its own files as it does.
+    pub const MAGISK: [&str; 3] = ["skyward/magisk/Magisk.apk", "skyward/magisk/MagiskAlpha.apk", "skyward/magisk/KitsuneMask.apk"];
     /// The KernelPatch tools the ramdisk carries for [`KPATCH`]: the
     /// patcher, and the two kernel patch images it embeds, the upstream
     /// one for APatch and Aster and LyraVoid's fork one for FolkPatch.

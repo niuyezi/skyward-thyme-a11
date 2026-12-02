@@ -249,23 +249,32 @@ fn main() -> Result<()> {
             rd.add(paths::FONT, 0o644, read(&font)?)?;
             rd.add(paths::MONO, 0o644, read(&mono)?)?;
             rd.add(paths::MONO_LICENSE, 0o644, read(&mono_license)?)?;
-            // The Magisk installers, one for each branch the install page
-            // offers: the engine runs the script inside the one chosen, as
-            // it runs any zip's.
-            for (path, apk) in paths::MAGISK.iter().zip(&magisk) {
-                rd.add(path, 0o644, read(apk)?)?;
-            }
-            // The KernelPatch tools, which the branch packages' scripts run:
-            // the patcher embeds a kernel patch image into the boot
-            // partition's kernel.
-            for (path, tool) in paths::KPATCH_TOOLS.iter().zip(&kpatch_tools) {
-                rd.add(path, 0o755, read(tool)?)?;
-            }
-            // The KernelPatch branch packages, one for each KernelPatch-family
+            // The installers the running ramdisk carries, one for each
             // branch the install page offers: the engine runs the script
-            // inside the one chosen, as it runs a Magisk apk's.
-            for (path, package) in paths::KPATCH.iter().zip(&kpatch) {
-                rd.add(path, 0o644, read(package)?)?;
+            // inside the one chosen, as it runs any zip's. A build with
+            // `--tight` leaves them out — its ramdisk is what a permanent
+            // install rebuilds the boot image around, and the recovery
+            // doing the rebuilding carries the files in its own ramdisk,
+            // putting them in from there as it rebuilds — so each file is
+            // in the images the recovery runs from once, shared between
+            // the running recovery and the one a permanent install leaves.
+            if !tight {
+                for (path, apk) in paths::MAGISK.iter().zip(&magisk) {
+                    rd.add(path, 0o644, read(apk)?)?;
+                }
+                // The KernelPatch tools, which the branch packages' scripts
+                // run: the patcher embeds a kernel patch image into the
+                // boot partition's kernel.
+                for (path, tool) in paths::KPATCH_TOOLS.iter().zip(&kpatch_tools) {
+                    rd.add(path, 0o755, read(tool)?)?;
+                }
+                // The KernelPatch branch packages, one for each
+                // KernelPatch-family branch the install page offers: the
+                // engine runs the script inside the one chosen, as it runs
+                // a Magisk apk's.
+                for (path, package) in paths::KPATCH.iter().zip(&kpatch) {
+                    rd.add(path, 0o644, read(package)?)?;
+                }
             }
             // A stock ramdisk may run logd without any scheduling profiles,
             // and logd stops as soon as it cannot find the one it asks for.

@@ -10,6 +10,7 @@ use std::os::fd::RawFd;
 use std::path::Path;
 
 use crate::ui::{FINAL_RAMDISK_GZ, SELF_IMG};
+use skyward_bootimg::{Compression, Ramdisk};
 
 /// What the thread tells once it is done.
 pub enum Event {
@@ -66,15 +67,25 @@ fn build() -> Result<()> {
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
-    // The carried ramdisk is the boot image's ramdisk already, gzipped as the
-    // kernel reads it; it is what a flash of the boot partition leaves. It
-    // and the donor are streamed into the image written: only the donor's
-    // header and kernel are read, the ramdisk is copied as it is read and
-    // the zeros between the image and its footer are skipped over, so
-    // neither the 192 MiB partition nor the image whole is ever held in
-    // memory, and the file written stays as small as what is in it.
-    let ramdisk_len = fs::metadata(FINAL_RAMDISK_GZ).with_context(|| format!("look at {FINAL_RAMDISK_GZ}"))?.len();
-    let mut ramdisk = fs::File::open(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?;
+    // The carried ramdisk is the boot image's ramdisk already, gzipped as
+    // the kernel reads it; it is what a flash of the boot partition leaves.
+    // Pack leaves the installers out of it, so the ramdisk the running
+    // recovery holds and the one a permanent install leaves behind share
+    // one copy of each: they are put in from this running recovery's own
+    // files, and the archive is made anew, gzipped as the kernel reads it.
+    let mut carried = Ramdisk::decode(&fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?)
+        .with_context(|| format!("unpack {FINAL_RAMDISK_GZ}"))?;
+    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()) {
+        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the installer /{path}"))?;
+        carried.add(path, 0o644, data).with_context(|| format!("add /{path}"))?;
+    }
+    for path in skyward_config::ramdisk::KPATCH_TOOLS {
+        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the patcher /{path}"))?;
+        carried.add(path, 0o755, data).with_context(|| format!("add /{path}"))?;
+    }
+    let carried = carried.encode_with(Compression::Gzip).context("pack the ramdisk carried anew")?;
+    let ramdisk_len = carried.len() as u64;
+    let mut ramdisk = std::io::Cursor::new(carried);
     let mut donor_file = fs::File::open(&donor).with_context(|| format!("read {}", donor.display()))?;
     let size = usize::try_from(skyward_block::size_bytes(&donor)?).context("find the size of the boot partition")?;
     // Opened to read as well as write: the digest that goes into the vbmeta

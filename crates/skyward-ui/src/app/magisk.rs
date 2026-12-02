@@ -12,7 +12,7 @@ use super::*;
 /// kptools: nothing here patches a boot image itself. The Magisk branches
 /// come first, [`paths::MAGISK`], the KernelPatch ones follow in
 /// [`paths::KPATCH`]'s order.
-pub const MAGISK_BRANCHES: [&str; 4] = ["Kitsune Mask", "APatch", "FolkPatch", "Aster"];
+pub const MAGISK_BRANCHES: [&str; 6] = ["Magisk", "Magisk Alpha", "Kitsune Mask", "APatch", "FolkPatch", "Aster"];
 
 /// Verified boot's checks, as the runtime last read them: verity and
 /// verification, or why they could not be read.
