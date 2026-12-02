@@ -69,10 +69,11 @@ enum Cmd {
         #[arg(long)]
         mono_license: PathBuf,
         /// The Magisk installers the recovery carries, one for each branch
-        /// the install page offers: Magisk, Magisk Alpha and Kitsune Mask,
-        /// in that order. Each is an apk, which the install engine runs as
-        /// the zip it is.
-        #[arg(long = "magisk", num_args = 3, required = true)]
+        /// the install page offers, in that order. Each is an apk, which the
+        /// install engine runs as the zip it is. The count follows the
+        /// branches the config carries, so a device with a larger boot
+        /// partition can add one without changing this command's shape.
+        #[arg(long = "magisk", num_args = paths::MAGISK.len(), required = true)]
         magisk: Vec<PathBuf>,
         /// The partition the image is for, named in its AVB footer. A phone
         /// whose recovery runs from its boot partition, as Android 11 phones
