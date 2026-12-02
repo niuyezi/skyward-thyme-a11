@@ -2468,6 +2468,7 @@ dependencies = [
  "skyward-backup",
  "skyward-binder",
  "skyward-block",
+ "skyward-bootimg",
  "skyward-config",
  "skyward-crypto",
  "skyward-files",
@@ -2535,6 +2536,7 @@ dependencies = [
  "flate2",
  "libc",
  "lz4_flex 0.14.0",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
@@ -2814,6 +2816,7 @@ dependencies = [
  "skyward-binder",
  "skyward-block",
  "skyward-lp",
+ "skyward-sys",
 ]
 
 [[package]]

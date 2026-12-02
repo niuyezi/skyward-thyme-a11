@@ -257,7 +257,7 @@ impl App {
             }
             Action::PatchMagisk => {
                 let branch = self.state.magisk_branch;
-                fx.extend(self.install_magisk(branch, now));
+                return self.install_magisk(branch, now);
             }
             Action::OpenFilesystem(k) => {
                 self.state.fs_chosen = k;
