@@ -143,6 +143,18 @@ jobs:
       - name: Pack the one image
         id: pack
         run: |
+          set -o pipefail
+          # Each pack is run through `say`, which keeps what it printed and,
+          # when it fails, sends the tail out as annotations: those read
+          # without signing in, where the step's own log does not.
+          say() {
+            if ! "$@" 2>&1 | tee pack.log; then
+              tail -n 40 pack.log | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              return 1
+            fi
+          }
           version="${GITHUB_SHA::7}"
           mkdir -p out work
           # The image a flash of the boot partition leaves: built on the stock
@@ -151,7 +163,7 @@ jobs:
           # in Skyward. It is not published; it is only built so the tempboot
           # that follows can carry its ramdisk to make itself permanent from
           # inside, and it is kept out of out/ so only one file ships.
-          tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --partition boot             --tight             --out "work/boot.img"
+          say tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --partition boot             --tight             --out "work/boot.img"
           # The one image a user runs: a start from memory on the third-party
           # base whose init brings it up in the recovery from `fastboot boot`
           # with no key held and no misc write. It carries the ramdisk the
@@ -160,7 +172,7 @@ jobs:
           # a start from memory made permanent with no second kernel, no
           # computer and no second file to choose between.
           image="skyward-$version-thyme"
-          tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --partition boot             --embed "work/boot.img"             --out "out/$image.img"
+          say tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --partition boot             --embed "work/boot.img"             --out "out/$image.img"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Check the image can be read back
