@@ -2058,7 +2058,7 @@ impl Pages<'_> {
                 self.patch_after_install = Some(AfterInstall { installed, wipe_after, script_cache });
                 let branch = self.app.state.magisk_branch;
                 self.patch_boot(branch, true, now)?;
-            } else if finished && matches!(self.app.state.source, Source::Magisk(_)) {
+            } else if installed && matches!(self.app.state.source, Source::Magisk(_)) {
                 // The patch for root ended: what the system's install asked
                 // for after it is carried out now, with the boot image
                 // patched. The patch only prepares the boot image; the

@@ -836,11 +836,19 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
 /// the image is footed again as the packer feet one.
 #[cfg(target_os = "android")]
 fn kpatch(boot: &Path, kernel: &Path, out: &Path) -> Result<()> {
-    let donor = std::fs::read(boot).with_context(|| format!("read {}", boot.display()))?;
-    let patched = std::fs::read(kernel).with_context(|| format!("read {}", kernel.display()))?;
+    // The partition is read and written as streams, and only what the image,
+    // its vbmeta image and its footer carry is written: a package's own
+    // folder holds the partition's image beside what it unpacked, and one
+    // the size of the whole partition leaves no room there for the rebuilt
+    // image.
     let size = usize::try_from(skyward_block::size_bytes(boot)?).context("boot partition size")?;
-    let image = skyward_bootimg::refit_kernel(&donor, patched, "boot", size)?;
-    std::fs::write(out, &image).with_context(|| format!("write {}", out.display()))?;
+    let mut donor = std::fs::File::open(boot).with_context(|| format!("open {}", boot.display()))?;
+    let mut patched = std::fs::File::open(kernel).with_context(|| format!("open {}", kernel.display()))?;
+    let len = patched.metadata().with_context(|| format!("size of {}", kernel.display()))?.len();
+    let mut written = std::fs::File::create(out).with_context(|| format!("make {}", out.display()))?;
+    skyward_bootimg::refit_kernel_into(&mut written, &mut donor, &mut patched, len, "boot", size)
+        .with_context(|| format!("rebuild {} around {}", boot.display(), kernel.display()))?;
+    written.sync_all().with_context(|| format!("settle {}", out.display()))?;
     println!("patched boot image written to {}", out.display());
     Ok(())
 }

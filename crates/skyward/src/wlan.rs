@@ -37,7 +37,7 @@ const WIFI: u32 = 1010;
 
 /// How long the driver may take to make its interface, the chip's firmware
 /// loading meanwhile.
-const INTERFACE_WAIT: Duration = Duration::from_secs(20);
+const INTERFACE_WAIT: Duration = Duration::from_secs(60);
 
 /// How long the supplicant may take to open its control socket.
 const SOCKET_WAIT: Duration = Duration::from_secs(10);
@@ -622,14 +622,37 @@ impl Station {
 fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
     let net = Path::new("/sys/class/net").join(&cfg.interface);
     if !net.exists() {
+        // The module talks to a platform driver the phone's own start brings
+        // up before it; loaded where that driver has no device, this phone's
+        // WLAN module takes the kernel down rather than failing to load, so
+        // it is not loaded at all.
+        ensure!(platform_ready(), "the phone has no WLAN platform device, so its module is not loaded");
         for file in &cfg.firmware {
             place(file)?;
+        }
+        // What the phone's own start sets for the driver, written before the
+        // module loads where the file is there already, and again after where
+        // the module is what makes it: the setting says the firmware
+        // filesystem is ready, and a driver that starts without it waits on
+        // one it is never told about.
+        let set = |path: &str, value: &str| -> Result<()> {
+            match fs::write(path, value) {
+                Ok(()) => Ok(()),
+                // Not there yet, or not on this phone at all: the driver
+                // starts without it, as it does in the phone's own system
+                // where the file is missing.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e).with_context(|| format!("write {value} to {path}")),
+            }
+        };
+        for w in &cfg.writes {
+            set(&w.path, &w.value)?;
         }
         for path in skyward_modules::load(modules, &cfg.modules)? {
             skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
         }
         for w in &cfg.writes {
-            fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
+            set(&w.path, &w.value)?;
         }
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
@@ -638,6 +661,15 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         }
     }
     iface::set_up(&cfg.interface, true)
+}
+
+/// Whether the phone has the platform device the WLAN's module starts
+/// against. The device tree makes it whether the driver is built in or a
+/// module; where it is absent the module has nothing to start against, and
+/// this phone's kernel goes down rather than the module failing to load.
+fn platform_ready() -> bool {
+    let Ok(entries) = fs::read_dir("/sys/bus/platform/devices") else { return false };
+    entries.flatten().any(|e| e.file_name().to_string_lossy().contains("cnss"))
 }
 
 /// Put a file the driver asks for where the firmware loader looks. One the

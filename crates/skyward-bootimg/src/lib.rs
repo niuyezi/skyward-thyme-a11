@@ -8,4 +8,4 @@ mod refit;
 
 pub use image::BootImage;
 pub use ramdisk::{lz4_legacy, Compression, Entry, Ramdisk};
-pub use refit::{donor_head, refit, refit_into, refit_kernel};
+pub use refit::{donor_head, refit, refit_into, refit_kernel, refit_kernel_into};

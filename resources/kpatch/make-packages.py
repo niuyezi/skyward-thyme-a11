@@ -46,6 +46,9 @@ dd if=$BOOT of=$WORK/boot.img bs=1048576 || { ui_print "! cannot read the boot i
 cd $WORK || exit 1
 ./kptools unpack boot.img || { ui_print "! cannot unpack the boot image"; exit 1; }
 [ -f kernel ] || { ui_print "! the boot image holds no kernel"; exit 1; }
+# The partition's own copy is read again by the rebuild below; this one only
+# took up room, and the folder it is in is the recovery's memory.
+rm -f boot.img
 
 # KernelPatch reads the kernel's symbols through kallsyms; a kernel
 # without it is one nothing here can patch, and the phone keeps the boot
@@ -79,7 +82,11 @@ esac
 # image, dropping the AVB footer and the image the bootloader checks. The
 # recovery keeps the donor's ramdisk and header, puts the patched kernel
 # in place, and writes the vbmeta image and footer afresh.
-/system/bin/recovery kpatch --boot "$BOOT" --kernel kernel --out new-boot.img || { ui_print "! cannot rebuild the boot image"; exit 1; }
+if ! ERR=$(/system/bin/recovery kpatch --boot "$BOOT" --kernel kernel --out new-boot.img 2>&1); then
+  ui_print "! cannot rebuild the boot image"
+  ui_print "  $(printf '%s' "$ERR" | tr '\n' ' ')"
+  exit 1
+fi
 [ -f new-boot.img ] || { ui_print "! no boot image came out of the rebuild"; exit 1; }
 [ "$(head -c 8 new-boot.img)" = "ANDROID!" ] || { ui_print "! the rebuilt image is not a boot image"; exit 1; }
 

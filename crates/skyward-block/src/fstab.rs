@@ -110,8 +110,32 @@ pub fn mount(name: &str) -> Result<PathBuf> {
         return Ok(at);
     }
     std::fs::create_dir_all(&at).with_context(|| format!("make {}", at.display()))?;
-    crate::mount::mount(Path::new(&device(&entry)?), &at, &entry.filesystem, &entry.options)?;
-    Ok(at)
+    let device = device(&entry)?;
+    let device = Path::new(&device);
+    match crate::mount::mount(device, &at, &entry.filesystem, &entry.options) {
+        Ok(()) => Ok(at),
+        Err(e) => {
+            // The table names labels for what it mounts, and a kernel with no
+            // policy loaded refuses them with EINVAL: a recovery started from
+            // memory runs under a base whose init never loaded one, where the
+            // phone's own start has. Nothing mounted here is written to, so
+            // where the labels are refused the mount is made again without
+            // them.
+            let refused = e.chain().any(|c| c.downcast_ref::<std::io::Error>().and_then(std::io::Error::raw_os_error) == Some(libc::EINVAL));
+            let plain: Vec<String> = entry.options.iter().filter(|o| !is_label(o)).cloned().collect();
+            if !refused || plain.len() == entry.options.len() {
+                return Err(e);
+            }
+            crate::mount::mount(device, &at, &entry.filesystem, &plain)
+                .with_context(|| format!("mount {} on {} without the labels the table names", device.display(), at.display()))?;
+            Ok(at)
+        }
+    }
+}
+
+/// Whether an option names a label the kernel gives what is mounted.
+fn is_label(option: &str) -> bool {
+    ["context=", "fscontext=", "rootcontext=", "defcontext=", "seclabel"].iter().any(|p| option.starts_with(p))
 }
 
 #[cfg(test)]

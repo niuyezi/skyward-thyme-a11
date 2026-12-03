@@ -120,6 +120,70 @@ where
         ensure!(copied == ramdisk_len, "the ramdisk carried falls short of its length");
         pad_to(&mut writing, kernel_end + copied as usize, image_len)?;
     }
+    finish(out, image_len, partition, partition_size, digest)
+}
+
+/// The boot image `donor` holds with its kernel replaced by `kernel`, its
+/// ramdisk and every other header field kept, written to `out` and footed as
+/// [`refit_kernel`] feet one. Only what the image, its vbmeta image and its
+/// footer carry is written: the zeros that fill the rest of the partition
+/// are skipped over, so the file stays as small as what is in it, which is
+/// what the phone's own storage has room for while it patches.
+pub fn refit_kernel_into<O, D, K>(
+    out: &mut O,
+    donor: &mut D,
+    kernel: &mut K,
+    kernel_len: u64,
+    partition: &str,
+    partition_size: usize,
+) -> Result<()>
+where
+    O: Read + Write + Seek,
+    D: Read + Seek,
+    K: Read,
+{
+    donor.rewind().context("rewind the boot partition")?;
+    let mut header_bytes = vec![0u8; BLOCK];
+    donor.read_exact(&mut header_bytes).context("read the boot image's header")?;
+    ensure!(header_bytes.starts_with(b"ANDROID!"), "the image the phone's boot partition holds is not a boot image");
+    let mut header = match Header::parse(&mut Cursor::new(&header_bytes)).context("header")? {
+        Header::V3(h) => h,
+        Header::V0(h) => bail!("header version {} predates the ramdisk-only layout", h.header_version()),
+    };
+    header.kernel_size = u32::try_from(kernel_len).context("kernel size")?;
+    header.v4_signature_size = header.v4_signature_size.map(|_| 0);
+    let ramdisk_at = header.ramdisk_position() as u64;
+    let ramdisk_len = header.ramdisk_size as u64;
+    let mut head = Vec::new();
+    Header::V3(header).write(&mut head).context("write header")?;
+    pad(&mut head);
+    let kernel_end = head.len() + (kernel_len as usize).div_ceil(BLOCK) * BLOCK;
+    let image_len = kernel_end + (ramdisk_len as usize).next_multiple_of(BLOCK);
+    ensure!(
+        image_len + 2 * BLOCK <= partition_size,
+        "a {image_len}-byte image and its vbmeta image do not fit a {partition_size}-byte {partition} partition beside its footer"
+    );
+    let mut digest = Sha256::new();
+    out.rewind().context("rewind the output")?;
+    {
+        let mut writing = Hashing { sink: &mut *out, digest: &mut digest };
+        writing.write_all(&head).context("write the header")?;
+        let mut kernel = kernel.take(kernel_len);
+        let copied = std::io::copy(&mut kernel, &mut writing).context("write the kernel")?;
+        ensure!(copied == kernel_len, "the kernel carried falls short of its length");
+        pad_to(&mut writing, head.len() + copied as usize, kernel_end)?;
+        let mut ramdisk = Section { donor: &mut *donor, at: ramdisk_at, left: ramdisk_len };
+        let copied = std::io::copy(&mut ramdisk, &mut writing).context("write the ramdisk")?;
+        ensure!(copied == ramdisk_len, "the ramdisk carried falls short of its length");
+        pad_to(&mut writing, kernel_end + copied as usize, image_len)?;
+    }
+    finish(out, image_len, partition, partition_size, digest)
+}
+
+/// What [`refit_into`] and [`refit_kernel_into`] end with: the image's
+/// vbmeta image from the next block on, and the footer locating that in the
+/// partition's last bytes, over the digest of the image written.
+fn finish<O: Read + Write + Seek>(out: &mut O, image_len: usize, partition: &str, partition_size: usize, digest: Sha256) -> Result<()> {
     let salt = digest.finalize();
     // The descriptor's digest is taken over the salt followed by the image,
     // as `footed` takes it; the image is read back from the file just
@@ -152,6 +216,28 @@ where
     }
     out.write_all(&footer).context("write the footer")?;
     Ok(())
+}
+
+/// The part of a stream from `at` for `left` bytes, read as a stream of its
+/// own, so an image's ramdisk is copied on without being held whole.
+struct Section<'a, D> {
+    donor: &'a mut D,
+    at: u64,
+    left: u64,
+}
+
+impl<D: Read + Seek> Read for Section<'_, D> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 || buf.is_empty() {
+            return Ok(0);
+        }
+        let want = (buf.len() as u64).min(self.left) as usize;
+        self.donor.seek(SeekFrom::Start(self.at))?;
+        let n = self.donor.read(&mut buf[..want])?;
+        self.at += n as u64;
+        self.left -= n as u64;
+        Ok(n)
+    }
 }
 
 /// Pad `out` with zeros from `at` to `len`, writing them: the image's own

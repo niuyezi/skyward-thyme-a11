@@ -43,6 +43,7 @@ on:
       - "devices/thyme.toml"
       - "crates/**"
       - "resources/magisk/**"
+      - "resources/kpatch/**"
 
 permissions:
   contents: read
