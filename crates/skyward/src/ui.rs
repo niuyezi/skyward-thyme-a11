@@ -2689,7 +2689,7 @@ fn boot_patch_family() -> Result<Option<PatchFamily>> {
         return Ok(Some(PatchFamily::Magisk));
     }
     let holds = |needle: &[u8]| image.kernel.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle));
-    let patched = holds(b"kpatch") || holds(b"KernelPatch") || holds(b"KPATCH");
+    let patched = holds(b"kpatch") || holds(b"KernelPatch") || holds(b"KPATCH") || holds(b"KP1158");
     Ok(patched.then_some(PatchFamily::KernelPatch))
 }
 
