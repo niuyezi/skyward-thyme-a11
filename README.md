@@ -1,297 +1,112 @@
 ![Skyward Recovery](assets/hero.jpg)
 
-# Skyward
+# Skyward Recovery — 小米 10S（thyme）
 
-English | [简体中文](README.zh-CN.md)
+[English](README.en.md) | 简体中文
 
-Skyward is a recovery written in Rust, from scratch.
+[kirklin/skyward](https://github.com/kirklin/skyward) 向 **小米 10S（thyme，M2102J2SC）** 的移植分支。
 
-<p align="center">
-  <img src="assets/home.png" width="30%" alt="Home">
-  <img src="assets/settings-dark.png" width="30%" alt="Settings in dark mode">
-  <img src="assets/time-zone.png" width="30%" alt="Time zone">
-</p>
+> **当前适配目标：安星 ROM 12.5.3.0（ANXIN 12.5.3，基于 MIUI 12.5.3 / Android 11，SDK 30）。**
+> （目前只针对这一个系统版本做适配，其他版本等待适配。）
 
-## Features
+上游 Skyward 面向 Android 13+ 的 A/B 动态分区设备：recovery 有独立分区、密钥服务是 AIDL KeyMint、boot 遵循 GKI。thyme 是 Android 11 的 **recovery-in-boot** 设备，4.19 内核，HAL 全是 HIDL。这些差异逐项补齐后，Skyward 才能在这台机器上完整跑起来。
 
-### Dual boot
+## 针对 thyme / 安星 12.5.3.0 的适配
 
-![One phone holds two systems](slides/en/out/01-dual-boot.png)
-
-![A switch rewrites only two partitions](slides/en/out/02-dual-boot-partitions.png)
-
-How a second system is packaged and started is in
-[How dual boot works](#how-dual-boot-works).
-
-### Decryption
-
-![Decrypt data with the screen lock](slides/en/out/03-decrypt.png)
-
-### Installing
-
-![Four kinds of packages from three places](slides/en/out/04-install.png)
-
-Install scripts get `7za` and `zstd`, which ROMs with a super image compressed by
-zstd use to flash it, and an `unzip` whose `-p` streams the image as it reads it.
-They also get `avbctl` and `resetprop`, to turn off verified boot's checks and to
-read and set properties.
-
-A partition image is told by what it holds. Images of boot, init_boot,
-vendor_boot, recovery, dtbo, vbmeta and of a whole super each go to their own
-partition. One that holds an erofs, ext4 or f2fs filesystem goes to any logical
-partition the running slot has in super, which is first made as large as the
-image, as fastbootd makes it. An image that tells nothing of itself goes to the
-partition its file is named after, as `modem.img` goes to modem, where the phone
-has that partition in both slots or as a logical one in super. An image in the
-sparse format is expanded as it is written. While a system update waits to be
-merged, super and the logical partitions in it are not flashed.
-
-### Online updates
-
-![Update the system and Skyward online](slides/en/out/05-updates.png)
-
-### Backup and restore
-
-![Back up the system, apps, photos and IMEI](slides/en/out/06-backup.png)
-
-### File manager
-
-![Manage the phone's files in Skyward](slides/en/out/07-files.png)
-
-### Terminal
-
-![Run a root shell right on the phone](slides/en/out/08-terminal.png)
-
-### Connecting a computer
-
-![Move files and flash partitions over USB](slides/en/out/09-computer.png)
-
-### Wiping data
-
-![Every choice says what it wipes](slides/en/out/10-wipe.png)
-
-### Replacing the stock recovery
-
-![Skyward does what the system asks](slides/en/out/11-requests.png)
-
-### Search
-
-![Type a few letters to find a feature](slides/en/out/12-search.png)
-
-### Advanced
-
-![When something breaks, fix it here first](slides/en/out/13-tools.png)
-
-### About phone
-
-![Check battery health and charge cycles](slides/en/out/14-specs.png)
-
-### Other features
-
-- Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots
-- Light and dark themes
-- 15 languages: 简体中文, 繁體中文, English, Türkçe, Русский, Українська, Español,
-  Português (Brasil), Bahasa Indonesia, Tiếng Việt, Deutsch, Français, Italiano,
-  Polski and 日本語. Skyward starts in the system's language where it speaks it,
-  and in English otherwise
-
-### Without a system
-
-![Skyward starts even without a system](slides/en/out/15-no-system.png)
-
-## Supported devices
-
-| Device | Codename | Tested system version |
-| --- | --- | --- |
-| Xiaomi 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM (Android 17) |
-| Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
-| REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
-
-### 🚧 Under construction
-
-These images are built from each phone's stock firmware and have not been tried
-on the phone. They set up the screen, touch, Wi-Fi and vibration. The programs that
-decrypting the data partition takes are read on the phone from the installed
-system's own init scripts and service descriptions; what is read has been checked
-against each model's stock firmware, and how those programs run on these models has
-not been verified.
-
-| Device | Codename | Built on |
-| --- | --- | --- |
-| 🚧 Xiaomi 13 | `fuxi` | OS3.0.309.0.WMCCNXM (Android 16) |
-| 🚧 Xiaomi 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM (Android 16) |
-| 🚧 Xiaomi 14 | `houji` | OS3.0.307.0.WNCCNXM (Android 16) |
-| 🚧 Xiaomi 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM (Android 16) |
-| 🚧 Xiaomi 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM (Android 16) |
-| 🚧 Xiaomi 15 | `dada` | OS3.0.307.0.WOCCNXM (Android 16) |
-| 🚧 Xiaomi 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM (Android 16) |
-| 🚧 Xiaomi 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM (Android 16) |
-| 🚧 Xiaomi 17 | `pudding` | OS4.0.4.0.XPCCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM (Android 17) |
-| 🚧 Xiaomi 17 Max | `byron` | OS3.0.310.0.WAFCNXM (Android 16) |
-| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM (Android 16) |
-| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM (Android 16) |
-| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM (Android 16) |
-| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM (Android 17) |
-| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM (Android 16) |
-| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM (Android 17) |
-| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
-
-## Installing Skyward
-
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
-phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
-`SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
-the slot the phone runs from, with the phone in fastboot mode:
-
-```sh
-unzip skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.img
-fastboot reboot recovery
-```
-
-Afterwards Skyward updates itself over Wi-Fi from its newest release, on the
-Skyward update page in Settings; a newer image, unzipped, also installs from its own
-Install page. With **Flash Skyward again** on, a system update or zip that writes
-over the recovery partitions gets Skyward back in them.
-
-adb in Skyward is a root shell that needs no authorization on the phone: anyone
-with the phone and a cable can reach its storage while it is in recovery.
-
-## How dual boot works
-
-Skyward installs a second system beside the one in the phone's own partitions,
-whether that is HyperOS or a custom ROM, and switches between them from **Dual boot**
-on its home page. The second system's root is a file in the data partition that the
-filesystem may neither move nor delete, read and written through the partition
-itself; the boot images of both systems are kept in another such file. A switch
-writes only the boot and init_boot partitions of the slot that starts next, and
-keeps each step on /metadata first, so a switch cut off by a loss of power is
-finished when Skyward next starts. vendor_boot, dtbo, recovery, vbmeta, the firmware
-and super stay as they are, and the second system starts with the installed
-system's vendor_boot and dtbo.
-
-Before anything else writes the boot partitions, Skyward puts the installed system's
-boot images back: an install, a slot switch, fastboot, a factory reset, and a backup
-or restore of the boot partitions. The second system waits while a system update is
-still to be merged, and backups of the data partition leave it out.
-
-A second system installs from a zip on the Install page, as any other package does:
-
-| File | What it holds |
+| 差异 | 适配方式 |
 | --- | --- |
-| `system.toml` | `id`, `name`, `version` and `filesystem`; `init`, the program the root starts with, `/sbin/init` unless given; `minimum`, the least room the root takes, in bytes |
-| `boot.img` | The kernel the bootloader starts |
-| `rootfs.img` | The root filesystem's image, of the `filesystem` named |
-| `init_boot.img` | Only for a system with a first ramdisk of its own |
+| 无独立 recovery 分区，recovery 打包在 boot 镜像的 ramdisk 里 | `skyward-pack recovery --as-boot --partition boot`，以原厂 boot.img 为基准构建，保留原厂分区大小与 AVB footer 布局 |
+| 原厂 init 校验系统版本，`fastboot boot` 官方风格镜像会被带回系统 | 以 TWRP 的 ramdisk 为底座构建临时启动镜像：底座的 AOSP init 按 bootloader 的 flag 区分启动路径，`fastboot boot` 直接进 Recovery |
+| HAL 全部是 HIDL（keymaster@4.0、boot@1.0/1.1、gatekeeper@1.0） | 新增 HIDL `keymaster@4.0` 客户端（plain union KeyParameter 布局），与 AIDL KeyMint 统一在 `KeyMint` 枚举后；槽位读取走 HIDL boot@1.0/1.1 并回退 `ro.boot.slot_suffix`；密钥服务发现先试 AIDL 再试 HIDL，并为 HIDL 拉起 hwservicemanager |
+| 降权后的 qseecomd 无法注册 listener，任何合法 blob 报 `-33 INVALID_KEY_BLOB` | 启动 qseecomd 前把 `/dev/qseecom` 置为 `system:drmrpc 0660`、`/dev/ion` 置为 `system:system 0644` |
+| Android 11 上所有 binder 调用返回 `BAD_TYPE (-2147483647)` | `parcel.rs` 的 AIDL 头从 `RECO` 改为 AOSP 标准的 `SYST` |
+| 电脑只认厂商 USB ID 的复合设备 | MTP 规则使用厂商 ID `0x2717:0xff68` 的 `mtp,adb` 复合配置，adb 与 MTP 并存；修复了 adbd 永不启动的死条件触发器 |
+| 内核 4.19，早于 GKI，模块全在 vendor 分区 | 按需加载 vendor 的 `exfat.ko`（exFAT U 盘）；面板与触摸驱动内建，无需预载 |
+| 震动马达为 Awinic aw8697 | 从驱动的 `f0_value` 读共振频率，按频率合成点击与熄屏双击的波形样本，经 force-feedback 接口播放 |
+| 面板在 90Hz 下半屏出现雪花条纹（dtbo 所致） | 锁定 60Hz |
+| 挖孔在左上角，压住默认时钟位置 | `clock_x_dp = 65.7`、`clock_y_dp = -4.0`，时钟避开挖孔 |
+| 分区名一律带槽位后缀（只有 `boot_a`/`modem_a`，没有 `boot`/`modem`） | 所有分区路径都按 `Slot::suffix()` 拼接，不再用裸名字 |
+| modem 分区是 vfat，挂在 `/vendor/firmware_mnt` | Wi-Fi 固件按手机自己的 `fstab.qcom` 挂载后读取，SELinux 标签被内核拒绝时自动去标签重挂 |
 
-A system without an init_boot image of its own starts from one Skyward makes. Its
-program loads the installed system's first-stage kernel modules the way that
-system's first stage loads them, with their soft dependencies and the settings the
-kernel command line gives them, finds the root in the data partition, mounts it and
-starts `init` there. If anything stops it, it brings Skyward up, as a failed start
-of the installed system ends in the recovery: it leaves the reason in misc, unpacks
-the ramdisk of the slot's recovery partition over its own, as the kernel unpacks it
-when the bootloader starts the recovery, and hands over to Skyward's first program,
-so Skyward comes up however the bootloader treats a restart. Skyward shows why, and
-the second system still starts next until the user switches on Dual boot. A start
-that stops moving restarts into the recovery instead, and a phone restarted before
-the hand-over finds the same request in misc at its next start, which brings
-Skyward up before anything else. Where Skyward comes up neither way, the phone stays
-where it stopped, and never starts the same again and again. A system with a first
-ramdisk of its own finds Skyward's program at `/skyward/map`, which lays the root
-out as a block device and prints its node. Each switch to the second system writes
-its init_boot image with the program of the Skyward that switches, so an updated
-Skyward starts it with the new program.
+设备差异集中在 [`devices/thyme.toml`](devices/thyme.toml)。
 
-A running system switches by writing `boot-recovery` with
-`--switch_system=installed`, or `--switch_system=` and the second system's `id`, to
-misc, and restarting into recovery. Where the bootloader starts the slot again, as
-the 13 Ultra's can with a USB cable in, Skyward's program finds the request in misc
-at the next start and brings Skyward up before anything else.
+## 与上游不同的功能
 
-## Building
+| 功能 | 说明 |
+| --- | --- |
+| **免电脑固化（双启动）** | 临时启动后，在「安装」页一键把 Recovery 写进当前槽 boot：用运行中的 ramdisk 现场重建镜像，保留原厂 kernel 与 header，重打 vbmeta 与 AVB footer。重启后正常进系统，音量上 + 电源键进 Recovery，两者共存于一个 boot 分区，全程不需要电脑 |
+| **无锁屏密码也能解密 Data** | MIUI 在没设密码时仍会写 spblob 并做 Gatekeeper 登记；这里补上 HAT（`default-password` 的三种 stretched 形态都试），CE key 被 KeyMint 硬件包裹时用 `Unwrap::Hardware` 兜底 |
+| **多用户 / 手机分身逐个解密** | 解密后按用户逐个询问解锁，不再只处理机主 |
+| **修补管理器的安全写回** | 支持 Magisk / Magisk Alpha / Kitsune 与 APatch / FolkPatch / Aster 六种分支；写回前检测 boot 里已有的管理器，拒绝叠加两种；KernelPatch 不再用 `kptools repack` 直接覆盖（会丢 AVB footer 导致 bootloader 回退槽位），改由 recovery 保留 ramdisk/header、只换 kernel 并重打 footer |
+| **boot-as-recovery 打包** | 一条命令把 Recovery 塞进 boot 镜像的 ramdisk，保留原厂分区大小与 footer 布局 |
+| **TWRP 底座临时启动** | 用 TWRP 的 ramdisk 做底座，绕过原厂 init 的版本校验，`fastboot boot` 直接进 Recovery |
+| **Wi-Fi 适配** | 固件按手机 fstab 从 modem 分区取（vfat + slotselect），驱动按 `modules.dep` 依赖顺序加载；缺平台设备时不加载，避免把内核拖崩 |
 
-Skyward builds with the version of Rust that `rust-toolchain.toml` names, with its
-`aarch64-linux-android` target, the Android NDK r29 and
-[cargo-ndk](https://github.com/bbqsrc/cargo-ndk). The recovery service is built for
-the phone, and the packer for the computer:
+## 当前状态
 
-```sh
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
-cargo build --release -p skyward-pack
-```
+| 功能 | 状态 |
+| --- | --- |
+| 临时启动（`fastboot boot`，免改 misc，不写任何分区） | ✅ 真机验证 |
+| 固化（安装页一键写回 boot，双启动形态） | ✅ 真机验证 |
+| 触摸 / 显示 / 60Hz 刷新 | ✅ |
+| 时钟避开挖孔 | ✅ |
+| 槽位（slot）读取 | ✅ |
+| Data 解密（主用户锁屏密码） | ✅ 真机验证 |
+| Data 解密（无锁屏密码） | ✅ 真机验证 |
+| USB：MTP 文件传输 + adb 并存 | ✅ 真机验证 |
+| exFAT U 盘 | ✅ |
+| 震动（aw8697 波形合成 + 固件加载） | ✅ 真机验证 |
+| Magisk 系修补（Magisk / Alpha / Kitsune） | ✅ 真机验证 |
+| KernelPatch 修补（APatch / FolkPatch / Aster） | 🟡 已实现，待真机验证 |
+| 多用户 / 手机分身解密 | 🟡 已实现，待真机验证 |
+| Wi-Fi | 🟡 已实现，待真机验证 |
 
-The second system's first program runs before any library is there to load, so it
-is built as a static program:
+## 使用方法
 
-```sh
-RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
-```
-
-The packer takes the stock recovery partition out of the build's full update
-package on Xiaomi's server, reading only the part of the package the partition is
-in, and checks its SHA-256 against the device file:
+### 临时启动（推荐，零风险）
 
 ```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
+# 手机进入 fastboot 模式后
+fastboot boot skyward-<version>-thyme.img
 ```
 
-Then it builds the image on top of it:
+- **不写任何分区**（boot、misc 均不动），重启即恢复原样。
+- 直接进入 Skyward Recovery，无需按键组合。
+
+### 固化（双启动形态）
+
+在 Skyward 的「安装」页选择固化，会把 Recovery 写进当前槽的 boot 分区：
+
+- 临时启动镜像内嵌了「原厂第一阶段 ramdisk + Skyward」的组合 ramdisk；
+- 固化时读取当前槽 boot 分区，**保留原厂 kernel 与 header，只替换 ramdisk**，重算 AVB 校验后写回；
+- 固化后**正常重启进系统，音量上 + 电源键进 Skyward Recovery**；
+- 重建在后台线程进行，界面不卡顿。
+
+### 恢复原厂
+
+固化改写了当前槽的 boot 与 vbmeta 校验数据。要恢复原厂，需刷回原厂三件套，否则会卡 LOGO 循环：
 
 ```sh
-target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
-  --binary target/aarch64-linux-android/release/skyward \
-  --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+fastboot flash boot boot.img
+fastboot flash vbmeta vbmeta.img --disable-verity --disable-verification
+fastboot flash misc misc.img
 ```
 
-Tests and lints run on the computer; what runs only on the phone is linted for it:
+## 构建
 
-```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo ndk -t arm64-v8a --platform 30 clippy --workspace --all-targets -- -D warnings
-```
+本机无需 Rust 工具链，使用 GitHub Actions 云端构建（`.github/workflows/build-thyme.yml`）。构建输入（发布在仓库的 Release 里，不进 git）：
 
-The tests whose names start with `on_the_phone` make filesystems, mount them and
-set encryption keys, which only a phone does. With a phone in Skyward attached over
-adb, its data partition open, `cargo ndk` pushes each test program to the phone and
-runs it there, one test at a time:
+- `stock-boot` release 的 `boot.img`：原厂 boot 镜像，提供分区大小与 AVB footer 基准；
+- `twrp-base` release 的 `twrp-thyme.img`：TWRP 底座，提供能直接进 Recovery 的 init 与用户空间。
 
-```sh
-cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-install -p skyward-mtp -p skyward-vab on_the_phone -- --test-threads=1
-```
+CI 产出**唯一一个镜像文件** `skyward-<sha>-thyme.img`（SHA-256 见构建日志），它既是临时启动镜像，也内嵌了固化所需的 ramdisk。
 
-`skyward-preview` draws the pages on the computer, as PNG files, without a phone:
-each page whole, as a long screenshot shows it, in the states it can be in, and the
-screen at moments of touches and motion. `--lang` picks the language by a locale
-such as `en` or `zh-TW`:
+上游完整构建方式见 [kirklin/skyward](https://github.com/kirklin/skyward) 的 README。
 
-```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
-```
+## 致谢
 
-### Translations
-
-Each language's texts are one file in `crates/skyward-ui/locales`, named by its
-locale: `tr.toml`, `pt-BR.toml`. `en.toml` is the reference, with a comment on
-where each text shows. The build reads every file and stops on a text that is
-missing, or that names a value in braces the English text does not.
-
-To correct a translation, change its text in the language's file. To check how it
-looks, draw the pages in that language with `skyward-preview --lang`. With each
-page, it says which texts did not fit their place: `cut short in` for a text that
-ends in an ellipsis, `set at 80% in` for a label set smaller to fit its key, button
-or slider, `past the edge in` for a text that runs off the screen, and `overlap in`
-for two texts that run into each other.
+- [kirklin/skyward](https://github.com/kirklin/skyward) — 上游项目
+- TWRP for thyme — 临时启动底座与 Android 11 HIDL 适配参考
 
 ## License
 
