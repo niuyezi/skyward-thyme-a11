@@ -123,6 +123,12 @@ firmware = [
     { name = "qca6390/amss20.bin", partition = "modem", path = "qca6390/amss20.bin" },
     { name = "qca6390/m3.bin", partition = "modem", path = "qca6390/m3.bin" },
     { name = "qca6390/regdb.bin", partition = "modem", path = "qca6390/regdb.bin" },
+    # Some builds of the driver ask for the same files from the top of the
+    # loader's folder rather than under qca6390; put them in both places.
+    { name = "bdwlan.elf", partition = "modem", path = "qca6390/bdwlan.elf" },
+    { name = "amss20.bin", partition = "modem", path = "qca6390/amss20.bin" },
+    { name = "m3.bin", partition = "modem", path = "qca6390/m3.bin" },
+    { name = "regdb.bin", partition = "modem", path = "qca6390/regdb.bin" },
 ]
 interface = "wlan0"
 supplicant = "/vendor/bin/hw/wpa_supplicant"
