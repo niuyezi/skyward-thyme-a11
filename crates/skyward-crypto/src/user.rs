@@ -24,8 +24,10 @@ const CONTEXT: &[u8] = b"android-synthetic-password-personalization-context";
 /// The only layout a phone writes the number of a weaver slot in.
 const WEAVER_SLOT_LAYOUT: u8 = 1;
 
-/// What stands in for a credential on a user who has set none.
-const NO_CREDENTIAL: &[u8] = b"default-password";
+/// What stands in for a credential on a user who has set none. The phone
+/// stretches this with the salt and cost it recorded beside the blob, so
+/// callers opening such a user's files need the same stand-in.
+pub const NO_CREDENTIAL: &[u8] = b"default-password";
 
 /// How long the stretched credential is, whether it was stretched or
 /// stood in for.

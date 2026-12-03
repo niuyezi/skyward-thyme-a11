@@ -10,6 +10,7 @@ use crate::encryption::{self, key_dir, target, Encryption};
 use crate::gatekeeper::Gatekeeper;
 use crate::keymint::KeyMint;
 use crate::keystore::{StoredKey, Unwrap};
+use crate::token::Token;
 use crate::user::Bound;
 use crate::weaver::Weaver;
 use anyhow::{Context, Result};
@@ -229,8 +230,14 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
     for user in open_users(service)? {
         let protector = protector(user)?;
         // A user the phone keeps no synthetic password blob for has set no
-        // screen lock, and their files open with nothing typed at all.
-        let held = protector.as_ref().and_then(|p| p.lock.as_ref());
+        // screen lock, and their files open with nothing typed at all. So
+        // does a user whose record names no screen lock: the phone still
+        // keeps a blob and a stand-in credential for them, but nothing is
+        // typed to open it.
+        let held = protector
+            .as_ref()
+            .and_then(|p| p.lock.as_ref())
+            .filter(|l| l.kind != crate::user::Lock::NONE);
         match held {
             Some(lock) => closed.push(Closed { user, lock: lock.kind }),
             None => open_user_files_with(service, user, None, protector)?,
@@ -352,18 +359,16 @@ fn protector(user: u32) -> Result<Option<crate::user::Protector>> {
         },
     };
     // A user who has set a screen lock has what the phone recorded about
-    // it beside the blob; a user who has set none has nothing there. A
-    // record that names no lock at all is the same as none: the phone
-    // writes one for a user who has set no screen lock, and its own
-    // numbering calls that `Lock::NONE`, which nothing typed can satisfy.
+    // it beside the blob; a user who has set none has a record whose own
+    // numbering calls that `Lock::NONE`. Keep the record either way: even
+    // a user who set no lock has a stand-in credential enrolled with the
+    // secure world, and the key it holds for the blob asks for the note
+    // that enrolment writes.
     let recorded = dir.join(format!("{id}.pwd"));
     let lock = match recorded.exists() {
-        true => {
-            let lock = crate::user::Lock::of(
-                &std::fs::read(&recorded).with_context(|| format!("read {}", recorded.display()))?,
-            )?;
-            (lock.kind != crate::user::Lock::NONE).then_some(lock)
-        }
+        true => Some(crate::user::Lock::of(
+            &std::fs::read(&recorded).with_context(|| format!("read {}", recorded.display()))?,
+        )?),
         false => None,
     };
     // A phone with a weaver records the slot it keeps for the blob; any
@@ -414,65 +419,150 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
 
 /// Open a user's own files with their protector read already: `None` where
 /// the phone keeps no synthetic password blob for them, whose files are
-/// wrapped with no secret at all.
+/// wrapped with no secret at all. A user the phone records no screen lock
+/// for still has a blob, and the key the secure world keeps for it still
+/// asks for the note its credential service writes for the stand-in
+/// credential the phone enrolled in place of one.
 fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>, protector: Option<crate::user::Protector>) -> Result<()> {
     let Some(protector) = protector else {
         anyhow::ensure!(credential.is_none(), "user {user} has no synthetic password on the phone, and nothing typed opens their files");
         return open_files_without_secret(service, user);
     };
-    let stretched = match &protector.lock {
+    let none = protector.lock.as_ref().is_some_and(|l| l.kind == crate::user::Lock::NONE);
+    anyhow::ensure!(!none || credential.is_none(), "user {user} has set no screen lock, and nothing typed opens their files");
+
+    let held = crate::keystore2::key_blob(Path::new(crate::keystore2::DATABASE), &protector.key_alias())?;
+    let content = crate::user::content(&protector.blob)?;
+    anyhow::ensure!(content.len() >= NONCE_BYTES + TAG_BYTES, "the user's blob is too short to hold anything");
+    let (nonce, body) = content.split_at(NONCE_BYTES);
+
+    // The secret the blob's software layer is closed with, and the note
+    // the key service asks to see, in the forms a phone may write them.
+    // A real screen lock has one form, already proved on the phone; a
+    // user who set none has a few, tried in the order the phone writes
+    // them, so a wrong guess costs nothing.
+    let mut last: Option<anyhow::Error> = None;
+    let tries = candidates(user, &protector, credential, none)?;
+    let ways = tries.len();
+    let noted = tries.iter().filter(|(_, note)| note.is_some()).count();
+    for (secret, note) in tries {
+        let inner = match service.gcm_decrypt(&held, &[], nonce, body, note.as_ref()) {
+            Ok(inner) => inner,
+            Err(why) => { last = Some(why); continue; }
+        };
+        let synthetic = match crate::user::open_inner(&secret, &inner) {
+            Ok(synthetic) => synthetic,
+            Err(why) => { last = Some(why); continue; }
+        };
+        return finish_user_files(service, user, &crate::user::file_secret(&synthetic));
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("the phone keeps no way of opening the user's blob")))
+        .context(format!(
+            "open what the secure world holds the user's blob closed with ({ways} ways, {noted} carrying the secure world's note)"
+        ))
+}
+
+/// The ways a user's blob may be opened, as (software secret, note) pairs.
+/// A screen lock the user set has one: what they typed, stretched as the
+/// phone recorded, and the note its credential service wrote for it. A
+/// user who set none has the stand-in credential the phone enrolled, at
+/// each slot it may have used, and a key bound to no note at all.
+fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<&[u8]>, none: bool) -> Result<Vec<(Vec<u8>, Option<Token>)>> {
+    // A record of a screen lock the user set, where there is one. A
+    // record that names no lock is kept separately below, for the
+    // stand-in credential the phone enrolled in its place.
+    let lock = protector.lock.as_ref().filter(|l| l.kind != crate::user::Lock::NONE);
+    let stretched = match lock {
         Some(lock) => {
-            let typed = credential
-                .with_context(|| format!("user {user} has set a screen lock, and their files do not open without it"))?
-                .to_vec();
-            lock.stretched(&typed).context("stretch the credential")?
+            let typed = credential.with_context(|| format!("user {user} has set a screen lock, and their files do not open without it"))?;
+            lock.stretched(typed).context("stretch the credential")?
         }
         None => crate::user::stretched_without_credential(),
     };
-    let (secret, note) = match (&protector.bound, &protector.lock) {
-        // The weaver checks the credential itself, and gives back the value
-        // the secret is bound to only for the right one. The key holding
-        // the secret is then guarded by nothing else.
-        (Bound::Weaver(slot), _) => {
+    match &protector.bound {
+        // The weaver checks the credential itself, and gives back the
+        // value the secret is bound to only for the right one. The key
+        // holding the secret is then guarded by nothing else.
+        Bound::Weaver(slot) => {
             let binder = Binder::open()?;
             let weaver = Weaver::open(&binder)?;
             let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
             let value = weaver.read(*slot, &key)?;
-            (crate::user::weaver_protector_secret(&stretched, &value), None)
+            Ok(vec![(crate::user::weaver_protector_secret(&stretched, &value), None)])
         }
-        // The key holding this user's secret is guarded by the screen lock,
-        // so the secure world has to be shown the credential itself before
-        // it will use that key. The note it writes for a right answer is
-        // what the key service then asks to see before it hands the key
-        // over, so keep it for the blob it holds closed.
-        (Bound::Secdiscardable(secdiscardable), Some(lock)) => {
-            let (binder, hardware) = (Binder::open()?, Binder::hardware()?);
-            let note = Gatekeeper::open(&binder, &hardware)?.verify(
-                TYPED_SLOT + user,
-                &lock.enrolled,
-                &crate::user::gatekeeper_password(&stretched),
-            )?;
-            (crate::user::protector_secret(&stretched, secdiscardable), Some(note))
+        Bound::Secdiscardable(secdiscardable) => {
+            let mut out = Vec::new();
+            if none {
+                // A user who set no screen lock still has a stand-in
+                // credential enrolled with the secure world, and the key
+                // it keeps for the blob asks for the note that enrolment
+                // writes. What the phone stretched in place of a real
+                // credential is "default-password": some keep it as it
+                // stands, others stretch it with the salt and cost they
+                // recorded beside the blob, and a few stretch an empty
+                // credential. All lead to the same secret where the phone
+                // agrees with itself, so try each rather than guess which
+                // one this phone wrote.
+                let Some(lock) = protector.lock.as_ref() else {
+                    anyhow::bail!("user {user} is recorded as having no screen lock, with nothing recorded beside their blob");
+                };
+                let mut stretches = vec![stretched];
+                for credential in [crate::user::NO_CREDENTIAL, &b""[..]] {
+                    if let Ok(other) = lock.stretched(credential)
+                        && !stretches.contains(&other)
+                    {
+                        stretches.push(other);
+                    }
+                }
+                for s in &stretches {
+                    let secret = crate::user::protector_secret(s, secdiscardable);
+                    let password = crate::user::gatekeeper_password(s);
+                    for slot in [TYPED_SLOT + user, user] {
+                        let note = (|| -> Result<Token> {
+                            let (binder, hardware) = (Binder::open()?, Binder::hardware()?);
+                            Gatekeeper::open(&binder, &hardware)?.verify(slot, &lock.enrolled, &password)
+                        })();
+                        if let Ok(note) = note {
+                            out.push((secret.clone(), Some(note)));
+                        }
+                    }
+                    // A key the secure world did not bind to a note is
+                    // tried last; carrying no note is refused by a key
+                    // that asks for one, but works where none is asked.
+                    out.push((secret, None));
+                }
+            } else if let Some(lock) = lock {
+                // The key holding this user's secret is guarded by the
+                // screen lock, so the secure world has to be shown the
+                // credential itself before it will use that key. The
+                // note it writes for a right answer is what the key
+                // service then asks to see before it hands the key over.
+                let secret = crate::user::protector_secret(&stretched, secdiscardable);
+                let (binder, hardware) = (Binder::open()?, Binder::hardware()?);
+                let note = Gatekeeper::open(&binder, &hardware)?.verify(
+                    TYPED_SLOT + user,
+                    &lock.enrolled,
+                    &crate::user::gatekeeper_password(&stretched),
+                )?;
+                out.push((secret, Some(note)));
+            } else {
+                // The phone kept no record of a screen lock beside the
+                // blob at all; its key asks for no note.
+                out.push((crate::user::protector_secret(&stretched, secdiscardable), None));
+            }
+            Ok(out)
         }
-        (Bound::Secdiscardable(secdiscardable), None) => (crate::user::protector_secret(&stretched, secdiscardable), None),
-    };
-    let held = crate::keystore2::key_blob(Path::new(crate::keystore2::DATABASE), &protector.key_alias())?;
-    let content = crate::user::content(&protector.blob)?;
-    if content.len() < NONCE_BYTES + TAG_BYTES {
-        anyhow::bail!("the user's blob is too short to hold anything");
     }
-    let (nonce, body) = content.split_at(NONCE_BYTES);
-    let inner = service
-        .gcm_decrypt(&held, &[], nonce, body, note.as_ref())
-        .context("open what the secure world holds the user's blob closed with")?;
-    let synthetic_password = crate::user::open_inner(&secret, &inner)?;
-    let file_secret = crate::user::file_secret(&synthetic_password);
+}
 
+/// Let in the key for a user's own files once their synthetic password
+/// has been recovered, and show the owner's shared storage at /sdcard.
+fn finish_user_files(service: &KeyMint, user: u32, file_secret: &[u8]) -> Result<()> {
     let mode = std::fs::read_to_string(FILE_MODE).with_context(|| format!("read {FILE_MODE}"))?;
     let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
     let dir = Path::new(USER_KEYS).join("ce").join(user.to_string()).join("current");
     let stored = StoredKey::load(&dir).with_context(|| format!("read the key in {}", dir.display()))?;
-    let raw = stored.unwrap(Unwrap::<KeyMint>::Secret(&file_secret)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
+    let raw = stored.unwrap(Unwrap::<KeyMint>::Secret(file_secret)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
     let raw = match wrapped {
         true => service.ephemeral_storage_key(&raw).with_context(|| format!("make the key in {} usable now", dir.display()))?,
         false => raw,
