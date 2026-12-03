@@ -4,11 +4,14 @@
 
 English | [简体中文](README.md)
 
-This fork ports [kirklin/skyward](https://github.com/kirklin/skyward) to the **Xiaomi 10S (thyme, M2102J2SC)**, targeting the **ANXIN ROM 12.5.3.0** (MIUI 12.5.3 / Android 11, SDK 30) fastboot package.
+A fork of [kirklin/skyward](https://github.com/kirklin/skyward) for the **Xiaomi 10S (thyme, M2102J2SC)**.
 
-Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedicated recovery partition, AIDL KeyMint, GKI boot images. thyme is an Android 11 **recovery-in-boot** device. Each gap is closed below, and Skyward runs fully on this 4.19-kernel phone.
+> **Current target: ANXIN ROM 12.5.3.0 (MIUI 12.5.3 / Android 11, SDK 30).**
+> (Only this one build is adapted so far; other builds are still waiting.)
 
-## Adaptation for ANXIN 12.5.3.0
+Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedicated recovery partition, AIDL KeyMint, GKI boot images. thyme is an Android 11 **recovery-in-boot** device with a 4.19 kernel and HIDL-only HALs. Each gap is closed below, and only then does Skyward run fully on this phone.
+
+## Adaptation for thyme / ANXIN 12.5.3.0
 
 | Difference | How it is adapted |
 | --- | --- |
@@ -22,29 +25,41 @@ Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedi
 | The motor is an Awinic aw8697 | Its resonant frequency is read from the driver's `f0_value`; click and screen-off tick waveforms are synthesized at that frequency and played over the force-feedback interface |
 | The panel shows snow-like bands at 90 Hz (this dtbo) | Locked to 60 Hz |
 | The camera hole sits over the default clock position | `clock_x_dp = 65.7`, `clock_y_dp = -4.0` — the clock starts clear of the hole |
+| Partition links carry the slot suffix (`boot_a`/`modem_a`; there is no `boot`/`modem`) | Every partition path is built from `Slot::suffix()`; bare names are never used |
+| The modem partition is vfat, mounted at `/vendor/firmware_mnt` | WLAN firmware is read after mounting it as the phone's own `fstab.qcom` says, and the mount is retried without its SELinux labels when the kernel refuses them |
 
 The device differences live in [`devices/thyme.toml`](devices/thyme.toml).
+
+## What this fork does that upstream does not
+
+| Feature | What it does |
+| --- | --- |
+| **Permanent install with no computer (dual-boot)** | From a temp boot, one tap on the install page writes the recovery into the current slot's boot: the image is rebuilt in place from the running ramdisk, keeping the stock kernel and header and re-footing it with vbmeta and an AVB footer. Afterwards the phone boots the system normally and comes up in Skyward with volume-up + power, both in one boot partition |
+| **Data decryption with no lockscreen credential** | MIUI still writes spblob and enrolls a Gatekeeper credential when no password is set; the HAT is supplied here (all three stretched forms of `default-password` are tried), and a CE key wrapped by KeyMint in hardware falls back to `Unwrap::Hardware` |
+| **Per-user decryption (multi-user / phone clone)** | After decrypting, each user is asked in turn rather than only the owner |
+| **Safe write-back for patch managers** | Magisk / Magisk Alpha / Kitsune and APatch / FolkPatch / Aster are supported; the boot image is checked for an existing manager and two are never stacked; KernelPatch no longer overwrites the partition with `kptools repack` (which drops the AVB footer and makes the bootloader fall back to the other slot) — the recovery keeps the ramdisk and header, swaps only the kernel and re-foots it |
+| **boot-as-recovery packing** | One command packs the recovery into the boot image's ramdisk, keeping the stock partition size and footer layout |
+| **Temp boot on a TWRP base** | A TWRP ramdisk base sidesteps the stock init's version check, so `fastboot boot` lands straight in the recovery |
+| **WLAN bring-up** | Firmware is taken from the modem partition as the phone's fstab mounts it (vfat + slotselect); modules load in `modules.dep` order, and nothing is loaded when the platform device is missing, which would otherwise take the kernel down |
 
 ## Status
 
 | Feature | State |
 | --- | --- |
 | Temp boot (`fastboot boot`, no misc write, no partition written) | ✅ verified on device |
-| Permanent install (one-tap write-back from the install page, dual-boot) | ✅ verified on device |
+| Permanent install (one-tap write-back, dual-boot) | ✅ verified on device |
 | Touch / display / 60 Hz | ✅ |
 | Clock clear of the camera hole | ✅ |
 | Slot reading | ✅ |
-| Data decryption (primary user's lockscreen credential) | ✅ verified on device |
+| Data decryption (owner's lockscreen credential) | ✅ verified on device |
+| Data decryption (no lockscreen credential) | ✅ verified on device |
 | USB: MTP file transfer + adb side by side | ✅ verified on device |
 | exFAT USB drives | ✅ |
-| Haptics (aw8697 waveform synthesis) | ✅ |
-| Wi-Fi | ❌ not fixed (below) |
-| Multi-user / second-space decryption | ❌ not fixed (below) |
-
-## Known issues (not fixed)
-
-- **Wi-Fi does not work**: the QCA6391 driver (`qca_cld3_qca6390`) loads and the chip powers up, but turning WLAN on inside the recovery ends by restarting the phone. The switch is **shown but disabled** (`disabled = true` in `devices/thyme.toml`); nothing of the driver is started until this is mended.
-- **Multi-user decryption fails**: the primary user's (user 0) lockscreen credential decrypts data fine; credentials of a **second user / second space** fail with key service refused (error `-26`). On multi-user devices, decrypt with the primary user's credential first.
+| Haptics (aw8697 waveform synthesis) | ✅ verified on device |
+| Magisk family patching (Magisk / Alpha / Kitsune) | ✅ verified on device |
+| KernelPatch patching (APatch / FolkPatch / Aster) | 🟡 implemented, awaiting device test |
+| Multi-user / phone clone decryption | 🟡 implemented, awaiting device test |
+| WLAN | 🟡 implemented, awaiting device test |
 
 ## Usage
 
@@ -55,21 +70,21 @@ The device differences live in [`devices/thyme.toml`](devices/thyme.toml).
 fastboot boot skyward-<version>-thyme.img
 ```
 
-- **No partition is written** (boot, misc untouched); a reboot puts everything back.
-- Lands straight in Skyward Recovery, no key combination needed.
+- **No partition is written** (neither boot nor misc); a reboot restores everything.
+- Lands directly in Skyward Recovery, no key combination needed.
 
 ### Permanent install (dual-boot)
 
-Pick the install option on Skyward's install page and the recovery is written into the current slot's boot partition:
+Choosing the permanent install on Skyward's install page writes the recovery into the current slot's boot partition:
 
-- the temp-boot image carries a combined ramdisk of the stock first stage plus Skyward;
-- on install, the current slot's boot partition is read, **the stock kernel and header are kept and only the ramdisk is replaced**, AVB digests recomputed, and the image written back;
-- afterwards **a normal restart boots the system, Volume-Up + Power boots Skyward Recovery** — system and recovery share one boot partition;
-- the rebuild runs on a background thread, so the page stays live.
+- the temp-boot image carries a combined ramdisk of the stock first stage and Skyward;
+- the install reads the current slot's boot, **keeps the stock kernel and header, replaces only the ramdisk**, recomputes the AVB data and writes it back;
+- afterwards the phone **boots the system normally and comes up in Skyward with volume-up + power**;
+- the rebuild runs on a background thread, so the screen stays responsive.
 
-### Back to stock
+### Going back to stock
 
-The install rewrites the current slot's boot and its vbmeta digests. To return to stock, flash the stock trio, or the phone loops on the logo:
+A permanent install rewrites the current slot's boot and its vbmeta data. To go back, flash the stock trio, or the phone loops at the logo:
 
 ```sh
 fastboot flash boot boot.img
@@ -79,19 +94,19 @@ fastboot flash misc misc.img
 
 ## Building
 
-No local Rust toolchain needed; builds run on GitHub Actions (`.github/workflows/build-thyme.yml`). Build inputs (published as release assets, not committed):
+No Rust toolchain is needed locally: the image is built by GitHub Actions (`.github/workflows/build-thyme.yml`). The inputs are published as releases, not committed:
 
-- `boot.img` from the `stock-boot` release: the stock boot image, giving the partition size and the AVB footer baseline;
-- `twrp-thyme.img` from the `twrp-base` release: the TWRP base, giving the init and userspace that boot straight into the recovery.
+- `boot.img` from the `stock-boot` release: the stock boot image, giving the partition size and AVB footer baseline;
+- `twrp-thyme.img` from the `twrp-base` release: the TWRP base, giving an init and user space that boot straight into the recovery.
 
-CI produces **a single image**, `skyward-<sha>-thyme.img` (SHA-256 in the build log). It is both the temp-boot image and the carrier of the ramdisk the permanent install writes back.
+CI produces **one image**, `skyward-<sha>-thyme.img` (SHA-256 in the build log). It is both the temp-boot image and the carrier of the ramdisk a permanent install needs.
 
-See the README of [kirklin/skyward](https://github.com/kirklin/skyward) for the full upstream build.
+For upstream's own build instructions see [kirklin/skyward](https://github.com/kirklin/skyward).
 
 ## Credits
 
-- [kirklin/skyward](https://github.com/kirklin/skyward) — the upstream project
-- TWRP for thyme — the temp-boot base and the Android 11 HIDL reference
+- [kirklin/skyward](https://github.com/kirklin/skyward) — upstream
+- TWRP for thyme — temp-boot base and reference for the Android 11 HIDL work
 
 ## License
 

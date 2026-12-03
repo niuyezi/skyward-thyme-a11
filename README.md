@@ -4,11 +4,14 @@
 
 [English](README.en.md) | 简体中文
 
-本仓库是 [kirklin/skyward](https://github.com/kirklin/skyward) 向 **小米 10S（thyme，M2102J2SC）** 的移植分支，适配系统为 **安星 ROM（ANXIN）12.5.3.0**（基于 MIUI 12.5.3 / Android 11，SDK 30）的官方线刷包。
+[kirklin/skyward](https://github.com/kirklin/skyward) 向 **小米 10S（thyme，M2102J2SC）** 的移植分支。
 
-上游 Skyward 面向 Android 13+ 的 A/B 动态分区设备：recovery 有独立分区、密钥服务是 AIDL KeyMint、boot 遵循 GKI。thyme 是 Android 11 的 **recovery-in-boot** 设备，差异逐项补齐后，Skyward 在这台 2016 年底定型的 4.19 内核机器上完整可用。
+> **当前适配目标：安星 ROM 12.5.3.0（ANXIN 12.5.3，基于 MIUI 12.5.3 / Android 11，SDK 30）。**
+> （目前只针对这一个系统版本做适配，其他版本等待适配。）
 
-## 对安星 12.5.3.0 的适配
+上游 Skyward 面向 Android 13+ 的 A/B 动态分区设备：recovery 有独立分区、密钥服务是 AIDL KeyMint、boot 遵循 GKI。thyme 是 Android 11 的 **recovery-in-boot** 设备，4.19 内核，HAL 全是 HIDL。这些差异逐项补齐后，Skyward 才能在这台机器上完整跑起来。
+
+## 针对 thyme / 安星 12.5.3.0 的适配
 
 | 差异 | 适配方式 |
 | --- | --- |
@@ -22,8 +25,22 @@
 | 震动马达为 Awinic aw8697 | 从驱动的 `f0_value` 读共振频率，按频率合成点击与熄屏双击的波形样本，经 force-feedback 接口播放 |
 | 面板在 90Hz 下半屏出现雪花条纹（dtbo 所致） | 锁定 60Hz |
 | 挖孔在左上角，压住默认时钟位置 | `clock_x_dp = 65.7`、`clock_y_dp = -4.0`，时钟避开挖孔 |
+| 分区名一律带槽位后缀（只有 `boot_a`/`modem_a`，没有 `boot`/`modem`） | 所有分区路径都按 `Slot::suffix()` 拼接，不再用裸名字 |
+| modem 分区是 vfat，挂在 `/vendor/firmware_mnt` | Wi-Fi 固件按手机自己的 `fstab.qcom` 挂载后读取，SELinux 标签被内核拒绝时自动去标签重挂 |
 
 设备差异集中在 [`devices/thyme.toml`](devices/thyme.toml)。
+
+## 与上游不同的功能
+
+| 功能 | 说明 |
+| --- | --- |
+| **免电脑固化（双启动）** | 临时启动后，在「安装」页一键把 Recovery 写进当前槽 boot：用运行中的 ramdisk 现场重建镜像，保留原厂 kernel 与 header，重打 vbmeta 与 AVB footer。重启后正常进系统，音量上 + 电源键进 Recovery，两者共存于一个 boot 分区，全程不需要电脑 |
+| **无锁屏密码也能解密 Data** | MIUI 在没设密码时仍会写 spblob 并做 Gatekeeper 登记；这里补上 HAT（`default-password` 的三种 stretched 形态都试），CE key 被 KeyMint 硬件包裹时用 `Unwrap::Hardware` 兜底 |
+| **多用户 / 手机分身逐个解密** | 解密后按用户逐个询问解锁，不再只处理机主 |
+| **修补管理器的安全写回** | 支持 Magisk / Magisk Alpha / Kitsune 与 APatch / FolkPatch / Aster 六种分支；写回前检测 boot 里已有的管理器，拒绝叠加两种；KernelPatch 不再用 `kptools repack` 直接覆盖（会丢 AVB footer 导致 bootloader 回退槽位），改由 recovery 保留 ramdisk/header、只换 kernel 并重打 footer |
+| **boot-as-recovery 打包** | 一条命令把 Recovery 塞进 boot 镜像的 ramdisk，保留原厂分区大小与 footer 布局 |
+| **TWRP 底座临时启动** | 用 TWRP 的 ramdisk 做底座，绕过原厂 init 的版本校验，`fastboot boot` 直接进 Recovery |
+| **Wi-Fi 适配** | 固件按手机 fstab 从 modem 分区取（vfat + slotselect），驱动按 `modules.dep` 依赖顺序加载；缺平台设备时不加载，避免把内核拖崩 |
 
 ## 当前状态
 
@@ -35,16 +52,14 @@
 | 时钟避开挖孔 | ✅ |
 | 槽位（slot）读取 | ✅ |
 | Data 解密（主用户锁屏密码） | ✅ 真机验证 |
+| Data 解密（无锁屏密码） | ✅ 真机验证 |
 | USB：MTP 文件传输 + adb 并存 | ✅ 真机验证 |
 | exFAT U 盘 | ✅ |
 | 震动（aw8697 波形合成 + 固件加载） | ✅ 真机验证 |
-| Wi-Fi | ❌ 未修复（见下） |
-| 多用户 / 手机分身解密 | ❌ 未修复（见下） |
-
-## 已知问题（未修复）
-
-- **Wi-Fi 不可用**：QCA6391 的驱动（`qca_cld3_qca6390`）能加载、芯片能上电，但在 recovery 内开启 WLAN 最终会导致手机重启。目前 Wi-Fi 开关在界面中**显示但禁用**（`devices/thyme.toml` 中 `disabled = true`），不启动任何驱动，待修复后恢复。
-- **多用户解密失败**：主用户（user 0）的锁屏密码解密 data 分区正常；**手机分身 / 第二用户**的凭据解密会报 key service refused（错误码 `-26`），暂不支持。多用户设备请先用主用户密码解密。
+| Magisk 系修补（Magisk / Alpha / Kitsune） | ✅ 真机验证 |
+| KernelPatch 修补（APatch / FolkPatch / Aster） | 🟡 已实现，待真机验证 |
+| 多用户 / 手机分身解密 | 🟡 已实现，待真机验证 |
+| Wi-Fi | 🟡 已实现，待真机验证 |
 
 ## 使用方法
 
@@ -64,7 +79,7 @@ fastboot boot skyward-<version>-thyme.img
 
 - 临时启动镜像内嵌了「原厂第一阶段 ramdisk + Skyward」的组合 ramdisk；
 - 固化时读取当前槽 boot 分区，**保留原厂 kernel 与 header，只替换 ramdisk**，重算 AVB 校验后写回；
-- 固化后**正常重启进系统，音量上 + 电源键进 Skyward Recovery**，系统与 Recovery 共存于一个 boot 分区；
+- 固化后**正常重启进系统，音量上 + 电源键进 Skyward Recovery**；
 - 重建在后台线程进行，界面不卡顿。
 
 ### 恢复原厂
