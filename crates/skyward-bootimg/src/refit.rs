@@ -35,6 +35,21 @@ pub fn refit(donor: &[u8], ramdisk: Vec<u8>, partition: &str, partition_size: us
     footed(&bytes, partition, partition_size, &digest)
 }
 
+/// The boot image `donor` holds with its kernel replaced by `kernel`, its
+/// ramdisk and every other header field kept, and its vbmeta image and
+/// footer made afresh: what a KernelPatch package needs after it has
+/// patched the kernel, without losing the recovery's ramdisk or the AVB
+/// footer the bootloader reads. `partition` and `partition_size` name the
+/// partition the image goes back into.
+pub fn refit_kernel(donor: &[u8], kernel: Vec<u8>, partition: &str, partition_size: usize) -> Result<Vec<u8>> {
+    ensure!(donor.starts_with(b"ANDROID!"), "the image the phone's boot partition holds is not a boot image");
+    let mut image = BootImage::parse(donor).context("read the phone's boot image")?;
+    image.kernel = kernel;
+    let bytes = image.to_bytes()?;
+    let digest = Sha256::digest(&bytes);
+    footed(&bytes, partition, partition_size, &digest)
+}
+
 /// The header and kernel of the image `donor` holds, read from a partition
 /// whole: only these are kept of it, so the rest of the partition is not
 /// read at all. The ramdisk is replaced, so whatever the donor's own was
@@ -281,6 +296,16 @@ mod tests {
         assert_eq!(image.kernel, vec![b'K'; 8192], "the donor's kernel is kept");
         assert_eq!(image.ramdisk, vec![b'N'; 4096], "the recovery's ramdisk is in");
         assert_eq!(out.len(), 192 * 1024 * 1024, "the image fills its partition");
+        assert_eq!(&out[out.len() - 64..out.len() - 60], b"AVBf", "a footer ends it");
+    }
+
+    #[test]
+    fn a_kernel_refit_keeps_the_donor_ramdisk_and_takes_the_patched_kernel() {
+        let donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let out = refit_kernel(&donor, vec![b'P'; 8192], "boot", 192 * 1024 * 1024).unwrap();
+        let image = BootImage::parse(&out).unwrap();
+        assert_eq!(image.kernel, vec![b'P'; 8192], "the patched kernel is in");
+        assert_eq!(image.ramdisk, vec![b'R'; 4096], "the donor's ramdisk is kept");
         assert_eq!(&out[out.len() - 64..out.len() - 60], b"AVBf", "a footer ends it");
     }
 

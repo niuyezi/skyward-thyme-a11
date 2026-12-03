@@ -75,8 +75,13 @@ case "$VERIFY" in
     *) ui_print "! the patched kernel does not verify"; exit 1 ;;
 esac
 
-./kptools repack boot.img || { ui_print "! cannot repack the boot image"; exit 1; }
-[ -f new-boot.img ] || { ui_print "! no boot image came out of the repack"; exit 1; }
+# Rebuild through the recovery itself: kptools repack writes a bare boot
+# image, dropping the AVB footer and the image the bootloader checks. The
+# recovery keeps the donor's ramdisk and header, puts the patched kernel
+# in place, and writes the vbmeta image and footer afresh.
+/system/bin/recovery kpatch --boot "$BOOT" --kernel kernel --out new-boot.img || { ui_print "! cannot rebuild the boot image"; exit 1; }
+[ -f new-boot.img ] || { ui_print "! no boot image came out of the rebuild"; exit 1; }
+[ "$(head -c 8 new-boot.img)" = "ANDROID!" ] || { ui_print "! the rebuilt image is not a boot image"; exit 1; }
 
 dd if=new-boot.img of=$BOOT bs=1048576 conv=fsync || { ui_print "! writing the boot partition failed"; exit 1; }
 sync

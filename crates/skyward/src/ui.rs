@@ -928,17 +928,18 @@ fn log_mounted(mounted: &Opened) -> Result<()> {
     skyward_sys::kmsg(&format!("{} holds {} at {}", mounted.mapped.display(), mounted.filesystem, skyward_crypto::data::MOUNT))
 }
 
-/// Show what the data partition still keeps closed: the owner, whose own
-/// files wait on the screen lock they set themselves, with the control
-/// that lock is answered with, or nothing. Another user's own files stay
-/// closed: the recovery asks no one but the owner.
+/// Show what the data partition still keeps closed: each user whose own
+/// files wait on the screen lock they set themselves, the owner first,
+/// with the control that lock is answered with. A user's own files stay
+/// closed until their own credential is entered, as a recovery asks one
+/// user at a time.
 fn show_closed(app: &mut App, closed: &[Closed]) -> Result<()> {
     use skyward_crypto::user::Lock;
     skyward_sys::kmsg(&format!("the users whose own files are still closed: {:?}", closed.iter().map(|c| c.user).collect::<Vec<_>>()))?;
     // A record that names no lock at all asks for nothing: nothing typed
     // can satisfy it, and the page would ask for a password the phone never
     // set. Such a user's files are opened without a credential.
-    let waiting = closed.iter().filter(|c| c.lock != Lock::NONE).find(|c| c.user == 0).map(|c| {
+    let waiting = closed.iter().filter(|c| c.lock != Lock::NONE).next().map(|c| {
         let keys = match c.lock {
             Lock::PATTERN => Keys::Pattern,
             Lock::PIN => Keys::Digits,
@@ -2060,7 +2061,11 @@ impl Pages<'_> {
             } else if finished && matches!(self.app.state.source, Source::Magisk(_)) {
                 // The patch for root ended: what the system's install asked
                 // for after it is carried out now, with the boot image
-                // patched.
+                // patched. The patch only prepares the boot image; the
+                // manager's own app has to be installed in the system before
+                // its root is there, so say so rather than leave it looking
+                // like a patch that did nothing.
+                self.app.report("the boot image is patched; install the manager's app in the system to use its root", now);
                 let after = self.patch_after_install.take();
                 self.settle_install(installed, wipe_after, script_cache, now)?;
                 if let Some(after) = after {
@@ -2658,6 +2663,36 @@ impl Pages<'_> {
     }
 }
 
+/// Which manager's patch the boot partition already holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PatchFamily {
+    Magisk,
+    KernelPatch,
+}
+
+/// Which manager's patch the boot partition already holds, read from its
+/// ramdisk and kernel: Magisk adds its own init and folders to the
+/// ramdisk, and KernelPatch leaves its mark in the kernel. Patching one
+/// manager over another stacks two patchers on one image and can leave
+/// the phone without a recovery, so the page refuses it before starting.
+fn boot_patch_family() -> Result<Option<PatchFamily>> {
+    let slot = skyward_vab::current_slot()?.map(|s| s.letter().to_ascii_lowercase()).unwrap_or_else(|| "a".to_string());
+    let named = Path::new("/dev/block/by-name").join(format!("boot{slot}"));
+    let path = if named.exists() { named } else { PathBuf::from("/dev/block/by-name/boot") };
+    let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+    let image = skyward_bootimg::BootImage::parse(&bytes).with_context(|| format!("read the boot image in {}", path.display()))?;
+    let ramdisk = skyward_bootimg::Ramdisk::decode(&image.ramdisk).with_context(|| format!("unpack the ramdisk in {}", path.display()))?;
+    let magisk = ramdisk.entries.iter().any(|e| {
+        e.name == "magiskinit" || e.name == "overlay.d" || e.name == ".backup" || e.name.starts_with("magisk/")
+    });
+    if magisk {
+        return Ok(Some(PatchFamily::Magisk));
+    }
+    let holds = |needle: &[u8]| image.kernel.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle));
+    let patched = holds(b"kpatch") || holds(b"KernelPatch") || holds(b"KPATCH");
+    Ok(patched.then_some(PatchFamily::KernelPatch))
+}
+
 /// What comes in to the pages, and what they ask for in answer.
 impl Pages<'_> {
     /// Hand the pages what came in since the last turn: the first page
@@ -2991,6 +3026,25 @@ impl Pages<'_> {
             return Ok(());
         }
         let magisk = skyward_config::ramdisk::MAGISK.len();
+        let family = if branch < magisk { PatchFamily::Magisk } else { PatchFamily::KernelPatch };
+        match boot_patch_family() {
+            Ok(Some(existing)) if existing != family => {
+                let held = match existing {
+                    PatchFamily::Magisk => "Magisk",
+                    PatchFamily::KernelPatch => "KernelPatch (APatch, FolkPatch or Aster)",
+                };
+                self.app.report(
+                    &format!("the boot image is patched already by {held}; restore the stock boot image before patching it with another manager"),
+                    now,
+                );
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                self.app.report(&format!("the boot image could not be read, so it is not patched: {e:#}"), now);
+                return Ok(());
+            }
+        }
         let package = if branch < magisk {
             PathBuf::from("/").join(skyward_config::ramdisk::MAGISK[branch])
         } else {

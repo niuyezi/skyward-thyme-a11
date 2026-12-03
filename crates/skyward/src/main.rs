@@ -106,6 +106,11 @@ enum Cmd {
     /// reset makes /metadata afresh.
     #[cfg(target_os = "android")]
     Mkfs { device: PathBuf, filesystem: String },
+    /// Rebuild the boot image a KernelPatch package patched: its ramdisk
+    /// and header stay, the patched kernel takes the old one's place, and
+    /// the vbmeta image and footer are made afresh.
+    #[cfg(target_os = "android")]
+    Kpatch { boot: PathBuf, kernel: PathBuf, out: PathBuf },
     /// Map the booted slot's partitions from super and mount them read-only.
     Mount,
     /// Unmount what `mount` mounted and remove its device-mapper devices.
@@ -284,6 +289,8 @@ fn main() -> Result<()> {
         Cmd::Discard { device } => skyward_block::erase::discard(&device),
         #[cfg(target_os = "android")]
         Cmd::Mkfs { device, filesystem } => skyward_block::erase::make(&device, &filesystem, &[], false),
+        #[cfg(target_os = "android")]
+        Cmd::Kpatch { boot, kernel, out } => kpatch(&boot, &kernel, &out),
         Cmd::Lp { super_dev, slot } => lp(&super_dev, slot),
         Cmd::Update => update(),
         #[cfg(target_os = "android")]
@@ -823,6 +830,21 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
 /// goes on stays in misc until the work is done; any other is cleared at
 /// once, so that any reboot from here boots the system. Failures go to the
 /// kernel log and still end the process, which init then starts again.
+/// Rebuild a boot image around the kernel a KernelPatch package patched:
+/// the donor's ramdisk and header stay, so a normal start still goes into
+/// the system and the key that asks for the recovery still reaches it, and
+/// the image is footed again as the packer feet one.
+#[cfg(target_os = "android")]
+fn kpatch(boot: &Path, kernel: &Path, out: &Path) -> Result<()> {
+    let donor = std::fs::read(boot).with_context(|| format!("read {}", boot.display()))?;
+    let patched = std::fs::read(kernel).with_context(|| format!("read {}", kernel.display()))?;
+    let size = usize::try_from(skyward_block::size_bytes(boot)?).context("boot partition size")?;
+    let image = skyward_bootimg::refit_kernel(&donor, patched, "boot", size)?;
+    std::fs::write(out, &image).with_context(|| format!("write {}", out.display()))?;
+    println!("patched boot image written to {}", out.display());
+    Ok(())
+}
+
 fn recovery() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let run = || -> Result<()> {
