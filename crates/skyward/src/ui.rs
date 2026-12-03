@@ -2675,10 +2675,18 @@ enum PatchFamily {
 /// ramdisk, and KernelPatch leaves its mark in the kernel. Patching one
 /// manager over another stacks two patchers on one image and can leave
 /// the phone without a recovery, so the page refuses it before starting.
+/// The boot partition of the slot the phone runs from, among the links
+/// `by_name` holds: boot_a, not boot. The slot's whole suffix is part of the
+/// name. A phone with a boot partition of neither slot keeps one under the
+/// plain name.
+fn boot_partition(by_name: &Path, suffix: &str) -> PathBuf {
+    let named = by_name.join(format!("boot{suffix}"));
+    if named.exists() { named } else { by_name.join("boot") }
+}
+
 fn boot_patch_family() -> Result<Option<PatchFamily>> {
-    let slot = skyward_vab::current_slot()?.map(|s| s.letter().to_ascii_lowercase()).unwrap_or_else(|| "a".to_string());
-    let named = Path::new("/dev/block/by-name").join(format!("boot{slot}"));
-    let path = if named.exists() { named } else { PathBuf::from("/dev/block/by-name/boot") };
+    let suffix = skyward_vab::current_slot()?.map(|s| s.suffix().to_string()).unwrap_or_default();
+    let path = boot_partition(Path::new(skyward_block::BY_NAME), &suffix);
     let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
     let image = skyward_bootimg::BootImage::parse(&bytes).with_context(|| format!("read the boot image in {}", path.display()))?;
     let ramdisk = skyward_bootimg::Ramdisk::decode(&image.ramdisk).with_context(|| format!("unpack the ramdisk in {}", path.display()))?;
@@ -3387,5 +3395,33 @@ impl Pages<'_> {
             (on, t) => unreachable!("the switch turned file transfer {on} while it was {}", t.is_some()),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The thyme keeps boot_a and boot_b and no partition named boot: the
+    /// slot's whole suffix is part of the name, where the letter alone names
+    /// a partition the phone has none of.
+    #[test]
+    fn the_boot_partition_of_a_slot_is_named_by_its_whole_suffix() {
+        let dir = tempfile::tempdir().unwrap();
+        let boot_a = dir.path().join("boot_a");
+        fs::File::create(&boot_a).unwrap();
+        assert_eq!(boot_partition(dir.path(), "_a"), boot_a);
+    }
+
+    /// Where the slot's partition is not among the links, the plain name is
+    /// tried, as a phone without slots names its boot partition.
+    #[test]
+    fn the_boot_partition_of_neither_slot_is_tried_under_the_plain_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let boot = dir.path().join("boot");
+        fs::File::create(dir.path().join("boot_a")).unwrap();
+        fs::File::create(&boot).unwrap();
+        assert_eq!(boot_partition(dir.path(), "_b"), boot);
+        assert_eq!(boot_partition(dir.path(), ""), boot);
     }
 }

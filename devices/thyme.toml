@@ -84,51 +84,52 @@ groups = ["root", "system", "wakelock", "graphics"]
 # partition carries its own copies of the lowest of them, and a program
 # loading those would not be understood by the recovery's service directory.
 #
-# The modem partition holds the chip's firmware under qca6390/. The driver
-# asks the kernel's firmware loader for these names, and the loader in a
-# recovery looks under /etc/firmware, so each is put there before the
-# modules load. bdwlan.elf is the board data; the eNN files are the
-# per-board variants the driver may choose instead; amss20.bin and m3.bin
-# are the firmware and its M3 image; regdb.bin is the regulatory database.
+# The modem partition, a DOS filesystem the phone mounts at
+# /vendor/firmware_mnt, holds the chip's firmware under image/qca6390/. The
+# driver asks the kernel's firmware loader for these names, and the loader in
+# a recovery looks under /etc/firmware, so each is put there before the
+# modules load. bdwlan.elf is the board data; the eNN files are the per-board
+# variants the driver may choose instead; amss20.bin and m3.bin are the
+# firmware and its M3 image; regdb.bin is the regulatory database.
 [wlan]
 modules = ["qca_cld3_qca6390"]
 writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
 firmware = [
-    { name = "qca6390/bdwlan.elf", partition = "modem", path = "qca6390/bdwlan.elf" },
-    { name = "qca6390/bdwlan.e01", partition = "modem", path = "qca6390/bdwlan.e01" },
-    { name = "qca6390/bdwlan.e02", partition = "modem", path = "qca6390/bdwlan.e02" },
-    { name = "qca6390/bdwlan.e03", partition = "modem", path = "qca6390/bdwlan.e03" },
-    { name = "qca6390/bdwlan.e04", partition = "modem", path = "qca6390/bdwlan.e04" },
-    { name = "qca6390/bdwlan.e05", partition = "modem", path = "qca6390/bdwlan.e05" },
-    { name = "qca6390/bdwlan.e06", partition = "modem", path = "qca6390/bdwlan.e06" },
-    { name = "qca6390/bdwlan.e07", partition = "modem", path = "qca6390/bdwlan.e07" },
-    { name = "qca6390/bdwlan.e08", partition = "modem", path = "qca6390/bdwlan.e08" },
-    { name = "qca6390/bdwlan.e09", partition = "modem", path = "qca6390/bdwlan.e09" },
-    { name = "qca6390/bdwlan.e0a", partition = "modem", path = "qca6390/bdwlan.e0a" },
-    { name = "qca6390/bdwlan.e0b", partition = "modem", path = "qca6390/bdwlan.e0b" },
-    { name = "qca6390/bdwlan.e0c", partition = "modem", path = "qca6390/bdwlan.e0c" },
-    { name = "qca6390/bdwlan.e0d", partition = "modem", path = "qca6390/bdwlan.e0d" },
-    { name = "qca6390/bdwlan.e0e", partition = "modem", path = "qca6390/bdwlan.e0e" },
-    { name = "qca6390/bdwlan.e0f", partition = "modem", path = "qca6390/bdwlan.e0f" },
-    { name = "qca6390/bdwlan.e10", partition = "modem", path = "qca6390/bdwlan.e10" },
-    { name = "qca6390/bdwlan.e11", partition = "modem", path = "qca6390/bdwlan.e11" },
-    { name = "qca6390/bdwlan.e12", partition = "modem", path = "qca6390/bdwlan.e12" },
-    { name = "qca6390/bdwlan.e13", partition = "modem", path = "qca6390/bdwlan.e13" },
-    { name = "qca6390/bdwlan.e14", partition = "modem", path = "qca6390/bdwlan.e14" },
-    { name = "qca6390/bdwlan.e15", partition = "modem", path = "qca6390/bdwlan.e15" },
-    { name = "qca6390/bdwlan.e16", partition = "modem", path = "qca6390/bdwlan.e16" },
-    { name = "qca6390/bdwlan.e17", partition = "modem", path = "qca6390/bdwlan.e17" },
-    { name = "qca6390/bdwlan.e18", partition = "modem", path = "qca6390/bdwlan.e18" },
-    { name = "qca6390/bdwlan.e25", partition = "modem", path = "qca6390/bdwlan.e25" },
-    { name = "qca6390/amss20.bin", partition = "modem", path = "qca6390/amss20.bin" },
-    { name = "qca6390/m3.bin", partition = "modem", path = "qca6390/m3.bin" },
-    { name = "qca6390/regdb.bin", partition = "modem", path = "qca6390/regdb.bin" },
+    { name = "qca6390/bdwlan.elf", partition = "modem", path = "image/qca6390/bdwlan.elf" },
+    { name = "qca6390/bdwlan.e01", partition = "modem", path = "image/qca6390/bdwlan.e01" },
+    { name = "qca6390/bdwlan.e02", partition = "modem", path = "image/qca6390/bdwlan.e02" },
+    { name = "qca6390/bdwlan.e03", partition = "modem", path = "image/qca6390/bdwlan.e03" },
+    { name = "qca6390/bdwlan.e04", partition = "modem", path = "image/qca6390/bdwlan.e04" },
+    { name = "qca6390/bdwlan.e05", partition = "modem", path = "image/qca6390/bdwlan.e05" },
+    { name = "qca6390/bdwlan.e06", partition = "modem", path = "image/qca6390/bdwlan.e06" },
+    { name = "qca6390/bdwlan.e07", partition = "modem", path = "image/qca6390/bdwlan.e07" },
+    { name = "qca6390/bdwlan.e08", partition = "modem", path = "image/qca6390/bdwlan.e08" },
+    { name = "qca6390/bdwlan.e09", partition = "modem", path = "image/qca6390/bdwlan.e09" },
+    { name = "qca6390/bdwlan.e0a", partition = "modem", path = "image/qca6390/bdwlan.e0a" },
+    { name = "qca6390/bdwlan.e0b", partition = "modem", path = "image/qca6390/bdwlan.e0b" },
+    { name = "qca6390/bdwlan.e0c", partition = "modem", path = "image/qca6390/bdwlan.e0c" },
+    { name = "qca6390/bdwlan.e0d", partition = "modem", path = "image/qca6390/bdwlan.e0d" },
+    { name = "qca6390/bdwlan.e0e", partition = "modem", path = "image/qca6390/bdwlan.e0e" },
+    { name = "qca6390/bdwlan.e0f", partition = "modem", path = "image/qca6390/bdwlan.e0f" },
+    { name = "qca6390/bdwlan.e10", partition = "modem", path = "image/qca6390/bdwlan.e10" },
+    { name = "qca6390/bdwlan.e11", partition = "modem", path = "image/qca6390/bdwlan.e11" },
+    { name = "qca6390/bdwlan.e12", partition = "modem", path = "image/qca6390/bdwlan.e12" },
+    { name = "qca6390/bdwlan.e13", partition = "modem", path = "image/qca6390/bdwlan.e13" },
+    { name = "qca6390/bdwlan.e14", partition = "modem", path = "image/qca6390/bdwlan.e14" },
+    { name = "qca6390/bdwlan.e15", partition = "modem", path = "image/qca6390/bdwlan.e15" },
+    { name = "qca6390/bdwlan.e16", partition = "modem", path = "image/qca6390/bdwlan.e16" },
+    { name = "qca6390/bdwlan.e17", partition = "modem", path = "image/qca6390/bdwlan.e17" },
+    { name = "qca6390/bdwlan.e18", partition = "modem", path = "image/qca6390/bdwlan.e18" },
+    { name = "qca6390/bdwlan.e25", partition = "modem", path = "image/qca6390/bdwlan.e25" },
+    { name = "qca6390/amss20.bin", partition = "modem", path = "image/qca6390/amss20.bin" },
+    { name = "qca6390/m3.bin", partition = "modem", path = "image/qca6390/m3.bin" },
+    { name = "qca6390/regdb.bin", partition = "modem", path = "image/qca6390/regdb.bin" },
     # Some builds of the driver ask for the same files from the top of the
     # loader's folder rather than under qca6390; put them in both places.
-    { name = "bdwlan.elf", partition = "modem", path = "qca6390/bdwlan.elf" },
-    { name = "amss20.bin", partition = "modem", path = "qca6390/amss20.bin" },
-    { name = "m3.bin", partition = "modem", path = "qca6390/m3.bin" },
-    { name = "regdb.bin", partition = "modem", path = "qca6390/regdb.bin" },
+    { name = "bdwlan.elf", partition = "modem", path = "image/qca6390/bdwlan.elf" },
+    { name = "amss20.bin", partition = "modem", path = "image/qca6390/amss20.bin" },
+    { name = "m3.bin", partition = "modem", path = "image/qca6390/m3.bin" },
+    { name = "regdb.bin", partition = "modem", path = "image/qca6390/regdb.bin" },
 ]
 interface = "wlan0"
 supplicant = "/vendor/bin/hw/wpa_supplicant"

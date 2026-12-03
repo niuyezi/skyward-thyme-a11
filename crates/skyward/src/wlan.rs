@@ -27,9 +27,6 @@ use std::time::{Duration, Instant};
 /// write.
 const FIRMWARE: &str = "/etc/firmware";
 
-/// Where a partition a firmware file is read from is mounted meanwhile.
-const PARTITIONS: &str = "/skyward/wlan";
-
 /// The supplicant's settings, and the folder of its control socket, in the
 /// recovery service's own folder.
 const HOME: &str = "/skyward/run/supplicant";
@@ -658,12 +655,13 @@ fn place(file: &Firmware) -> Result<()> {
     let bytes = match &file.partition {
         None => held(Path::new(&file.path)).with_context(|| format!("read {}", file.path))?,
         Some(partition) => {
-            let at = Path::new(PARTITIONS).join(partition);
-            fs::create_dir_all(&at).with_context(|| format!("make {}", at.display()))?;
-            skyward_block::mount::mount_ro(&Path::new(skyward_block::BY_NAME).join(partition), &at)?;
-            let read = held(&at.join(&file.path)).with_context(|| format!("read {} on {partition}", file.path));
-            skyward_block::mount::umount(&at)?;
-            read?
+            // As the phone's own table mounts it, which names the partition
+            // of the slot the phone runs from, and says what it holds: the
+            // modem partition is a DOS filesystem, which mount_ro does not
+            // try. The recovery mounts it at startup for the secure world's
+            // apps, and what shows there is taken as it is.
+            let at = skyward_block::fstab::mount(partition).with_context(|| format!("mount {partition} for {}", file.name))?;
+            held(&at.join(&file.path)).with_context(|| format!("read {} on {partition}", file.path))?
         }
     };
     match bytes {
