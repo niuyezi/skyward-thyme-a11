@@ -562,7 +562,17 @@ fn finish_user_files(service: &KeyMint, user: u32, file_secret: &[u8]) -> Result
     let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
     let dir = Path::new(USER_KEYS).join("ce").join(user.to_string()).join("current");
     let stored = StoredKey::load(&dir).with_context(|| format!("read the key in {}", dir.display()))?;
-    let raw = stored.unwrap(Unwrap::<KeyMint>::Secret(file_secret)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
+    // A phone may keep the key wrapped by its key service rather than by a
+    // secret, writing the service's own blob beside it. That wrapping takes
+    // no secret, so it is tried where the secret does not open the key, the
+    // same way a user the phone keeps no blob for is opened.
+    let raw = match stored.unwrap(Unwrap::<KeyMint>::Secret(file_secret)) {
+        Ok(raw) => raw,
+        Err(why) if stored.key_blob().is_some() => stored.unwrap(Unwrap::Hardware(service)).with_context(|| {
+            format!("unwrap the key in {} with the key service, after the secret did not open it ({why:#})", dir.display())
+        })?,
+        Err(why) => return Err(why).with_context(|| format!("unwrap the key in {}", dir.display())),
+    };
     let raw = match wrapped {
         true => service.ephemeral_storage_key(&raw).with_context(|| format!("make the key in {} usable now", dir.display()))?,
         false => raw,
