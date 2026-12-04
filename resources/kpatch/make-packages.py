@@ -82,7 +82,7 @@ esac
 # image, dropping the AVB footer and the image the bootloader checks. The
 # recovery keeps the donor's ramdisk and header, puts the patched kernel
 # in place, and writes the vbmeta image and footer afresh.
-if ! ERR=$(/system/bin/recovery kpatch --boot "$BOOT" --kernel kernel --out new-boot.img 2>&1); then
+if ! ERR=$(/system/bin/recovery kpatch "$BOOT" kernel new-boot.img 2>&1); then
   ui_print "! cannot rebuild the boot image"
   ui_print "  $(printf '%s' "$ERR" | tr '\n' ' ')"
   exit 1
