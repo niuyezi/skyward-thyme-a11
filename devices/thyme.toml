@@ -97,6 +97,13 @@ groups = ["root", "system", "wakelock", "graphics"]
 # is loaded and left to bind first, and the module then comes up with its
 # dependencies. A start from memory runs the phone's own kernel, so the
 # vendor's modules are the ones it was built for.
+#
+# What still fails is inside the chip: amss20.bin is downloaded and the
+# driver loads, but the firmware never signals ready, cold-boot calibration
+# times out, and cnss2 restarts the phone at restart_level = SYSTEM. Turning
+# the switch on therefore restarts the phone; the kernel log of that is in
+# the handover notes, and the next step is to compare it with the log of a
+# start that works on the installed system.
 modules = ["qca_cld3_qca6390"]
 writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
 firmware = [
