@@ -845,7 +845,18 @@ fn kpatch(boot: &Path, kernel: &Path, out: &Path) -> Result<()> {
     let mut donor = std::fs::File::open(boot).with_context(|| format!("open {}", boot.display()))?;
     let mut patched = std::fs::File::open(kernel).with_context(|| format!("open {}", kernel.display()))?;
     let len = patched.metadata().with_context(|| format!("size of {}", kernel.display()))?.len();
-    let mut written = std::fs::File::create(out).with_context(|| format!("make {}", out.display()))?;
+    // Opened to read as well as write: the digest that goes into the vbmeta
+    // image is taken by reading the image back out of the file just written,
+    // and a file opened only to write cannot be read, which the read fails
+    // on with EBADF. `File::create` opens it to write alone, so it is not
+    // what this needs.
+    let mut written = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(out)
+        .with_context(|| format!("make {}", out.display()))?;
     skyward_bootimg::refit_kernel_into(&mut written, &mut donor, &mut patched, len, "boot", size)
         .with_context(|| format!("rebuild {} around {}", boot.display(), kernel.display()))?;
     written.sync_all().with_context(|| format!("settle {}", out.display()))?;
