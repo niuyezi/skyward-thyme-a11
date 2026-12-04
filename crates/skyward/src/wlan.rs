@@ -630,39 +630,22 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         for file in &cfg.firmware {
             place(file)?;
         }
-        // What the phone's own start sets for the driver, written before the
-        // module loads where the file is there already, and again after where
-        // the module is what makes it: the setting says the firmware
-        // filesystem is ready, and a driver that starts without it waits on
-        // one it is never told about.
-        let set = |path: &str, value: &str| -> Result<()> {
-            match fs::write(path, value) {
-                Ok(()) => Ok(()),
-                // Not there yet, or not on this phone at all: the driver
-                // starts without it, as it does in the phone's own system
-                // where the file is missing.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(e).with_context(|| format!("write {value} to {path}")),
-            }
-        };
-        for w in &cfg.writes {
-            set(&w.path, &w.value)?;
-        }
-        // The platform driver the module registers with is a module of its
-        // own here: it is loaded first, and the WLAN's module only once that
-        // driver has bound its device. Registered before the driver that
-        // calls into it is ready, the module is brought up by a state
-        // machine that has not finished starting, which this phone's kernel
-        // does not survive.
-        if let Err(e) = skyward_modules::load(modules, &["cnss2".to_string()]) {
-            skyward_sys::kmsg(&format!("the WLAN's platform driver is not a module here: {e:#}"))?;
-        }
-        wait_for_platform();
         for path in skyward_modules::load(modules, &cfg.modules)? {
             skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
         }
+        // What the phone's own start sets for the driver, in its order: the
+        // firmware's cold-boot calibration starts on fs_ready, and ON to the
+        // driver's own device is what makes it create the interface once the
+        // firmware answers. A setting the phone has no file for is passed
+        // over, as the phone's own start passes over what it has none of.
         for w in &cfg.writes {
-            set(&w.path, &w.value)?;
+            match fs::write(&w.path, &w.value) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    skyward_sys::kmsg(&format!("the phone has no {}, so {} is not written", w.path, w.value.trim()))?;
+                }
+                Err(e) => return Err(e).with_context(|| format!("write {} to {}", w.value.trim(), w.path)),
+            }
         }
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
@@ -671,26 +654,6 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         }
     }
     iface::set_up(&cfg.interface, true)
-}
-
-/// Wait until the platform driver the WLAN's module registers with has a
-/// device bound, and give up after a while rather than hold the page: a
-/// phone whose driver is built in, or whose device tree names none, is not
-/// waiting at all.
-fn wait_for_platform() {
-    let dir = Path::new("/sys/bus/platform/drivers/cnss2");
-    let bound = || match fs::read_dir(dir) {
-        Ok(entries) => entries.flatten().any(|e| e.file_type().map(|t| t.is_symlink()).unwrap_or(false)),
-        Err(_) => true,
-    };
-    let until = Instant::now() + Duration::from_secs(5);
-    while !bound() {
-        if Instant::now() >= until {
-            let _ = skyward_sys::kmsg("the WLAN's platform driver bound no device in 5 seconds");
-            return;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
 }
 
 /// Whether the phone has the platform device the WLAN's module starts
