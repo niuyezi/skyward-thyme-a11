@@ -410,6 +410,25 @@ fn export_logs(recovery: bool, kernel: bool, into: &Path, zone: &TimeZone) -> Re
     }
     if kernel {
         save("kernel.log", skyward_sys::kernel_log()?.as_bytes())?;
+        // What the kernel kept of a start that ended badly: a panic is left
+        // in pstore, which outlives the reboot, and it is the only account
+        // of what the kernel was doing when it stopped. A file that cannot
+        // be read is passed over: the rest of the logs are still worth
+        // having.
+        if let Ok(entries) = fs::read_dir("/sys/fs/pstore") {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                if let Ok(bytes) = fs::read(&path) {
+                    if !bytes.is_empty() {
+                        let name = format!("pstore-{}", entry.file_name().to_string_lossy());
+                        save(&name, &bytes)?;
+                    }
+                }
+            }
+        }
     }
     // What the port's properties say, for a computer that sees the files
     // over file transfer but not the phone over adb: which configuration
