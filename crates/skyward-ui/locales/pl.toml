@@ -606,6 +606,8 @@ avb = "Verified boot"
 users = "Użytkownicy"
 filesystems = "Systemy plików"
 
+browser = "Przeglądarka"
+browser_downloads = "Pobrane"
 [home]
 
 [skyward_update]
@@ -929,6 +931,7 @@ specs = "wszystkie parametry specyfikacja"
 license = "licencje licencja"
 fonts = "czcionki czcionka interfejsu"
 
+browser = "przegladarka web"
 [backup]
 contents = "Zawartość"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta i recovery"
@@ -1382,3 +1385,24 @@ none = "Brak plików do instalacji"
 no_usb_drive = "Brak dysku USB"
 connect_usb_drive = "Podłącz dysk USB przez OTG, aby zobaczyć tutaj jego pliki."
 usb_drive_format = "Użyj dysku USB sformatowanego jako FAT32 lub exFAT. {why}"
+
+[browser]
+checking = "Sprawdzanie środowiska przeglądarki"
+downloading = "Pobieranie środowiska przeglądarki ({done} / {total})"
+unpacking = "Rozpakowywanie środowiska przeglądarki ({done} / {total})"
+starting = "Uruchamianie przeglądarki"
+failed = "Błąd przeglądarki"
+url_hint = "Wpisz adres strony"
+go = "Otwórz"
+download_started = "Pobieranie {name}"
+download_finished = "Zapisano {name}"
+download_failed = "Błąd pobierania: {error}"
+download_cancelled = "Anulowano: {name}"
+downloads_empty = "Brak pobrań"
+downloads_empty_hint = "Pliki pobrane w przeglądarce pojawiają się tutaj i po odszyfrowaniu trafiają do /sdcard/Download/Skyward."
+downloads_open_folder = "Otwórz folder Pobrane"
+downloads_decrypt_hint = "Odszyfruj pamięć, aby zobaczyć pliki"
+downloads_clear = "Wyczyść ukończone"
+download_cancel = "Anuluj pobieranie"
+download_done = "Zapisano"
+download_state_cancelled = "Anulowano"

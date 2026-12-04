@@ -15,12 +15,13 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| **免电脑固化（双启动）** | 临时启动后，在「安装」页一键把 Recovery 写进当前槽 boot：用运行中的 ramdisk 现场重建镜像，保留原厂 kernel 与 header，重打 vbmeta 与 AVB footer。重启后正常进系统，音量上 + 电源键进 Recovery，两者共存于一个 boot 分区，全程不需要电脑 |
+| **免电脑固化（Recovery 与系统共存）** | 临时启动后，在「安装」页一键把 Recovery 写进当前槽 boot：用运行中的 ramdisk 现场重建镜像，保留原厂 kernel 与 header，重打 vbmeta 与 AVB footer。重启后正常进系统，音量上 + 电源键进 Recovery，两者共存于一个 boot 分区，全程不需要电脑 |
 | **无锁屏密码也能解密 Data** | MIUI 在没设密码时仍会写 spblob 并做 Gatekeeper 登记；这里补上 HAT（`default-password` 的三种 stretched 形态都试），CE key 被 KeyMint 硬件包裹时用 `Unwrap::Hardware` 兜底 |
 | **修补管理器的安全写回** | 支持 Magisk / Magisk Alpha / Kitsune 与 APatch / FolkPatch / Aster 六种分支；写回前检测 boot 里已有的管理器，拒绝叠加两种；KernelPatch 不再用 `kptools repack` 直接覆盖（会丢 AVB footer 导致 bootloader 回退槽位），改由 recovery 保留 ramdisk/header、只换 kernel 并重打 footer |
 | **boot-as-recovery 打包** | 一条命令把 Recovery 塞进 boot 镜像的 ramdisk，保留原厂分区大小与 footer 布局 |
 | **TWRP 底座临时启动** | 用 TWRP 的 ramdisk 做底座，绕过原厂 init 的版本校验，`fastboot boot` 直接进 Recovery |
-| **Wi-Fi 适配** | 固件按手机 fstab 从 modem 分区取（vfat + slotselect），驱动按 `modules.dep` 顺序加载，临时启动也换用原厂内核。已定位到芯片固件握手阶段：cnss2 下载完 `amss20.bin` 后等不到 FW ready，冷启动校准超时后按 `restart_level=SYSTEM` 重启整机，尚未解决 |
+| **Wi-Fi 适配** | 固件按手机 fstab 从 modem 分区取（vfat + slotselect），驱动按 `modules.dep` 顺序加载，临时启动也换用原厂内核。参照同机型可用的移植，还拉起 QRTR nameserver 与 CNSS daemon：4.19 内核上 QCA6390 的 QMI WLFW 服务要靠它们才能被发现，缺了它们固件启动后永不应答，cnss2 便按 `restart_level=SYSTEM` 重启整机。待真机验证 |
+| **内置浏览器** | 一个 WPE WebKit 跑在 chroot 沙箱里，以单独的 uid 与 recovery 隔开；运行时首次使用时下载并校验（约 40 MB），页面帧经共享内存送到界面，带地址栏、前进后退、刷新与下载管理。需要网络：Wi-Fi 连上或数据分区解密后可用 |
 
 ## 使用方法
 

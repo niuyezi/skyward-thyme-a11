@@ -596,6 +596,8 @@ avb = "Verified boot"
 users = "Nutzer"
 filesystems = "Dateisysteme"
 
+browser = "Browser"
+browser_downloads = "Downloads"
 [home]
 
 [skyward_update]
@@ -917,6 +919,7 @@ specs = "spezifikationen prozessor akku speicher"
 license = "lizenz lizenzen quelloffen"
 fonts = "schrift schriftart schriftarten"
 
+browser = "browser web"
 [backup]
 contents = "Inhalt"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta und recovery"
@@ -1368,3 +1371,24 @@ none = "Hier gibt es nichts zu installieren"
 no_usb_drive = "Kein USB-Stick"
 connect_usb_drive = "Schließe einen USB-Stick über OTG an, um seine Dateien hier zu sehen."
 usb_drive_format = "Nutze einen USB-Stick, der mit FAT32 oder exFAT formatiert ist. {why}"
+
+[browser]
+checking = "Browser-Laufzeit wird geprüft"
+downloading = "Browser-Laufzeit wird geladen ({done} / {total})"
+unpacking = "Browser-Laufzeit wird entpackt ({done} / {total})"
+starting = "Browser wird gestartet"
+failed = "Browser fehlgeschlagen"
+url_hint = "Webadresse eingeben"
+go = "Öffnen"
+download_started = "{name} wird geladen"
+download_finished = "{name} gespeichert"
+download_failed = "Download fehlgeschlagen: {error}"
+download_cancelled = "{name} abgebrochen"
+downloads_empty = "Noch keine Downloads"
+downloads_empty_hint = "Im Browser geladene Dateien erscheinen hier und werden nach dem Entschlüsseln unter /sdcard/Download/Skyward gespeichert."
+downloads_open_folder = "Download-Ordner öffnen"
+downloads_decrypt_hint = "Speicher entschlüsseln, um Dateien zu öffnen"
+downloads_clear = "Abgeschlossene leeren"
+download_cancel = "Download abbrechen"
+download_done = "Gespeichert"
+download_state_cancelled = "Abgebrochen"

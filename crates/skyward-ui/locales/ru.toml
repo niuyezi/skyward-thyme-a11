@@ -606,6 +606,8 @@ avb = "Verified boot"
 users = "Пользователи"
 filesystems = "Файловые системы"
 
+browser = "Браузер"
+browser_downloads = "Загрузки"
 [home]
 
 [skyward_update]
@@ -929,6 +931,7 @@ specs = "parametry kharakteristiki"
 license = "litsenziya licenziya"
 fonts = "shrift shrifty"
 
+browser = "brauzer web internet"
 [backup]
 contents = "Содержимое"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta и recovery"
@@ -1382,3 +1385,24 @@ none = "Здесь нечего устанавливать"
 no_usb_drive = "Нет USB-накопителя"
 connect_usb_drive = "Подключите USB-накопитель через OTG, чтобы увидеть здесь его файлы."
 usb_drive_format = "Используйте USB-накопитель, отформатированный в FAT32 или exFAT. {why}"
+
+[browser]
+checking = "Проверка среды браузера"
+downloading = "Загрузка среды браузера ({done} / {total})"
+unpacking = "Распаковка среды браузера ({done} / {total})"
+starting = "Запуск браузера"
+failed = "Ошибка запуска браузера"
+url_hint = "Введите адрес"
+go = "Открыть"
+download_started = "Загрузка {name}"
+download_finished = "Сохранено: {name}"
+download_failed = "Ошибка загрузки: {error}"
+download_cancelled = "Отменено: {name}"
+downloads_empty = "Загрузок пока нет"
+downloads_empty_hint = "Файлы, загруженные в браузере, отображаются здесь и сохраняются в /sdcard/Download/Skyward после расшифровки данных."
+downloads_open_folder = "Открыть папку загрузок"
+downloads_decrypt_hint = "Расшифруйте данные для просмотра файлов"
+downloads_clear = "Очистить завершённые"
+download_cancel = "Отменить загрузку"
+download_done = "Сохранено"
+download_state_cancelled = "Отменено"

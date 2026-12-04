@@ -601,6 +601,8 @@ avb = "Verified boot"
 users = "Usuarios"
 filesystems = "Sistemas de archivos"
 
+browser = "Navegador"
+browser_downloads = "Descargas"
 [home]
 
 [skyward_update]
@@ -923,6 +925,7 @@ specs = "especificaciones caracteristicas bateria procesador"
 license = "licencia licencias codigo abierto"
 fonts = "fuente fuentes tipografia letra"
 
+browser = "navegador web"
 [backup]
 contents = "Contenido"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta y recovery"
@@ -1375,3 +1378,24 @@ none = "Aquí no hay nada que instalar"
 no_usb_drive = "Sin unidad USB"
 connect_usb_drive = "Conecta una unidad USB por OTG para ver aquí sus archivos."
 usb_drive_format = "Usa una unidad USB con formato FAT32 o exFAT. {why}"
+
+[browser]
+checking = "Comprobando entorno del navegador"
+downloading = "Descargando entorno del navegador ({done} / {total})"
+unpacking = "Extrayendo entorno del navegador ({done} / {total})"
+starting = "Iniciando navegador"
+failed = "Error del navegador"
+url_hint = "Introduce una dirección"
+go = "Ir"
+download_started = "Descargando {name}"
+download_finished = "Guardado {name}"
+download_failed = "Error al descargar: {error}"
+download_cancelled = "Cancelado: {name}"
+downloads_empty = "Aún no hay descargas"
+downloads_empty_hint = "Los archivos descargados en el navegador aparecen aquí y se guardan en /sdcard/Download/Skyward cuando los datos están descifrados."
+downloads_open_folder = "Abrir carpeta de descargas"
+downloads_decrypt_hint = "Descifra el almacenamiento para ver los archivos"
+downloads_clear = "Limpiar completadas"
+download_cancel = "Cancelar descarga"
+download_done = "Guardado"
+download_state_cancelled = "Cancelado"

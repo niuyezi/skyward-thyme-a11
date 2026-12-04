@@ -34,6 +34,7 @@ use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
 mod act;
 mod backup;
+mod browser;
 mod decrypt;
 mod draw;
 mod entry;
@@ -62,6 +63,7 @@ mod wipe;
 mod wlan;
 
 pub use backup::*;
+pub use browser::*;
 pub use decrypt::*;
 pub use entry::*;
 pub use filesystem::*;
@@ -90,6 +92,11 @@ pub enum Screen {
     Wipe,
     /// Mounting and unmounting the slot's partitions.
     Mount,
+    /// The web: an address bar, the page the browser draws, and the keys
+    /// it is typed with.
+    Browser,
+    /// What the browser downloaded, and how far each download came.
+    BrowserDownloads,
     Install,
     /// A place's folders and the files in them that can be installed, to
     /// choose one.
@@ -248,6 +255,23 @@ pub enum Action {
     Slider(Slider),
     /// Mount or unmount the mount page's partition at this index.
     MountToggle(usize),
+    /// The browser's back and forward, its reload, its address bar, and the
+    /// keys a page is typed into it with.
+    BrowserBack,
+    BrowserForward,
+    BrowserReload,
+    BrowserEditUrl,
+    BrowserKeyboard,
+    /// Try the browser's runtime again, after it did not start.
+    BrowserRetry,
+    /// A touch on the page the browser draws, which is passed to it.
+    BrowserViewport,
+    /// Stop this download.
+    BrowserCancelDownload(u32),
+    /// Take the downloads that have ended off the list.
+    BrowserClearDownloads,
+    /// Open the folder the browser saves what it downloads into.
+    BrowserOpenDownloadsDir,
     /// A swipe-to-confirm track; dragging the knob to the far end confirms.
     Confirm(Confirm),
     /// The pattern grid on the unlock page.
@@ -438,6 +462,14 @@ pub enum Effect {
     FileTransfer(bool),
     /// Start receiving a package over USB.
     Sideload,
+    /// Start the browser: its runtime checked, downloaded and unpacked,
+    /// then its page brought up. What it tells comes as
+    /// [`App::browser_phase`] and its like.
+    StartBrowser,
+    /// Leave the browser, stopping it and the downloads it has under way.
+    StopBrowser,
+    /// What the browser is asked to do with the page it shows.
+    Browser(BrowserCmd),
     /// Start installing the file at this path from the top of a place,
     /// telling how it goes as [`Effect::Sideload`] does.
     InstallFile(Place, String),
@@ -620,6 +652,9 @@ enum Drag {
     /// the editor's text, `carry` being the part of a row not yet scrolled.
     History { last: f32, carry: f32, pitch: f32 },
     Pattern,
+    /// Dragging over the page the browser draws: the rectangle it fills,
+    /// and where the finger last was in the page's own coordinates.
+    BrowserView { rect: Rect, last: (i32, i32) },
     /// A finger that landed just after the panel lit; nothing it does
     /// counts until it lifts.
     Waking,

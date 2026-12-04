@@ -90,6 +90,11 @@ impl App {
         let left = self.screen();
         match left {
             Screen::Mount => self.state.mount_failure = None,
+            // Leaving the browser stops it, and what it has under way.
+            Screen::Browser => {
+                self.state.browser.reset_session();
+                fx.push(Effect::StopBrowser);
+            }
             // A slot picked and not switched to is put down.
             Screen::Slot => self.state.next_slot = None,
             Screen::Files => {
@@ -273,6 +278,16 @@ impl App {
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Avb => vec![Effect::ReadAvb],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
+            Screen::Browser => {
+                self.state.browser.editing_url = false;
+                self.state.browser.web_keyboard = false;
+                if matches!(self.state.browser.phase, BrowserPhase::Idle | BrowserPhase::Failed(_)) {
+                    self.state.browser.phase = BrowserPhase::Checking;
+                    vec![Effect::StartBrowser]
+                } else {
+                    Vec::new()
+                }
+            }
             Screen::Restore => vec![self.find_backups()],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],

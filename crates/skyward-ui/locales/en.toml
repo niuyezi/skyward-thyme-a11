@@ -677,6 +677,8 @@ avb = "Verified boot"
 users = "Users"
 filesystems = "Filesystems"
 
+browser = "Browser"
+browser_downloads = "Downloads"
 [home]
 # Under the word that the second system did not start.
 
@@ -1037,6 +1039,7 @@ license = "license gpl"
 fonts = "font misans kirkmono"
 
 # The backup page: what to take, where it goes, and how.
+browser = "browser web webkit http"
 [backup]
 contents = "Contents"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta and recovery"
@@ -1532,3 +1535,24 @@ none = "Nothing here to install"
 no_usb_drive = "No USB drive"
 connect_usb_drive = "Connect a USB drive through OTG to see its files here."
 usb_drive_format = "Use a USB drive formatted as FAT32 or exFAT. {why}"
+
+[browser]
+checking = "Checking browser runtime"
+downloading = "Downloading browser runtime ({done} / {total})"
+unpacking = "Unpacking browser runtime ({done} / {total})"
+starting = "Starting browser"
+failed = "Browser failed"
+url_hint = "Enter web address"
+go = "Go"
+download_started = "Downloading {name}"
+download_finished = "Saved {name}"
+download_failed = "Download failed: {error}"
+download_cancelled = "Cancelled {name}"
+downloads_empty = "No downloads yet"
+downloads_empty_hint = "Files downloaded in the browser appear here and are saved in /sdcard/Download/Skyward when data is decrypted."
+downloads_open_folder = "Open Downloads folder"
+downloads_decrypt_hint = "Decrypt storage to view saved files"
+downloads_clear = "Clear completed"
+download_cancel = "Cancel download"
+download_done = "Saved"
+download_state_cancelled = "Cancelled"

@@ -601,6 +601,8 @@ avb = "Verified boot"
 users = "Utilisateurs"
 filesystems = "Systèmes de fichiers"
 
+browser = "Navigateur"
+browser_downloads = "Téléchargements"
 [home]
 
 [skyward_update]
@@ -923,6 +925,7 @@ specs = "specifications caracteristiques materiel"
 license = "licence libre"
 fonts = "police polices typographie"
 
+browser = "navigateur web"
 [backup]
 contents = "Contenu"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta et recovery"
@@ -1375,3 +1378,24 @@ none = "Rien à installer ici"
 no_usb_drive = "Aucune clé USB"
 connect_usb_drive = "Connectez une clé USB via OTG pour voir ses fichiers ici."
 usb_drive_format = "Utilisez une clé USB formatée en FAT32 ou exFAT. {why}"
+
+[browser]
+checking = "Vérification du moteur navigateur"
+downloading = "Téléchargement du moteur navigateur ({done} / {total})"
+unpacking = "Extraction du moteur navigateur ({done} / {total})"
+starting = "Démarrage du navigateur"
+failed = "Échec du navigateur"
+url_hint = "Saisir une adresse web"
+go = "Aller"
+download_started = "Téléchargement de {name}"
+download_finished = "Enregistré : {name}"
+download_failed = "Échec du téléchargement : {error}"
+download_cancelled = "Annulé : {name}"
+downloads_empty = "Aucun téléchargement"
+downloads_empty_hint = "Les fichiers téléchargés dans le navigateur apparaissent ici et sont enregistrés dans /sdcard/Download/Skyward une fois les données déchiffrées."
+downloads_open_folder = "Ouvrir le dossier Téléchargements"
+downloads_decrypt_hint = "Déchiffrez les données pour ouvrir les fichiers"
+downloads_clear = "Effacer les terminés"
+download_cancel = "Annuler le téléchargement"
+download_done = "Enregistré"
+download_state_cancelled = "Annulé"

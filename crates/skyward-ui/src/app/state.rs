@@ -176,6 +176,9 @@ pub struct State {
     /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
     /// recovery does not bring up.
     pub wlan: Option<Wlan>,
+    /// The browser: how far its runtime has come, the page it shows, the
+    /// address typed, and what it downloaded.
+    pub browser: BrowserState,
     /// The WLAN is shown but cannot be turned on, as the configuration
     /// marks it: the page says so instead of starting anything.
     pub wlan_disabled: bool,
@@ -279,6 +282,7 @@ impl Default for State {
             part_work: None,
             update: Standing::None,
             wlan: None,
+            browser: BrowserState::default(),
             wlan_disabled: false,
             joining: None,
             details: None,

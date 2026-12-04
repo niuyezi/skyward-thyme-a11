@@ -1,4 +1,5 @@
 use crate::backup;
+use crate::browser;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
 use crate::haptics::Haptics;
@@ -1293,6 +1294,8 @@ struct Pages<'a> {
     /// the kernel took up again as the snapshots were mapped, or one started
     /// on the update page.
     merger: Option<merge::Merger>,
+    /// The sandboxed browser, up while its page is open.
+    browser: Option<browser::Worker>,
     /// The boot image rebuilt around this recovery's ramdisk, on a thread
     /// of its own: reading a 192 MiB boot partition and writing the image
     /// back takes long enough that doing it in the loop leaves the page
@@ -1519,6 +1522,7 @@ impl<'a> Pages<'a> {
             relabeler: None,
             backuper: None,
             merger: None,
+            browser: None,
             refitter: None,
             refit_given_up: false,
             servers: Arc::new(Mutex::new(Vec::new())),
@@ -1692,6 +1696,7 @@ impl<'a> Pages<'a> {
         self.parts_told(now)?;
         self.backup_told(now);
         self.merge_told(now)?;
+        self.browser_told(now);
         self.refit_told(now)?;
         self.wlan_told()?;
         self.keep_settings(now)?;
@@ -1893,6 +1898,9 @@ impl<'a> Pages<'a> {
         if let Some(u) = &self.skyward_updater {
             fds.push(u.fd());
         }
+        if let Some(b) = &self.browser {
+            fds.push(b.fd());
+        }
         if let Some(r) = &self.refitter {
             fds.push(r.fd());
         }
@@ -1907,6 +1915,7 @@ impl<'a> Pages<'a> {
     /// USB port, whose adb and file transfer stay up.
     fn may_sleep(&self) -> Result<bool> {
         let busy = self.installer.is_some()
+            || self.browser.is_some()
             || self.refitter.is_some()
             || self.eraser.is_some()
             || self.worker.is_some()
@@ -2271,6 +2280,50 @@ impl Pages<'_> {
     /// laid out on a thread of its own so the page stays live; once it is
     /// there the installer is opened on it, as it is for any other image
     /// picked to be written into the boot partition.
+    /// What the browser tells: how far its runtime has come, the page it
+    /// draws, where it went, and what it downloaded.
+    fn browser_told(&mut self, now: u64) {
+        let Some(b) = &self.browser else { return };
+        let mut stop_worker = false;
+        let mut latest_frame = None;
+        for ev in b.events() {
+            match ev {
+                browser::Event::Phase(phase) => self.app.browser_phase(phase),
+                browser::Event::Status { progress, can_back, can_forward, uri, error } => {
+                    if let Some(msg) = &error {
+                        self.app.report(msg, now);
+                    }
+                    self.app.browser_status(progress, can_back, can_forward, uri, error);
+                }
+                browser::Event::Frame(rgba) => {
+                    if let Some(skipped) = latest_frame.replace(rgba) {
+                        b.recycle(skipped);
+                    }
+                }
+                browser::Event::Keyboard(show) => self.app.browser_keyboard(show),
+                browser::Event::DownloadStarted { id, name } => self.app.browser_download_started(id, &name, now),
+                browser::Event::DownloadProgress { id, name, percent, received_kib, total_kib } => {
+                    self.app.browser_download_progress(id, &name, percent, received_kib, total_kib);
+                }
+                browser::Event::DownloadFinished { id, name } => self.app.browser_download_finished(id, &name, now),
+                browser::Event::DownloadFailed { id, error } => self.app.browser_download_failed(id, &error, now),
+                browser::Event::DownloadCancelled { id, name } => self.app.browser_download_cancelled(id, &name, now),
+                browser::Event::Failed(why) => {
+                    self.app.browser_failed(why);
+                    stop_worker = true;
+                }
+            }
+        }
+        if let Some(rgba) = latest_frame
+            && let Some(old) = self.app.browser_frame(rgba)
+        {
+            b.recycle(old);
+        }
+        if stop_worker {
+            self.browser = None;
+        }
+    }
+
     fn refit_told(&mut self, now: u64) -> Result<()> {
         // Taken out before the worker is let go, so the field is free to
         // be cleared below.
@@ -2718,6 +2771,20 @@ impl Pages<'_> {
                 self.installer.as_ref().context("no installer holds an image")?.flash(partition, pick.slots(place, slot));
             }
             Effect::Cancel => self.cancel_install(now)?,
+            Effect::StartBrowser => {
+                self.browser = None;
+                let data_open = self.app.state.data.storage_open();
+                match browser::Worker::start(data_open, self.servers.clone()) {
+                    Ok(w) => self.browser = Some(w),
+                    Err(e) => self.app.browser_failed(format!("{e:#}")),
+                }
+            }
+            Effect::StopBrowser => self.browser = None,
+            Effect::Browser(cmd) => {
+                if let Some(b) = &self.browser {
+                    b.send(cmd);
+                }
+            }
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
             Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
             Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),

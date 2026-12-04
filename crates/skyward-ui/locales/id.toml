@@ -591,6 +591,8 @@ avb = "Verified boot"
 users = "Pengguna"
 filesystems = "Sistem file"
 
+browser = "Peramban"
+browser_downloads = "Unduhan"
 [home]
 
 [skyward_update]
@@ -911,6 +913,7 @@ specs = "spesifikasi spek semua"
 license = "lisensi sumber terbuka"
 fonts = "huruf antarmuka tampilan"
 
+browser = "peramban browser web"
 [backup]
 contents = "Isi"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta, dan recovery"
@@ -1361,3 +1364,24 @@ none = "Tidak ada yang dapat diinstal di sini"
 no_usb_drive = "Tidak ada drive USB"
 connect_usb_drive = "Hubungkan drive USB melalui OTG untuk melihat filenya di sini."
 usb_drive_format = "Gunakan drive USB berformat FAT32 atau exFAT. {why}"
+
+[browser]
+checking = "Memeriksa runtime peramban"
+downloading = "Mengunduh runtime peramban ({done} / {total})"
+unpacking = "Mengekstrak runtime peramban ({done} / {total})"
+starting = "Memulai peramban"
+failed = "Peramban gagal"
+url_hint = "Masukkan alamat web"
+go = "Buka"
+download_started = "Mengunduh {name}"
+download_finished = "Tersimpan {name}"
+download_failed = "Unduhan gagal: {error}"
+download_cancelled = "Dibatalkan: {name}"
+downloads_empty = "Belum ada unduhan"
+downloads_empty_hint = "Berkas yang diunduh di peramban muncul di sini dan disimpan ke /sdcard/Download/Skyward saat data terbuka."
+downloads_open_folder = "Buka folder Unduhan"
+downloads_decrypt_hint = "Dekripsi penyimpanan untuk membuka berkas"
+downloads_clear = "Hapus yang selesai"
+download_cancel = "Batalkan unduhan"
+download_done = "Tersimpan"
+download_state_cancelled = "Dibatalkan"

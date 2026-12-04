@@ -596,6 +596,8 @@ avb = "Verified boot"
 users = "Người dùng"
 filesystems = "Hệ thống tệp"
 
+browser = "Trình duyệt"
+browser_downloads = "Tệp đã tải"
 [home]
 
 [skyward_update]
@@ -917,6 +919,7 @@ specs = "thongso thong so tatca"
 license = "giayphep giay phep nguonmo"
 fonts = "phongchu phong chu"
 
+browser = "trinhduyet trinh duyet web"
 [backup]
 contents = "Nội dung"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta và recovery"
@@ -1368,3 +1371,24 @@ none = "Không có gì để cài ở đây"
 no_usb_drive = "Không có ổ USB"
 connect_usb_drive = "Kết nối ổ USB qua OTG để xem các tệp của nó tại đây."
 usb_drive_format = "Hãy dùng ổ USB định dạng FAT32 hoặc exFAT. {why}"
+
+[browser]
+checking = "Đang kiểm tra môi trường trình duyệt"
+downloading = "Đang tải môi trường trình duyệt ({done} / {total})"
+unpacking = "Đang giải nén môi trường trình duyệt ({done} / {total})"
+starting = "Đang khởi động trình duyệt"
+failed = "Trình duyệt lỗi"
+url_hint = "Nhập địa chỉ web"
+go = "Đi"
+download_started = "Đang tải {name}"
+download_finished = "Đã lưu {name}"
+download_failed = "Tải xuống thất bại: {error}"
+download_cancelled = "Đã hủy: {name}"
+downloads_empty = "Chưa có tệp tải xuống"
+downloads_empty_hint = "Tệp tải xuống trong trình duyệt sẽ hiển thị tại đây và được lưu vào /sdcard/Download/Skyward khi dữ liệu đã được giải mã."
+downloads_open_folder = "Mở thư mục Tải xuống"
+downloads_decrypt_hint = "Giải mã bộ nhớ để xem tệp đã lưu"
+downloads_clear = "Xóa mục đã xong"
+download_cancel = "Hủy tải xuống"
+download_done = "Đã lưu"
+download_state_cancelled = "Đã hủy"
