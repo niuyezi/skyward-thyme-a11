@@ -60,17 +60,12 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
-      - name: Build the second system's first program, static
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
       - name: Build the packer
         run: cargo build --release -p skyward-pack
       - name: Gather them
         run: |
           mkdir tools
           cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
-          cp target/system-init/aarch64-linux-android/release/system-init tools/
       - uses: actions/upload-artifact@v7
         with:
           name: thyme-tools
@@ -164,7 +159,7 @@ jobs:
           # in Skyward. It is not published; it is only built so the tempboot
           # that follows can carry its ramdisk to make itself permanent from
           # inside, and it is kept out of out/ so only one file ships.
-          say tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg             --partition boot             --tight             --out "work/boot.img"
+          say tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg             --partition boot             --tight             --out "work/boot.img"
           # The one image a user runs: a start from memory on the third-party
           # base whose init brings it up in the recovery from `fastboot boot`
           # with no key held and no misc write. It carries the ramdisk the
@@ -173,7 +168,7 @@ jobs:
           # a start from memory made permanent with no second kernel, no
           # computer and no second file to choose between.
           image="skyward-$version-thyme"
-          say tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --system-init tools/system-init             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg             --partition boot             --embed "work/boot.img"             --out "out/$image.img"
+          say tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg             --partition boot             --embed "work/boot.img"             --out "out/$image.img"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Check the image can be read back
@@ -185,7 +180,7 @@ jobs:
           echo "--- footer ---"
           tail -c 64 "out/$IMAGE.img" | head -c 4; echo
           echo "--- Skyward replaced the recovery program ---"
-          tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml|skyward/system-init'
+          tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml'
           echo "--- carries the boot partition's own ramdisk? (1 = yes) ---"
           tools/skyward-pack list "out/$IMAGE.img" | grep -c final-ramdisk.cpio.gz || true
           ls -l "out/$IMAGE.img"

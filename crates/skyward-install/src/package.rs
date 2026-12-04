@@ -28,8 +28,6 @@ pub enum Package {
     Image(Image),
     /// A zip that installs itself by running the script inside it.
     Script,
-    /// A system to install beside the installed one.
-    System(skyward_systems::package::Contents),
     Unknown,
 }
 
@@ -91,9 +89,6 @@ pub fn identify<R: Read + Seek>(mut file: R) -> Result<Package> {
     let mut zip = ZipArchive::new(file).context("read the zip directory")?;
     if zip.index_for_name(PAYLOAD).is_some() {
         return update(&mut zip).map(Package::Update);
-    }
-    if skyward_systems::package::is_system(&zip) {
-        return skyward_systems::package::read(&mut zip).map(Package::System);
     }
     if zip.index_for_name(UPDATE_BINARY).is_some() {
         return Ok(Package::Script);

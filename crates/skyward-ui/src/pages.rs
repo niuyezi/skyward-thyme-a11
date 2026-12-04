@@ -1,8 +1,8 @@
 use crate::app::{
     Action, Avb, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
-    Screen, ScriptBar, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    Screen, ScriptBar, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -17,13 +17,12 @@ use crate::term::{self, Term};
 use crate::texts;
 use crate::theme::Theme;
 use crate::icons::{self, Icon};
-use crate::widgets::{self, Caption, Detail, Fact, Outline, Row, Spec, SystemCard, SystemMark, Tone, Trail};
+use crate::widgets::{self, Caption, Detail, Fact, Outline, Row, Spec, Tone, Trail};
 use skyward_info::{DeviceInfo, VERSION};
 use skyward_install::{Outcome, Place as FlashPlace, Reflash, Refusal, Stage};
 use skyward_net::download::Progress;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Network, Power, Stage as Joining};
-use skyward_systems::{Held, Who};
 use skyward_vab::{Slot, Standing};
 use std::path::Path;
 
@@ -99,7 +98,6 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::License => license(cx),
         Screen::FontLicense => font_license(cx),
         Screen::Slot => slot(cx),
-        Screen::Systems => systems(cx),
         Screen::Fastboot => fastboot(cx),
         Screen::Erase => erase(cx),
         Screen::CantStart => cant_start(cx),
@@ -141,9 +139,6 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
             Some(false) => (confirm::TURN_ON, false),
             None => (confirm::TURN_OFF, true),
         },
-        Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
-        Confirm::RemoveSystem => (confirm::REMOVE, true),
-        Confirm::InstallSystem => (confirm::INSTALL, false),
     };
     (s.lang.pick(label), danger)
 }
@@ -241,32 +236,17 @@ pub fn home(cx: &Ctx) -> Frame {
         rows.push(Row::new(title).icon(ORANGE, Icon::Power).subtitle(note).trail(Trail::Arrow));
         opens.push(Some(Action::Open(Screen::Slot)));
     }
-    if cx.state.system_notice.is_some() {
-        let why = l.pick(texts::home::TAP_TO_SEE_WHY);
-        rows.push(Row::new(l.pick(texts::systems::SECOND_FAILED)).icon(RED, Icon::Systems).subtitle(why).trail(Trail::Arrow));
-        opens.push(Some(Action::Open(Screen::Systems)));
-    }
     let card = widgets::device_card(&mut c, t, f, y, &i.model, &sub, &rows);
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
     out.extend(card.rows[1..].iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));
     y = card.bottom + t.m.card_gap;
     // On a phone whose WLAN the recovery brings up, the WLAN comes first
-    // under the device, as on the stock settings home; with it, where the
-    // phone can hold a second system, the two systems.
+    // under the device, as on the stock settings home.
     let mut rows = Vec::new();
     let mut opens = Vec::new();
     if let Some(w) = &cx.state.wlan {
         rows.push(Row::new(l.pick(texts::page::WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Value(fmt::wlan_value(l, w))));
         opens.push(Action::Open(Screen::Wlan));
-    }
-    let starts = systems_value(cx);
-    if cx.state.offers(Screen::Systems) {
-        let row = Row::new(l.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems);
-        rows.push(match &starts {
-            Some(value) => row.trail(Trail::Value(value)),
-            None => row,
-        });
-        opens.push(Action::Open(Screen::Systems));
     }
     if !rows.is_empty() {
         let first = widgets::list(&mut c, t, f, y, &rows);
@@ -305,20 +285,6 @@ pub fn home(cx: &Ctx) -> Frame {
     // away.
     let height = fitted(t, system.bottom).max(t.m.h + fold.span.ceil() as u32);
     Frame { back: false, fold: Some(fold), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
-}
-
-/// What the home page says beside its entry to the systems: the one that
-/// starts, where a second system is installed, once they are read.
-fn systems_value(cx: &Ctx) -> Option<String> {
-    let l = cx.state.lang;
-    match &cx.state.systems {
-        Some(Ok(systems)) => Some(match (&systems.other, starting(systems)) {
-            (None, _) => l.pick(texts::home::NO_SECOND_SYSTEM).into(),
-            (Some(_), Who::Installed) => systems.installed.name.clone(),
-            (Some(other), Who::Other) => other.name.clone(),
-        }),
-        _ => None,
-    }
 }
 
 /// What the advanced page says beside its system update entry: a download
@@ -843,11 +809,7 @@ pub fn install(cx: &Ctx) -> Frame {
         actions.push(Action::InstallSelf);
     }
     let mut out = hits(&methods.rows[methods.rows.len() - actions.len()..], &actions);
-    // A phone that can hold a second system installs one from here too.
-    let what = l.pick(match cx.state.dual_boot {
-        true => texts::install::WHAT_WITH_SECOND_SYSTEM,
-        false => texts::install::WHAT,
-    });
+    let what = l.pick(texts::install::WHAT);
     let y = widgets::footnote(&mut c, t, f, methods.bottom, what);
     let y = widgets::section(&mut c, t, f, y, l.pick(texts::common::OPTIONS));
     let check = Row::new(l.pick(texts::install::VERIFY_SIGNATURES)).trail(Trail::Switch(cx.state.check_signature));
@@ -940,33 +902,10 @@ fn update_stage(l: Lang, stage: Option<&Stage>) -> (String, Option<f32>) {
         }
         Some(Stage::Finishing) => (l.pick(texts::installing::UPDATE_FINISHING).into(), None),
         Some(Stage::Reflashing { done, total }) => (l.pick(texts::installing::REFLASHING).into(), Some(*done as f32 / *total as f32)),
-        Some(
-            Stage::Resizing | Stage::Flashing { .. } | Stage::Script { .. } | Stage::Signature { .. } | Stage::Allocating { .. } | Stage::Root { .. } | Stage::Storing,
-        )
+        Some(Stage::Resizing | Stage::Flashing { .. } | Stage::Script { .. } | Stage::Signature { .. })
         | None => {
             (l.pick(texts::installing::GETTING_READY).into(), None)
         }
-    }
-}
-
-/// Where installing a system beside the installed one stands, and the share
-/// of its step done when known.
-fn system_stage(l: Lang, stage: Option<&Stage>) -> (String, Option<f32>) {
-    match stage {
-        Some(Stage::Allocating { done, total }) => {
-            let s = share(*done, *total);
-            (texts::installing::system_allocating(l, percent(s)), Some(s))
-        }
-        Some(Stage::Root { done, total }) => {
-            let s = share(*done, *total);
-            let said = match done * 2 <= *total {
-                true => texts::installing::system_writing(l, percent(s)),
-                false => texts::installing::system_verifying(l, percent(s)),
-            };
-            (said, Some(s))
-        }
-        Some(Stage::Storing) => (l.pick(texts::installing::SYSTEM_STORING).into(), None),
-        _ => (l.pick(texts::installing::GETTING_READY).into(), None),
     }
 }
 
@@ -1216,34 +1155,6 @@ pub fn installing(cx: &Ctx) -> Frame {
             });
             widgets::footnote(&mut c, t, f, y, keep)
         }
-        Install::SystemChoosing(choice) => {
-            let detail = texts::installing::as_second_system(l, &choice.version);
-            let y = widgets::list(&mut c, t, f, top, &[standing(&choice.name, PURPLE, Icon::Systems, &detail)]).bottom;
-            let y = widgets::section(&mut c, t, f, y, l.pick(texts::installing::ROOM));
-            let sizes: Vec<String> = choice.sizes.iter().map(|&b| fmt::bytes(b)).collect();
-            let least = l.pick(texts::installing::LEAST_ROOM);
-            let rows: Vec<Row> = sizes
-                .iter()
-                .enumerate()
-                .map(|(k, size)| {
-                    let row = Row::new(size).trail(Trail::Check(k == choice.size));
-                    if k == 0 { row.subtitle(least) } else { row }
-                })
-                .collect();
-            let list = widgets::list(&mut c, t, f, y, &rows);
-            let picks: Vec<Action> = (0..choice.sizes.len()).map(Action::SystemSize).collect();
-            out.extend(hits(&list.rows, &picks));
-            let y = widgets::footnote(&mut c, t, f, list.bottom, l.pick(texts::installing::ROOM_NOTE));
-            let (label, danger) = confirm_label(Confirm::InstallSystem, cx.state);
-            let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
-            out.push(Hit { rect: track, action: Action::Confirm(Confirm::InstallSystem) });
-            widgets::footnote(&mut c, t, f, track.y + track.h, l.pick(texts::installing::CANCEL_WRITES_NOTHING))
-        }
-        Install::Systeming { name, stage } => {
-            let (detail, done) = system_stage(l, stage.as_ref());
-            let y = widgets::progress_card(&mut c, t, f, top, &texts::installing::named(l, name), &detail, done);
-            widgets::footnote(&mut c, t, f, y, until_installed(l, s.source))
-        }
         Install::ConfirmingScript => {
             let name = s.package_name.as_deref().unwrap_or(l.pick(texts::installing::FLASHABLE_ZIP));
             let detail = l.pick(texts::installing::SCRIPT_WARNING);
@@ -1366,13 +1277,6 @@ fn finished(
             let y = reflashed(c, cx, next.bottom);
             let y = afterwards_of(c, cx, y, true);
             script_output(c, cx, y, rows)
-        }
-        Outcome::SystemInstalled { name } => {
-            let detail = installed::second_system(l, name);
-            let y = widgets::list(c, t, f, top, &[standing(done, GREEN, Icon::Systems, &detail)]).bottom;
-            let next = widgets::list(c, t, f, y + gap, &[Row::new(l.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems)]);
-            out.extend(hits(&next.rows, &[Action::Open(Screen::Systems)]));
-            afterwards_of(c, cx, next.bottom, true)
         }
         Outcome::Cancelled => {
             let y = widgets::list(c, t, f, top, &[standing(l.pick(installed::CANCELLED), SLATE, Icon::Install, nothing_written)]).bottom;
@@ -3255,130 +3159,6 @@ pub fn slot(cx: &Ctx) -> Frame {
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Slot) });
     Frame::new(t, c, out, title, top)
-}
-
-/// The two systems as big cards one over the other, laid out as the boot
-/// slot page lays out its slots: the main system, in the phone's own
-/// partitions, and the second, whose files lie in the data partition, or
-/// the place to install one, the one that starts next checked. Picking the
-/// other and swiping writes its boot images into the slot that starts
-/// next, and restarts into it. Under them, the second system, and removing
-/// it.
-pub fn systems(cx: &Ctx) -> Frame {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let mut c = long_page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let title = l.pick(texts::page::DUAL_BOOT);
-    // While the boot partitions are written, or the second system removed,
-    // the page only says so: of a switch the system asked for, perhaps
-    // before the systems are read.
-    if let Some(work) = s.systems_work {
-        let (heading, detail) = match work {
-            SystemsWork::Switching(to) => {
-                let name = match (&s.systems, to) {
-                    (Some(Ok(systems)), Who::Installed) => Some(systems.installed.name.as_str()),
-                    (Some(Ok(systems)), Who::Other) => systems.other.as_ref().map(|o| o.name.as_str()),
-                    _ => None,
-                };
-                let heading = match name {
-                    Some(name) => texts::systems::switching_to(l, name),
-                    None => l.pick(texts::systems::SWITCHING).to_string(),
-                };
-                (heading, l.pick(texts::systems::WRITING_BOOT_IMAGES))
-            }
-            SystemsWork::Removing => (l.pick(texts::systems::REMOVING).to_string(), l.pick(texts::systems::GIVING_ROOM_BACK)),
-        };
-        let y = widgets::progress_card(&mut c, t, f, top, &heading, detail, None);
-        let y = widgets::footnote(&mut c, t, f, y, l.pick(texts::systems::KEEP_POWER));
-        return Frame::new(t, fit(c, t, y), out, title, top);
-    }
-    let systems = match &s.systems {
-        Some(Ok(systems)) => systems,
-        Some(Err(why)) => {
-            let list = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::systems::UNREADABLE)).trail(Trail::None)]);
-            let y = widgets::footnote(&mut c, t, f, list.bottom, why);
-            return Frame::new(t, fit(c, t, y), out, title, top);
-        }
-        None => return Frame::new(t, fit(c, t, top), out, title, top),
-    };
-    let starts = starting(systems);
-    let chosen = s.system_pick.unwrap_or(starts);
-    let second_role = l.pick(texts::systems::SECOND);
-    // Boot partitions that hold a second system's image nothing is kept of
-    // start neither system the page knows.
-    let main = SystemCard {
-        role: l.pick(texts::systems::MAIN),
-        name: &systems.installed.name,
-        detail: systems.installed.version.as_deref().unwrap_or_default(),
-        mark: SystemMark::Check(chosen == Who::Installed && systems.held != Held::Unrecorded),
-    };
-    let second = match &systems.other {
-        Some(other) => SystemCard { role: second_role, name: &other.name, detail: &other.version, mark: SystemMark::Check(chosen == Who::Other) },
-        None => SystemCard {
-            role: second_role,
-            name: l.pick(texts::systems::INSTALL),
-            detail: l.pick(texts::systems::CHOOSE_PACKAGE),
-            mark: SystemMark::Opens,
-        },
-    };
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::reboot::NEXT_BOOT));
-    let shown = widgets::system_cards(&mut c, t, f, y, &[main, second]);
-    let second_opens = match systems.other {
-        Some(_) => Action::PickSystem(Who::Other),
-        None => Action::Open(Screen::Install),
-    };
-    out.extend(hits(&shown.rows, &[Action::PickSystem(Who::Installed), second_opens]));
-    let mut y = shown.bottom + t.m.dp(12.0);
-    if let Some(why) = &s.system_notice {
-        y = widgets::info_card(&mut c, t, f, y, &[(l.pick(texts::systems::SECOND_FAILED), why.clone())]);
-    }
-    if chosen != starts {
-        match (chosen, fmt::snapshot_system_note(l, &i.snapshot)) {
-            (Who::Other, Some(note)) => y = widgets::footnote(&mut c, t, f, y, note),
-            _ => {
-                let (label, danger) = confirm_label(Confirm::SwitchSystem, s);
-                let track = widgets::confirm(&mut c, t, f, y + t.m.dp(12.0), label, danger, s.confirm);
-                out.push(Hit { rect: track, action: Action::Confirm(Confirm::SwitchSystem) });
-                y = track.y + track.h;
-            }
-        }
-    }
-    y = widgets::footnote(&mut c, t, f, y, l.pick(texts::systems::WHAT));
-    match systems.held {
-        Held::Recorded => {}
-        Held::Rewritten => y = widgets::footnote(&mut c, t, f, y, l.pick(texts::systems::REWRITTEN)),
-        Held::Unrecorded => y = widgets::footnote(&mut c, t, f, y, l.pick(texts::systems::UNRECORDED)),
-    }
-    if systems.other.is_some() && systems.changed {
-        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::systems::CHANGED));
-    }
-    if let Some(other) = &systems.other {
-        y = widgets::section(&mut c, t, f, y, second_role);
-        let size = fmt::bytes(other.size);
-        let facts = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::systems::SPACE_USED)).trail(Trail::Text(&size))]);
-        let mounted = matches!(s.data, Data::Open | Data::Locked { .. });
-        let remove = Row::new(l.pick(texts::systems::REMOVE)).tint(t.pal.danger);
-        let (remove, act) = match mounted {
-            true => (remove.trail(Trail::None), Action::AskDelete),
-            false => (remove.subtitle(l.pick(texts::decrypt::NEEDED)), Action::Open(Screen::Decrypt)),
-        };
-        let removing = widgets::list(&mut c, t, f, facts.bottom + t.m.card_gap, &[remove]);
-        out.extend(hits(&removing.rows, &[act]));
-        y = removing.bottom;
-        if s.asking_delete && mounted {
-            let ask = l.pick(match starts {
-                Who::Other => texts::systems::ASK_REMOVE_RUNNING,
-                Who::Installed => texts::systems::ASK_REMOVE,
-            });
-            let y2 = widgets::footnote(&mut c, t, f, y, ask);
-            let (label, danger) = confirm_label(Confirm::RemoveSystem, s);
-            let track = widgets::confirm(&mut c, t, f, y2 + t.m.dp(24.0), label, danger, s.confirm);
-            out.push(Hit { rect: track, action: Action::Confirm(Confirm::RemoveSystem) });
-            y = track.y + track.h;
-        }
-    }
-    Frame::new(t, fit(c, t, y), out, title, top)
 }
 
 /// The phone's own fastbootd serving the computer: whether it runs, how far

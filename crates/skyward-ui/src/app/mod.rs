@@ -30,7 +30,6 @@ use skyward_net::github::{Build, Newest};
 use skyward_net::release::{Release, Unanswered};
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Joined, Network, Power, Stage as Joining, Traffic, Wlan};
-use skyward_systems::{Overview, Who};
 use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
 mod act;
@@ -54,7 +53,7 @@ mod relabel;
 mod scroll;
 mod skyward;
 mod state;
-mod systems;
+mod slot;
 mod terminal;
 #[cfg(test)]
 mod testing;
@@ -76,7 +75,6 @@ pub use reboot::*;
 pub use relabel::*;
 pub use skyward::*;
 pub use state::*;
-pub use systems::*;
 pub use terminal::*;
 pub use update::*;
 pub use wipe::*;
@@ -164,9 +162,6 @@ pub enum Screen {
     FontLicense,
     /// Which slot the phone starts from next.
     Slot,
-    /// The installed system and the one Skyward installed beside it: which
-    /// of them starts, switching between them, and taking the other away.
-    Systems,
     /// The phone's own fastbootd serving the computer's fastboot, and where
     /// to go from it. Its only page, worked with the keys: the partitions
     /// the touchscreen runs from are left out while fastbootd rewrites
@@ -231,13 +226,6 @@ pub enum Confirm {
     Avb,
     /// Do to the partition the filesystem page shows what it chose.
     Filesystem,
-    /// Switch to the system picked on the systems page, and restart into
-    /// it.
-    SwitchSystem,
-    /// Take the other system away.
-    RemoveSystem,
-    /// Install the system the installer holds with the room chosen.
-    InstallSystem,
 }
 
 /// What a control does when touched.
@@ -306,11 +294,6 @@ pub enum Action {
     ExportLogs,
     /// Pick this slot to start next; a swipe then switches to it.
     PickSlot(Slot),
-    /// Pick this system to start next; a swipe then switches to it.
-    PickSystem(Who),
-    /// Give the root of the system being installed the size at this place
-    /// in those offered.
-    SystemSize(usize),
     /// A key of the on-screen keyboard.
     Type(Cap),
     /// A key of the row above the keyboard, the terminal's or the editor's.
@@ -478,18 +461,6 @@ pub enum Effect {
     /// Have the bootloader start this slot next, telling how it went with
     /// [`App::slot_switched`].
     SetSlot(Slot),
-    /// Read the systems for the systems page, telling them with
-    /// [`App::set_systems`].
-    ReadSystems,
-    /// Write this system's boot set into the boot partitions and restart
-    /// into it, telling of a switch that did not go with
-    /// [`App::systems_work_failed`].
-    SwitchSystem(Who),
-    /// Take the other system away, telling how it went with
-    /// [`App::set_systems`] or [`App::systems_work_failed`].
-    RemoveSystem,
-    /// Install the system the installer holds with a root of `size` bytes.
-    InstallSystem { size: u64 },
     /// Mount the slot's partition with this base name, such as `system`.
     Mount(String),
     /// Unmount the slot's partition with this base name.

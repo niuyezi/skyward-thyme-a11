@@ -382,7 +382,6 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
         // each under its own name with its slot, so that a backup holds
         // the phone's boot whole: either slot can be put back as it was,
         // not just the one the phone ran from when the backup was made.
-        skyward_systems::install::ensure_installed()?;
         for name in BOOT {
             for each in [Slot::A, Slot::B] {
                 let named = format!("{name}{}", each.suffix());
@@ -599,12 +598,6 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     }
     if system {
         (t.detach)().context("take the slot's partitions off before writing over them")?;
-    }
-    // The boot partitions are restored as the installed system's, whose
-    // boot set goes back into them first, so that the second system's is
-    // not left kept as being there.
-    if items.iter().any(|i| i.part == Part::Boot) {
-        skyward_systems::install::ensure_installed()?;
     }
     // Once anything is written, the restore goes on to its end.
     let go_on = AtomicBool::new(false);

@@ -106,21 +106,6 @@ pub struct State {
     /// The slot picked on the slot page to start next; with none picked,
     /// the page shows the one the boot control starts next.
     pub next_slot: Option<Slot>,
-    /// The phone has what a second system needs: boot and init_boot
-    /// partitions in both slots, which a switch writes, and recovery
-    /// partitions apart from them, which keep Skyward through it.
-    pub dual_boot: bool,
-    /// The systems, as the runtime last read them, or why it could not;
-    /// none until it has.
-    pub systems: Option<Result<Overview, String>>,
-    /// The system picked on the systems page to start next; with none
-    /// picked, the page shows the one that starts.
-    pub system_pick: Option<Who>,
-    /// Work on the systems under way.
-    pub systems_work: Option<SystemsWork>,
-    /// Why the second system's start stopped, as its first program told
-    /// it, which the systems page shows.
-    pub system_notice: Option<String>,
     /// Where the data partition stands, and what is typed at the screen
     /// lock its users' own files wait on.
     pub data: Data,
@@ -265,11 +250,6 @@ impl Default for State {
             logs_to: 0,
             boot_slots: None,
             next_slot: None,
-            dual_boot: false,
-            systems: None,
-            system_pick: None,
-            systems_work: None,
-            system_notice: None,
             data: Data::Closed,
             code: String::new(),
             search: String::new(),
@@ -392,7 +372,6 @@ impl State {
         match screen {
             Screen::Wlan => self.wlan.is_some(),
             Screen::SkywardUpdate => self.wlan.is_some() && self.recovery_partitions,
-            Screen::Systems => self.dual_boot,
             _ => true,
         }
     }

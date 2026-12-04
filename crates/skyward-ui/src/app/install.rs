@@ -181,11 +181,6 @@ pub enum Install {
     Flashing { partition: String, stage: Option<Stage> },
     /// A zip with an install script waits for the user to agree to run it.
     ConfirmingScript,
-    /// A system to install beside the installed one waits for the room its
-    /// root takes to be chosen.
-    SystemChoosing(SystemChoice),
-    /// The system is being installed: its name, and how far.
-    Systeming { name: String, stage: Option<Stage> },
     /// Its install script is made ready and then, once `running`, runs; how
     /// far it says it is, once it says.
     Scripting { stage: Option<Stage>, running: bool },
@@ -343,7 +338,7 @@ impl App {
         if matches!(ev, Event::Wipe | Event::Reboot(_)) {
             return;
         }
-        if matches!(ev, Event::Image { .. } | Event::Ready { .. } | Event::Script | Event::System { .. } | Event::Done(_) | Event::Finished(_)) {
+        if matches!(ev, Event::Image { .. } | Event::Ready { .. } | Event::Script | Event::Done(_) | Event::Finished(_)) {
             self.wake(now);
         }
         let install = &mut self.state.install;
@@ -361,7 +356,6 @@ impl App {
                 *install = Install::Choosing(Choice { kind, size, partitions, partition: 0, pick: Pick::Current })
             }
             Event::Script => *install = Install::ConfirmingScript,
-            Event::System { name, version, sizes } => *install = Install::SystemChoosing(SystemChoice { name, version, sizes, size: 0 }),
             Event::Running => {
                 *install = Install::Scripting { stage: None, running: true };
                 self.state.script_output.clear();
@@ -385,8 +379,7 @@ impl App {
                 Install::Checking { stage: shown, .. }
                 | Install::Updating { stage: shown, .. }
                 | Install::Flashing { stage: shown, .. }
-                | Install::Scripting { stage: shown, .. }
-                | Install::Systeming { stage: shown, .. } => *shown = Some(stage),
+                | Install::Scripting { stage: shown, .. } => *shown = Some(stage),
                 _ => {}
             },
             Event::Reflashed(reflash) => self.state.reflash = Some(reflash),

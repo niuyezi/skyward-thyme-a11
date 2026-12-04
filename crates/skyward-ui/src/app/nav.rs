@@ -92,16 +92,6 @@ impl App {
             Screen::Mount => self.state.mount_failure = None,
             // A slot picked and not switched to is put down.
             Screen::Slot => self.state.next_slot = None,
-            // So is a system; the page stays while the boot partitions are
-            // being written, which nothing may cut short.
-            Screen::Systems => {
-                if self.state.systems_work.is_some() {
-                    self.say(l.pick(texts::toast::back::WRITING), now);
-                    return fx;
-                }
-                self.state.system_pick = None;
-                self.state.asking_delete = false;
-            }
             Screen::Files => {
                 if let Some(up) = self.state.files.up() {
                     return vec![Effect::ReadDir(up)];
@@ -223,10 +213,6 @@ impl App {
                     self.say(l.pick(texts::toast::back::FLASHING), now);
                     return fx;
                 }
-                Install::Systeming { .. } => {
-                    self.say(l.pick(texts::toast::back::INSTALLING), now);
-                    return fx;
-                }
                 Install::Opening => {
                     self.say(l.pick(DATA_OPENING), now);
                     return fx;
@@ -239,7 +225,6 @@ impl App {
                 | Install::Locked(_)
                 | Install::Waiting
                 | Install::Choosing(_)
-                | Install::SystemChoosing(_)
                 | Install::Confirming { .. }
                 | Install::ConfirmingScript => {
                     self.state.install = Install::Ending;
@@ -288,7 +273,6 @@ impl App {
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Avb => vec![Effect::ReadAvb],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
-            Screen::Systems => vec![Effect::ReadSystems],
             Screen::Restore => vec![self.find_backups()],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],

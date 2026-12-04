@@ -152,20 +152,6 @@ impl App {
                     self.refresh();
                 }
             }
-            Action::SystemSize(k) => {
-                if let Install::SystemChoosing(choice) = &mut self.state.install {
-                    choice.size = k;
-                    self.refresh();
-                }
-            }
-            Action::PickSystem(who) => {
-                if self.state.systems_work.is_none() {
-                    self.state.system_pick = Some(who);
-                    self.state.asking_delete = false;
-                    self.state.confirm = 0.0;
-                    self.refresh();
-                }
-            }
             Action::RebootTo(target) => return vec![Effect::Reboot(target)],
             Action::EnterRecovery => return vec![Effect::EnterRecovery],
             Action::Dismiss => {
@@ -846,30 +832,6 @@ impl App {
                     let FlashTarget { name, place } = choice.partitions[choice.partition].clone();
                     fx.push(Effect::Flash { partition: name.clone(), place, pick: choice.pick });
                     self.state.install = Install::Flashing { partition: name, stage: None };
-                    self.refresh();
-                }
-            }
-            Confirm::SwitchSystem => {
-                if let (Some(Ok(systems)), Some(pick)) = (&self.state.systems, self.state.system_pick)
-                    && pick != starting(systems)
-                {
-                    fx.push(Effect::SwitchSystem(pick));
-                    self.state.systems_work = Some(SystemsWork::Switching(pick));
-                    self.state.system_pick = None;
-                    self.refresh();
-                }
-            }
-            Confirm::RemoveSystem => {
-                fx.push(Effect::RemoveSystem);
-                self.state.systems_work = Some(SystemsWork::Removing);
-                self.state.asking_delete = false;
-                self.state.system_pick = None;
-                self.refresh();
-            }
-            Confirm::InstallSystem => {
-                if let Install::SystemChoosing(choice) = &self.state.install {
-                    fx.push(Effect::InstallSystem { size: choice.sizes[choice.size] });
-                    self.state.install = Install::Systeming { name: choice.name.clone(), stage: None };
                     self.refresh();
                 }
             }

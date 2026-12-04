@@ -855,10 +855,6 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: &Time
         (Refusal::Unsigned, _) => said(refused::UNSIGNED),
         (Refusal::Unverified, _) => said(refused::UNVERIFIED),
         (Refusal::Panicked, _) => said(refused::PANICKED),
-        (Refusal::SystemAsked, _) => said(refused::SYSTEM_ASKED),
-        (Refusal::DataClosed, _) => said(refused::DATA_CLOSED),
-        (Refusal::SystemInstalled(name), _) => refused::system_installed(l, name),
-        (Refusal::NoRoom { least, room }, _) => refused::no_room(l, bytes(*least), bytes(*room)),
         (Refusal::NotBrick(_) | Refusal::NoSerial, _) => unreachable!("only a request to erase partitions is refused as {r:?}"),
     }
 }
