@@ -127,7 +127,16 @@ modules = ["qca_cld3_qca6390"]
 # writes out when it fails: kept going to the kernel log, where a recovery
 # can read them without its debug filesystem. This is what says which step
 # of starting the driver refused, when cnss2 only reports the number.
-module_params = { qca_cld3_qca6390 = "qdf_log_dump_at_kernel_enable=1" }
+#
+# The dump at the kernel's end is left on beside the flush, as it costs
+# nothing and names the last thing the driver held; what is asked for here
+# is the flush itself. The driver's messages are held in a buffer of its own
+# and written out in whole when it gives up, which is too late to say why
+# cnss2 answered -14: the only line that does, "SMMU mismatch; IPA:%s,
+# WLAN:%s", is logged at the moment it happens and is lost with the buffer.
+# A period of one second has that buffer flushed to the kernel log as it
+# fills, so both sides' answers are in the log of a run that fails.
+module_params = { qca_cld3_qca6390 = "qdf_log_dump_at_kernel_enable=1 qdf_log_flush_timer_period=1" }
 writes = [
     { path = "/sys/devices/platform/soc/b0000000.qcom,cnss-qca6390/fs_ready", value = "1" },
     { path = "/dev/wlan", value = "ON\n" },

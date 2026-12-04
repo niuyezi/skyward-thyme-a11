@@ -810,14 +810,27 @@ const BUILD_VERSION: [&str; 3] = ["ro.build.version.release", "ro.build.version.
 /// Set each of [`BUILD_VERSION`] to the installed system's value. An earlier
 /// run of the recovery service may have set it already, and init sets such
 /// a property only once.
+///
+/// Whether each could be set is told apart, as the two answers differ in
+/// what they cost: one the recovery's own init has already set is left
+/// alone, one init refuses is only worth a note in the kernel log. The
+/// secure world reads these to tell which build's keys it is asked for, so
+/// a refusal may cost the data partition's keys where a recovery starts
+/// from memory and init already read the file the ramdisk carries; but
+/// nothing else of what follows needs them, and giving up here would leave
+/// the recovery without its partitions, its keys' services or the WLAN's
+/// own daemon. So a refusal is reported and the rest still comes up.
 #[cfg(target_os = "android")]
 fn adopt_installed_version(props: &std::collections::HashMap<String, String>) -> Result<()> {
     for name in BUILD_VERSION {
         let value = props.get(name).with_context(|| format!("the installed system says no {name}"))?;
-        if skyward_sys::prop(name).as_ref() != Some(value) {
-            skyward_sys::set_prop(name, value)?;
+        if skyward_sys::prop(name).as_ref() == Some(value) {
+            skyward_sys::kmsg(&format!("{name} is the installed system's {value}"))?;
+        } else if let Err(e) = skyward_sys::set_prop(name, value) {
+            skyward_sys::kmsg(&format!("{name} stays {}, not the installed system's {value}: {e:#}", skyward_sys::prop(name).as_deref().unwrap_or("unset")))?;
+        } else {
+            skyward_sys::kmsg(&format!("{name} is the installed system's {value}"))?;
         }
-        skyward_sys::kmsg(&format!("{name} is the installed system's {value}"))?;
     }
     Ok(())
 }

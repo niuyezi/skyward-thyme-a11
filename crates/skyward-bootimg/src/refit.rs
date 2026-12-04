@@ -150,10 +150,14 @@ where
         Header::V3(h) => h,
         Header::V0(h) => bail!("header version {} predates the ramdisk-only layout", h.header_version()),
     };
-    header.kernel_size = u32::try_from(kernel_len).context("kernel size")?;
-    header.v4_signature_size = header.v4_signature_size.map(|_| 0);
+    // The ramdisk's place in the partition is where the donor's own kernel
+    // leaves it, which the header says as it stands: it is taken before the
+    // kernel size is replaced, as a kernel grown by the patch moves the
+    // ramdisk past where the donor keeps it.
     let ramdisk_at = header.ramdisk_position() as u64;
     let ramdisk_len = header.ramdisk_size as u64;
+    header.kernel_size = u32::try_from(kernel_len).context("kernel size")?;
+    header.v4_signature_size = header.v4_signature_size.map(|_| 0);
     let mut head = Vec::new();
     Header::V3(header).write(&mut head).context("write header")?;
     pad(&mut head);
@@ -393,6 +397,33 @@ mod tests {
         assert_eq!(image.kernel, vec![b'P'; 8192], "the patched kernel is in");
         assert_eq!(image.ramdisk, vec![b'R'; 4096], "the donor's ramdisk is kept");
         assert_eq!(&out[out.len() - 64..out.len() - 60], b"AVBf", "a footer ends it");
+    }
+
+    #[test]
+    fn a_streamed_kernel_refit_reads_the_ramdisk_where_the_donor_keeps_it() {
+        // A patched kernel is a longer one, and the donor's ramdisk stays
+        // where the donor's own kernel left it: the header written out says
+        // the ramdisk follows the patched kernel, but the one read from the
+        // partition is found by the size the donor's header still carries.
+        let donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor.clone());
+        let mut kernel = std::io::Cursor::new(vec![b'P'; 12288]);
+        refit_kernel_into(&mut out, &mut donor_read, &mut kernel, 12288, "boot", 192 * 1024 * 1024).unwrap();
+        let image = BootImage::parse(&out.into_inner()).unwrap();
+        assert_eq!(image.kernel, vec![b'P'; 12288], "the patched kernel is in");
+        assert_eq!(image.ramdisk, vec![b'R'; 4096], "the donor's ramdisk is kept whole, not a shifted piece of it");
+    }
+
+    #[test]
+    fn a_streamed_kernel_refit_agrees_with_the_one_built_whole() {
+        let donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let whole = refit_kernel(&donor, vec![b'P'; 12288], "boot", 192 * 1024 * 1024).unwrap();
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor);
+        let mut kernel = std::io::Cursor::new(vec![b'P'; 12288]);
+        refit_kernel_into(&mut out, &mut donor_read, &mut kernel, 12288, "boot", 192 * 1024 * 1024).unwrap();
+        assert_eq!(out.into_inner(), whole, "the streamed image is the image built whole");
     }
 
     #[test]
