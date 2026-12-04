@@ -31,10 +31,10 @@ pub enum Data {
     /// Being opened as far as it opens with nothing a user knows, which is
     /// also when each user's screen lock is read.
     Opening,
-    /// Open, with a user's own files waiting on their screen lock,
+    /// Open, with the owner's own files waiting on their screen lock,
     /// answered with `keys`; `checking` while what they entered is checked.
-    /// Users are asked one at a time, the owner first; another user's own
-    /// files stay closed until their own credential is entered.
+    /// Another user's own files stay closed: the recovery asks no one but
+    /// the owner.
     Locked { user: u32, keys: Keys, checking: bool },
     /// Open, every user's own files with it.
     Open,
@@ -55,9 +55,8 @@ impl Data {
 
 impl App {
     /// The data partition is open: every user's own files with it, or
-    /// one user's own files, waiting on their screen lock and answered
-    /// with `keys`, still closed. The page asks the next user once one
-    /// answers, the owner first.
+    /// the owner's own files, waiting on their screen lock and answered
+    /// with `keys`, still closed.
     pub fn data_waiting(&mut self, waiting: Option<(u32, Keys)>) {
         self.state.data = match waiting {
             Some((user, keys)) => Data::Locked { user, keys, checking: false },

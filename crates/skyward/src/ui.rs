@@ -947,18 +947,17 @@ fn log_mounted(mounted: &Opened) -> Result<()> {
     skyward_sys::kmsg(&format!("{} holds {} at {}", mounted.mapped.display(), mounted.filesystem, skyward_crypto::data::MOUNT))
 }
 
-/// Show what the data partition still keeps closed: each user whose own
-/// files wait on the screen lock they set themselves, the owner first,
-/// with the control that lock is answered with. A user's own files stay
-/// closed until their own credential is entered, as a recovery asks one
-/// user at a time.
+/// Show what the data partition still keeps closed: the owner, whose own
+/// files wait on the screen lock they set themselves, with the control
+/// that lock is answered with, or nothing. Another user's own files stay
+/// closed: the recovery asks no one but the owner.
 fn show_closed(app: &mut App, closed: &[Closed]) -> Result<()> {
     use skyward_crypto::user::Lock;
     skyward_sys::kmsg(&format!("the users whose own files are still closed: {:?}", closed.iter().map(|c| c.user).collect::<Vec<_>>()))?;
     // A record that names no lock at all asks for nothing: nothing typed
     // can satisfy it, and the page would ask for a password the phone never
     // set. Such a user's files are opened without a credential.
-    let waiting = closed.iter().filter(|c| c.lock != Lock::NONE).next().map(|c| {
+    let waiting = closed.iter().filter(|c| c.lock != Lock::NONE).find(|c| c.user == 0).map(|c| {
         let keys = match c.lock {
             Lock::PATTERN => Keys::Pattern,
             Lock::PIN => Keys::Digits,

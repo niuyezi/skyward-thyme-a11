@@ -206,6 +206,14 @@ fn main() -> Result<()> {
             let base = twrp_base.as_ref().unwrap_or(&stock);
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(base)?;
+            // A start from memory runs the phone's own kernel, even under a
+            // third-party ramdisk: the modules the phone's vendor partition
+            // carries are built for that kernel, and one built for another
+            // refuses every one of them with ENOEXEC, which leaves the WLAN
+            // and exFAT with nothing to load.
+            if twrp_base.is_some() {
+                img.kernel = BootImage::read(&stock)?.kernel;
+            }
             // The ramdisk is written back compressed the way the phone's own
             // kernel reads it: gzip on a 4.19 kernel that has no LZ4.
             let compression = Compression::of(&img.ramdisk);

@@ -92,21 +92,11 @@ groups = ["root", "system", "wakelock", "graphics"]
 # variants the driver may choose instead; amss20.bin and m3.bin are the
 # firmware and its M3 image; regdb.bin is the regulatory database.
 [wlan]
-# Left off until the driver can be loaded without taking the kernel down.
-# Two things stand in the way, both seen on the phone:
-#   * a start from memory runs the TWRP base's kernel, and the vendor
-#     modules are built for the phone's own: finit_module answers
-#     ENOEXEC, so no vendor module loads there at all;
-#   * a start from the phone's own boot image runs the right kernel, the
-#     module loads, and then the kernel goes down while the chip's
-#     firmware is downloaded, which only the panic log can explain.
-# What is here is the bring-up as it should be once either is answered:
-# the firmware the driver asks for is taken from the modem partition as the
-# phone's own table mounts it, and the module is loaded with its
-# dependencies. Turning the switch on again is a matter of `disabled`
-# below, and a start from memory needs a stock kernel under the base's
-# ramdisk first.
-disabled = true
+# The firmware the driver asks for is taken from the modem partition as the
+# phone's own table mounts it, the platform driver the module registers with
+# is loaded and left to bind first, and the module then comes up with its
+# dependencies. A start from memory runs the phone's own kernel, so the
+# vendor's modules are the ones it was built for.
 modules = ["qca_cld3_qca6390"]
 writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
 firmware = [
