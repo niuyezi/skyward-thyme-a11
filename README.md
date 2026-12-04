@@ -17,7 +17,6 @@
 | --- | --- |
 | **免电脑固化（双启动）** | 临时启动后，在「安装」页一键把 Recovery 写进当前槽 boot：用运行中的 ramdisk 现场重建镜像，保留原厂 kernel 与 header，重打 vbmeta 与 AVB footer。重启后正常进系统，音量上 + 电源键进 Recovery，两者共存于一个 boot 分区，全程不需要电脑 |
 | **无锁屏密码也能解密 Data** | MIUI 在没设密码时仍会写 spblob 并做 Gatekeeper 登记；这里补上 HAT（`default-password` 的三种 stretched 形态都试），CE key 被 KeyMint 硬件包裹时用 `Unwrap::Hardware` 兜底 |
-| **多用户 / 手机分身逐个解密** | 解密后按用户逐个询问解锁，不再只处理机主 |
 | **修补管理器的安全写回** | 支持 Magisk / Magisk Alpha / Kitsune 与 APatch / FolkPatch / Aster 六种分支；写回前检测 boot 里已有的管理器，拒绝叠加两种；KernelPatch 不再用 `kptools repack` 直接覆盖（会丢 AVB footer 导致 bootloader 回退槽位），改由 recovery 保留 ramdisk/header、只换 kernel 并重打 footer |
 | **boot-as-recovery 打包** | 一条命令把 Recovery 塞进 boot 镜像的 ramdisk，保留原厂分区大小与 footer 布局 |
 | **TWRP 底座临时启动** | 用 TWRP 的 ramdisk 做底座，绕过原厂 init 的版本校验，`fastboot boot` 直接进 Recovery |
