@@ -20,7 +20,7 @@ Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedi
 | **Safe write-back for patch managers** | Magisk / Magisk Alpha / Kitsune and APatch / FolkPatch / Aster are supported; the boot image is checked for an existing manager and two are never stacked; KernelPatch no longer overwrites the partition with `kptools repack` (which drops the AVB footer and makes the bootloader fall back to the other slot) — the recovery keeps the ramdisk and header, swaps only the kernel and re-foots it |
 | **boot-as-recovery packing** | One command packs the recovery into the boot image's ramdisk, keeping the stock partition size and footer layout |
 | **Temp boot on a TWRP base** | A TWRP ramdisk base sidesteps the stock init's version check, so `fastboot boot` lands straight in the recovery |
-| **WLAN bring-up** | Firmware is taken from the modem partition as the phone's fstab mounts it (vfat + slotselect), and modules load in `modules.dep` order. The switch is off for now: a start from memory runs the TWRP base's kernel, whose vendor modules do not match; a start from the phone's own image loads the module but the kernel goes down while the firmware downloads |
+| **WLAN bring-up** | Firmware is taken from the modem partition as the phone's fstab mounts it (vfat + slotselect), modules load in `modules.dep` order, and a start from memory now runs the phone's own kernel. It is pinned down to the chip's firmware handshake: after `amss20.bin` is downloaded cnss2 never sees FW ready, the cold-boot calibration times out, and the subsystem restarts the whole phone at `restart_level=SYSTEM`. Not solved yet |
 
 ## Usage
 
