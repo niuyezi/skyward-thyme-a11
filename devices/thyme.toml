@@ -178,15 +178,6 @@ supplicant = "/vendor/bin/hw/wpa_supplicant"
 libraries = ["/system/lib64", "/vendor/lib64"]
 service = "android.hardware.wifi.supplicant.ISupplicant/default"
 probe = "http://connect.rom.miui.com/generate_204"
-# The kernel starts IPA at 2 s, before it mounts vendor at 3 s, so IPA finds
-# no firmware and its own processor never comes up. The WLAN's driver asks
-# IPA whether the SMMU the two share is on; IPA answers from state that
-# processor sets up, so it answers off while the WLAN's side is on, and the
-# WLAN's driver refuses to start on that disagreement
-# ("cds_smmu_mem_map_setup() failed", reported by cnss2 as
-# "Failed to probe host driver, err = -14"). Binding IPA again now that
-# vendor is mounted makes it load its firmware, and the two sides agree.
-ipa_devices = ["1e00000.qcom,ipa"]
 
 # The update server the stock updater of the Chinese system asks.
 [update]
