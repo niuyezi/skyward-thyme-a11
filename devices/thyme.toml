@@ -123,6 +123,11 @@ capabilities = ["NET_ADMIN"]
 # calibration, and the second is what makes the driver create wlan0 once the
 # firmware is up.
 modules = ["qca_cld3_qca6390"]
+# The driver's own messages, which it otherwise holds in memory and only
+# writes out when it fails: kept going to the kernel log, where a recovery
+# can read them without its debug filesystem. This is what says which step
+# of starting the driver refused, when cnss2 only reports the number.
+module_params = { qca_cld3_qca6390 = "qdf_log_dump_at_kernel_enable=1" }
 writes = [
     { path = "/sys/devices/platform/soc/b0000000.qcom,cnss-qca6390/fs_ready", value = "1" },
     { path = "/dev/wlan", value = "ON\n" },
@@ -173,6 +178,15 @@ supplicant = "/vendor/bin/hw/wpa_supplicant"
 libraries = ["/system/lib64", "/vendor/lib64"]
 service = "android.hardware.wifi.supplicant.ISupplicant/default"
 probe = "http://connect.rom.miui.com/generate_204"
+# The kernel starts IPA at 2 s, before it mounts vendor at 3 s, so IPA finds
+# no firmware and its own processor never comes up. The WLAN's driver asks
+# IPA whether the SMMU the two share is on; IPA answers from state that
+# processor sets up, so it answers off while the WLAN's side is on, and the
+# WLAN's driver refuses to start on that disagreement
+# ("cds_smmu_mem_map_setup() failed", reported by cnss2 as
+# "Failed to probe host driver, err = -14"). Binding IPA again now that
+# vendor is mounted makes it load its firmware, and the two sides agree.
+ipa_devices = ["1e00000.qcom,ipa"]
 
 # The update server the stock updater of the Chinese system asks.
 [update]

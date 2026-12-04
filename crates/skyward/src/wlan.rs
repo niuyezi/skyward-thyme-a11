@@ -630,7 +630,13 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         for file in &cfg.firmware {
             place(file)?;
         }
-        for path in skyward_modules::load(modules, &cfg.modules)? {
+        // IPA has to agree with the WLAN about the SMMU they share before
+        // the driver starts, and it only does once it has its own firmware;
+        // it is bound again here, where the vendor partition it reads that
+        // from is mounted. Failing to bind it again is not fatal: the
+        // driver says so itself if it still disagrees.
+        let _ = rebind_ipa(&cfg.ipa_devices);
+        for path in skyward_modules::load_with(modules, &cfg.modules, &cfg.module_params)? {
             skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
         }
         // What the phone's own start sets for the driver, in its order: the
@@ -663,6 +669,44 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
 fn platform_ready() -> bool {
     let Ok(entries) = fs::read_dir("/sys/bus/platform/devices") else { return false };
     entries.flatten().any(|e| e.file_name().to_string_lossy().contains("cnss"))
+}
+
+/// Bind the phone's IPA again, once the vendor partition it loads its own
+/// firmware from is mounted.
+///
+/// The kernel starts IPA before it mounts vendor, so IPA finds no firmware
+/// there and its own processor never comes up. The WLAN's driver shares
+/// IPA's SMMU: it asks IPA whether that SMMU is on, and IPA answers from
+/// state its processor sets up, so it answers off while the WLAN's own
+/// side is on. The WLAN's driver then refuses to start, saying the two
+/// disagree. Unbinding and binding each device makes IPA load its
+/// firmware again, now that it can, and the two sides agree.
+fn rebind_ipa(devices: &[String]) -> Result<()> {
+    for device in devices {
+        let at = Path::new("/sys/bus/platform/devices").join(device);
+        if !at.exists() {
+            skyward_sys::kmsg(&format!("the phone has no {device}, so its IPA is left as it started"))?;
+            continue;
+        }
+        // A device is unbound and bound through its driver's own files, by
+        // the name the device is known by there.
+        let Some(driver) = fs::read_link(at.join("driver")).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned())) else {
+            skyward_sys::kmsg(&format!("{device} has no driver to bind again"))?;
+            continue;
+        };
+        let dir = Path::new("/sys/bus/platform/drivers").join(&driver);
+        // Neither step is allowed to stop the WLAN coming up: a phone whose
+        // IPA will not let go is one the driver may still start on, and
+        // what it says is worth more than the start being given up.
+        for step in ["unbind", "bind"] {
+            let file = dir.join(step);
+            if let Err(e) = fs::write(&file, format!("{device}\n")) {
+                skyward_sys::kmsg(&format!("{device} was not told to {step}: {e}"))?;
+            }
+        }
+        skyward_sys::kmsg(&format!("bound {device} to {driver} again, so its firmware loads from vendor"))?;
+    }
+    Ok(())
 }
 
 /// Put a file the driver asks for where the firmware loader looks. One the

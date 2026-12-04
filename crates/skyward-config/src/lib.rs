@@ -134,6 +134,10 @@ pub struct Stock {
 pub struct Wlan {
     /// The driver's kernel modules; what they depend on loads first.
     pub modules: Vec<String>,
+    /// Settings handed to a module as it is loaded, by module name, as the
+    /// phone's own init passes them on its insmod line.
+    #[serde(default)]
+    pub module_params: HashMap<String, String>,
     /// What is written once they are in, each value to its file, such as
     /// what tells a platform driver it may start the chip.
     #[serde(default)]
@@ -157,6 +161,15 @@ pub struct Wlan {
     /// The page the stock system asks over plain HTTP to tell whether a
     /// network reaches the internet, which answers 204 with nothing.
     pub probe: String,
+    /// The platform devices of the phone's IPA, which the kernel starts
+    /// before it mounts the vendor partition. IPA loads its own firmware
+    /// from there, so started that early it has none, and the driver it
+    /// shares with the WLAN then reports its SMMU as off while the WLAN's
+    /// is on; the WLAN's driver refuses to start on that disagreement.
+    /// Each device named here is unbound and bound again, once the
+    /// partition is mounted, before the WLAN's driver is loaded.
+    #[serde(default)]
+    pub ipa_devices: Vec<String>,
     /// The WLAN is shown but cannot be turned on: the driver restarts the
     /// phone, or is otherwise not safe to bring up yet. The page says so
     /// instead of starting anything.

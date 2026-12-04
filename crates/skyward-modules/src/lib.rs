@@ -1,5 +1,5 @@
 use anyhow::{anyhow, bail, Context, Result};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,6 +24,13 @@ pub fn source_dir(source: &str) -> Result<PathBuf> {
 /// that directory's modules.dep; a module the kernel already has counts as
 /// loaded. Returns the files loaded, dependencies first.
 pub fn load(dirs: &[PathBuf], names: &[String]) -> Result<Vec<PathBuf>> {
+    load_with(dirs, names, &HashMap::new())
+}
+
+/// As `load`, handing each module the settings `params` gives it by name,
+/// as the phone's own init passes them on its insmod lines. A module with
+/// none is loaded as it is.
+pub fn load_with(dirs: &[PathBuf], names: &[String], params: &HashMap<String, String>) -> Result<Vec<PathBuf>> {
     let mut loaded = Vec::new();
     for name in names {
         let file = format!("{name}.ko");
@@ -36,7 +43,8 @@ pub fn load(dirs: &[PathBuf], names: &[String]) -> Result<Vec<PathBuf>> {
             let path = graph
                 .resolve_path(&m)
                 .ok_or_else(|| anyhow!("{m} is listed in {}/modules.dep but missing", dir.display()))?;
-            insmod(&path, "")?;
+            let given = params.get(m.trim_end_matches(".ko")).map(String::as_str).unwrap_or("");
+            insmod(&path, given)?;
             loaded.push(path);
         }
     }
