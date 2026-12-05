@@ -1400,3 +1400,7 @@ downloads_clear = "Tamamlananları temizle"
 download_cancel = "İndirmeyi iptal et"
 download_done = "Kaydedildi"
 download_state_cancelled = "İptal edildi"
+
+[lock]
+hint = "Kilidi açmak için kaydırın"
+slide = "Kaydır"

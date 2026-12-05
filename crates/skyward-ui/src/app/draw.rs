@@ -168,7 +168,12 @@ impl App {
     /// as the panel goes off or comes up.
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
-        if charge < 1.0 {
+        if self.locked {
+            // The lock screen stands in place of the page, which is not
+            // drawn under it and so cannot show what a finger does.
+            let (t, lang) = (self.theme(), self.state.lang);
+            crate::lock::draw(out, &t, f, lang, self.unlock);
+        } else if charge < 1.0 {
             self.compose_page(out, f, info, clock, now);
         }
         if charge > 0.0 {

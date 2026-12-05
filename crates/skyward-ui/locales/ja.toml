@@ -1393,3 +1393,7 @@ downloads_clear = "完了した項目を消去"
 download_cancel = "ダウンロードを中止"
 download_done = "保存済み"
 download_state_cancelled = "キャンセル済み"
+
+[lock]
+hint = "スライドしてロック解除"
+slide = "スライド"

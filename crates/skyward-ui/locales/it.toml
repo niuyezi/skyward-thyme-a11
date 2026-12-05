@@ -1407,3 +1407,7 @@ downloads_clear = "Cancella completati"
 download_cancel = "Annulla download"
 download_done = "Salvato"
 download_state_cancelled = "Annullato"
+
+[lock]
+hint = "Scorri per sbloccare"
+slide = "Scorri"

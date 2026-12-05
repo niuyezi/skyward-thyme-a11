@@ -1407,3 +1407,7 @@ downloads_clear = "Effacer les terminés"
 download_cancel = "Annuler le téléchargement"
 download_done = "Enregistré"
 download_state_cancelled = "Annulé"
+
+[lock]
+hint = "Glissez pour déverrouiller"
+slide = "Glissez"

@@ -1393,3 +1393,7 @@ downloads_clear = "清除已结束任务"
 download_cancel = "取消下载"
 download_done = "已完成"
 download_state_cancelled = "已取消"
+
+[lock]
+hint = "滑动解锁"
+slide = "滑动"

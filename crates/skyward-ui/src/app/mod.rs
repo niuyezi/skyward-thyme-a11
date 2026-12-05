@@ -679,6 +679,8 @@ enum Drag {
     /// A finger that landed just after the panel lit; nothing it does
     /// counts until it lifts.
     Waking,
+    /// A finger on the lock screen's knob, sliding it along the track.
+    Unlock { grab: f32 },
 }
 
 /// Where the keys are on a page.
@@ -707,6 +709,9 @@ enum Press {
     /// its track at `track` from `at` while the key is held; let go once
     /// it has slid far enough, the control confirms.
     Slide { which: Confirm, track: Rect, at: u64 },
+    /// The power key held on the lock screen, whose knob slides along from
+    /// `at`; let go once it has slid far enough, the screen unlocks.
+    Unlock { at: u64 },
     /// Done with: nothing more comes of it until it is let go.
     Spent,
 }
@@ -1203,6 +1208,12 @@ pub struct App {
     /// while other pages show.
     term: Option<Term>,
     display_on: bool,
+    /// The panel was dark and has been lit again: the lock screen stands
+    /// over the page until its knob is slid to the end of its track.
+    locked: bool,
+    /// How far along its track the lock screen's knob stands, from 0 at
+    /// its left end to 1 at its right end.
+    unlock: f32,
     /// When the screen was last touched or a key pressed; set on the first
     /// tick, so the time before the UI started does not count.
     active: Option<u64>,
@@ -1309,6 +1320,8 @@ impl App {
             glow: None,
             term: None,
             display_on: true,
+            locked: false,
+            unlock: 0.0,
             active: None,
             woke_at: None,
             bright: full_brightness(),
@@ -1375,7 +1388,8 @@ impl App {
     /// backlight eases, else when a shown message should disappear or the
     /// panel should dim or go off.
     pub fn deadline(&self, now: u64) -> Option<u64> {
-        let sliding = matches!(self.button, Some((_, Press::Slide { .. }))) && self.state.confirm < 1.0;
+        let sliding = (matches!(self.button, Some((_, Press::Slide { .. }))) && self.state.confirm < 1.0)
+            || (matches!(self.button, Some((_, Press::Unlock { .. }))) && self.unlock < 1.0);
         let moving = self.display_on
             && (self.fling.is_some()
                 || self.glide.is_some()
@@ -1553,6 +1567,14 @@ impl App {
             }
             if done {
                 self.seek = None;
+            }
+        }
+        // The power key held on the lock screen slides its knob.
+        if let Some((_, Press::Unlock { at })) = self.button {
+            let along = (now.saturating_sub(at) as f32 / SLIDE_MS as f32).min(1.0);
+            if along != self.unlock {
+                self.unlock = along;
+                self.dirty = true;
             }
         }
         // The power key held on a swipe-to-confirm control slides its knob.

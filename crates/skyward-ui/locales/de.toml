@@ -1400,3 +1400,7 @@ downloads_clear = "Abgeschlossene leeren"
 download_cancel = "Download abbrechen"
 download_done = "Gespeichert"
 download_state_cancelled = "Abgebrochen"
+
+[lock]
+hint = "Zum Entsperren wischen"
+slide = "Wischen"

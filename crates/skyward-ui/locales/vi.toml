@@ -1400,3 +1400,7 @@ downloads_clear = "Xóa mục đã xong"
 download_cancel = "Hủy tải xuống"
 download_done = "Đã lưu"
 download_state_cancelled = "Đã hủy"
+
+[lock]
+hint = "Vuốt để mở khóa"
+slide = "Vuốt"

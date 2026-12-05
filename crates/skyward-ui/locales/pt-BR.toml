@@ -1407,3 +1407,7 @@ downloads_clear = "Limpar concluídos"
 download_cancel = "Cancelar download"
 download_done = "Salvo"
 download_state_cancelled = "Cancelado"
+
+[lock]
+hint = "Deslize para desbloquear"
+slide = "Deslize"

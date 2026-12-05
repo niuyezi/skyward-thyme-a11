@@ -31,6 +31,10 @@ impl App {
     pub(super) fn wake(&mut self, now: u64) {
         if !self.display_on {
             self.display_on = true;
+            // Lit for the user to read what happened, the page shows at
+            // once; only the power key lighting a dark panel comes up on
+            // the lock screen, which it arms as the panel goes dark.
+            self.locked = false;
             self.dirty = true;
             self.darkening = None;
             self.curtain.set(true, now);
@@ -94,6 +98,12 @@ impl App {
     /// now, then the panel goes off. A finger on the glass lets go of what
     /// it held, and the page stops where it is.
     pub(super) fn sleep(&mut self, now: u64) {
+        // However it is lit again, it comes up on the lock screen: a finger
+        // reaching for the phone after the panel went dark presses nothing
+        // under it. One the recovery lights for the user to read what
+        // happened comes up on the page, without it.
+        self.locked = true;
+        self.unlock = 0.0;
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
         self.display_on = false;
@@ -102,6 +112,10 @@ impl App {
             Drag::Confirm { .. } => {
                 self.state.confirm = 0.0;
                 self.refresh();
+            }
+            Drag::Unlock { .. } => {
+                self.unlock = 0.0;
+                self.dirty = true;
             }
             Drag::Pattern => {
                 self.state.pattern.clear();

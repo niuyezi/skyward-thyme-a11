@@ -1564,3 +1564,7 @@ downloads_clear = "Clear completed"
 download_cancel = "Cancel download"
 download_done = "Saved"
 download_state_cancelled = "Cancelled"
+
+[lock]
+hint = "Slide to unlock"
+slide = "Slide"

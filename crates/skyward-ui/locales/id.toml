@@ -1393,3 +1393,7 @@ downloads_clear = "Hapus yang selesai"
 download_cancel = "Batalkan unduhan"
 download_done = "Tersimpan"
 download_state_cancelled = "Dibatalkan"
+
+[lock]
+hint = "Geser untuk membuka kunci"
+slide = "Geser"

@@ -1414,3 +1414,7 @@ downloads_clear = "Очистити завершені"
 download_cancel = "Скасувати завантаження"
 download_done = "Збережено"
 download_state_cancelled = "Скасовано"
+
+[lock]
+hint = "Проведіть, щоб розблокувати"
+slide = "Проведіть"
