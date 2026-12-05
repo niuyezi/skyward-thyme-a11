@@ -97,10 +97,16 @@ ui_print "- patched. Install this branch's manager in the system."
 exit 0
 """
 
+# Every branch is given the same superkey, so one key answers for whichever
+# manager is installed. Left out, kptools embeds an all-zero root superkey:
+# the patch itself still loads and hooks the system call table, but a manager
+# cannot authenticate against it, so it reports the kernel as not patched and
+# brings up no daemon. The recovery cannot ask for a key the way a manager's
+# own installer does, so it is fixed here.
 BRANCHES = [
-    ("APatch", "akpimg", ""),
+    ("APatch", "akpimg", "-S su"),
     ("FolkPatch", "fkpimg", "-S su"),
-    ("Aster", "akpimg", ""),
+    ("Aster", "akpimg", "-S su"),
 ]
 
 for name, kpimg, key in BRANCHES:
