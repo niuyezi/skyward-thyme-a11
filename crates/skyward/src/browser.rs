@@ -57,6 +57,10 @@ impl Worker {
         let worker = worker::Worker::start("browser", move |tell| {
             let work_dir = Path::new(skyward_sys::RUN).join("browser");
             if let Err(err) = run_worker(data_open, &work_dir, servers, &stop_bg, &tell, wake_rd, rx, &pool_bg) && !stop_bg.load(Ordering::Relaxed) {
+                // Why the browser did not come up goes to the kernel log as
+                // well: the screen shows as much as fits, and the worker's
+                // own words are longer than that.
+                let _ = skyward_sys::kmsg(&format!("the browser did not come up: {err:#}"));
                 tell.tell(Event::Failed(format!("{err:#}")));
             }
         })?;

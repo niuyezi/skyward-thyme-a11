@@ -13,9 +13,28 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-pub const MANIFEST_URL: &str =
-    "https://gh-proxy.org/https://raw.githubusercontent.com/AERA-Plugins/browser/main/plugin.json";
-const GH_PROXY: &str = "https://gh-proxy.org/";
+/// Where the runtime's own pages are, and the mirrors that serve them
+/// instead of GitHub, which a phone in China reaches slowly if at all.
+///
+/// The mirrors are public and answer for each other: none of them is
+/// always up, and which one is fast changes by the hour. So each is tried
+/// in turn, and the first that answers is the one used. A phone that
+/// reaches GitHub itself can add nothing here: the list is tried as it
+/// stands, and what a mirror gives is checked against the digest the
+/// manifest names before it is unpacked.
+pub const MIRRORS: &[&str] = &[
+    "https://gh-proxy.org/",
+    "https://gh-proxy.com/",
+    "https://ghfast.top/",
+    "https://ghproxy.net/",
+];
+
+/// The page that names the runtime's own address, size and digests.
+const MANIFEST_UPSTREAM: &str = "https://raw.githubusercontent.com/AERA-Plugins/browser/main/plugin.json";
+
+/// Where the runtime of a build before the manifest was read is.
+const FALLBACK_UPSTREAM: &str = "https://github.com/AERA-Plugins/browser/releases/download/v1.5.6/runtime.xz";
+
 pub const FALLBACK_COMPRESSED_SHA256: &str =
     "009a7c1391d0af9bc15082545c6dd0269ea47fc476f5e672bb7680cd63fb0a29";
 pub const FALLBACK_COMPRESSED_SIZE: u64 = 40_963_812;
@@ -51,7 +70,7 @@ impl RuntimeManifest {
     pub fn fallback_v156() -> Self {
         Self {
             version: "1.5.6".into(),
-            payload_url: format!("{GH_PROXY}https://github.com/AERA-Plugins/browser/releases/download/v1.5.6/runtime.xz"),
+            payload_url: FALLBACK_UPSTREAM.into(),
             payload_size: FALLBACK_COMPRESSED_SIZE,
             payload_sha256: FALLBACK_COMPRESSED_SHA256.into(),
             expanded_size: FALLBACK_EXPANDED_SIZE,
@@ -70,15 +89,18 @@ impl RuntimeManifest {
         }
     }
 
-    pub fn proxied_url(&self) -> Result<String> {
+    /// Where the runtime may be fetched from, best first: the address the
+    /// manifest gave is taken as it stands where it names somewhere other
+    /// than GitHub, and through each mirror where it names GitHub, whose
+    /// own address comes last for a phone that can reach it.
+    pub fn download_urls(&self) -> Result<Vec<String>> {
         ensure!(self.payload_url.starts_with("https://"), "runtime URL must use HTTPS");
-        if self.payload_url.starts_with(GH_PROXY) {
-            Ok(self.payload_url.clone())
-        } else if self.payload_url.starts_with("https://github.com/") {
-            Ok(format!("{GH_PROXY}{}", self.payload_url))
-        } else {
-            Ok(self.payload_url.clone())
+        if !self.payload_url.starts_with("https://github.com/") {
+            return Ok(vec![self.payload_url.clone()]);
         }
+        let mut urls: Vec<String> = MIRRORS.iter().map(|m| format!("{m}{}", self.payload_url)).collect();
+        urls.push(self.payload_url.clone());
+        Ok(urls)
     }
 }
 
@@ -91,17 +113,39 @@ pub struct RuntimeSpec {
     pub member_count: u32,
 }
 
-/// Fetch the latest `plugin.json` manifest from GitHub via `gh-proxy.org`.
+/// Fetch the latest `plugin.json` manifest, from the first of the mirrors
+/// that answers. What each mirror gives is the same file, so the first one
+/// that parses and names a sane runtime is the one taken.
 pub fn fetch_latest_manifest(servers: &Servers) -> Result<RuntimeManifest> {
+    let mut last = anyhow::anyhow!("no mirror is named");
+    for url in manifest_urls() {
+        match fetch_manifest_from(servers, &url) {
+            Ok(m) => return Ok(m),
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("the browser manifest at {url} was not to be had: {e:#}"));
+                last = e;
+            }
+        }
+    }
+    Err(last.context("fetch browser runtime manifest"))
+}
+
+fn manifest_urls() -> Vec<String> {
+    let mut urls: Vec<String> = MIRRORS.iter().map(|m| format!("{m}{MANIFEST_UPSTREAM}")).collect();
+    urls.push(MANIFEST_UPSTREAM.into());
+    urls
+}
+
+fn fetch_manifest_from(servers: &Servers, url: &str) -> Result<RuntimeManifest> {
     let agent = http::agent(servers.clone());
-    let mut resp = agent.get(MANIFEST_URL).call().context("fetch browser runtime manifest")?;
+    let mut resp = agent.get(url).call().with_context(|| format!("get {url}"))?;
     ensure!(resp.status().as_u16() == 200, "manifest server returned {}", resp.status().as_u16());
     let text = resp.body_mut().read_to_string().context("read browser manifest body")?;
     let m: RuntimeManifest = serde_json::from_str(&text).context("parse browser plugin.json")?;
     ensure!(m.expanded_size > 12 && m.expanded_size <= MAX_EXPANDED_CAP, "invalid expanded size {}", m.expanded_size);
     ensure!(m.member_count > 0 && m.member_count <= 4096, "invalid member count {}", m.member_count);
     ensure!(m.payload_sha256.len() == 64 && m.expanded_sha256.len() == 64, "invalid manifest SHA-256");
-    let _ = m.proxied_url()?;
+    let _ = m.download_urls()?;
     Ok(m)
 }
 
@@ -218,8 +262,8 @@ pub fn prepare_runtime(
         if xz_path.exists() {
             let _ = fs::remove_file(&xz_path);
         }
-        let url = manifest.proxied_url()?;
-        fetch_with_retries(&servers, &url, &xz_path, &spec.compressed_sha256, stop, on_stage)?;
+        let urls = manifest.download_urls()?;
+        fetch_with_retries(&servers, &urls, &xz_path, &spec.compressed_sha256, stop, on_stage)?;
         if let Some(xz_cache) = cache_path
             && let Ok(json) = serde_json::to_string_pretty(&manifest)
         {
@@ -244,32 +288,52 @@ pub fn prepare_runtime(
     Ok(rootfs)
 }
 
+/// Fetch the runtime from each of `urls` in turn, until one of them gives
+/// the whole of it. A mirror that fails part way leaves what it gave on
+/// disk, and the next one carries on from there: what a server sends is
+/// checked against the digest, so no mirror can pass off something else.
 fn fetch_with_retries(
     servers: &Servers,
-    url: &str,
+    urls: &[String],
     dest: &Path,
     sha256: &str,
     stop: &AtomicBool,
     on_stage: &mut dyn FnMut(PrepareStage),
 ) -> Result<()> {
     let sum = Sum::Sha256(sha256.to_string());
-    let mut attempt = 0;
-    loop {
-        attempt += 1;
-        let agent = http::agent(servers.clone());
-        let res = download::fetch(&agent, url, dest, &sum, stop, &mut |p| match p {
-            Progress::Checking { done, total } | Progress::Downloading { done, total } => {
-                on_stage(PrepareStage::Downloading { done, total });
+    let mut last = anyhow::anyhow!("no mirror is named");
+    for (i, url) in urls.iter().enumerate() {
+        for attempt in 1..=DOWNLOAD_RETRIES {
+            let agent = http::agent(servers.clone());
+            let res = download::fetch(&agent, url, dest, &sum, stop, &mut |p| match p {
+                Progress::Checking { done, total } | Progress::Downloading { done, total } => {
+                    on_stage(PrepareStage::Downloading { done, total });
+                }
+            });
+            match res {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    if stop.load(Ordering::Relaxed) {
+                        return Err(err);
+                    }
+                    let more = attempt < DOWNLOAD_RETRIES;
+                    let _ = skyward_sys::kmsg(&format!(
+                        "the browser runtime from {url} failed (try {attempt}/{DOWNLOAD_RETRIES}{}): {err:#}",
+                        if more { ", again" } else { ", the next mirror" }
+                    ));
+                    last = err;
+                    if !more {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             }
-        });
-        match res {
-            Ok(()) => return Ok(()),
-            Err(err) if stop.load(Ordering::Relaxed) || attempt >= DOWNLOAD_RETRIES => {
-                return Err(err);
-            }
-            Err(_) => std::thread::sleep(Duration::from_secs(2)),
+        }
+        if i + 1 < urls.len() {
+            let _ = skyward_sys::kmsg(&format!("the browser runtime: going on to {}", urls[i + 1]));
         }
     }
+    Err(last)
 }
 
 struct CountingHashReader<R> {
@@ -574,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn manifest_wraps_github_url_with_gh_proxy() {
+    fn manifest_wraps_github_url_with_every_mirror() {
         let m = RuntimeManifest {
             version: "1.6.0".into(),
             payload_url: "https://github.com/AERA-Plugins/browser/releases/download/v1.6.0/runtime.xz".into(),
@@ -584,10 +648,59 @@ mod tests {
             expanded_sha256: "b".repeat(64),
             member_count: 1,
         };
-        assert_eq!(
-            m.proxied_url().unwrap(),
-            "https://gh-proxy.org/https://github.com/AERA-Plugins/browser/releases/download/v1.6.0/runtime.xz"
-        );
+        let urls = m.download_urls().unwrap();
+        assert_eq!(urls.len(), MIRRORS.len() + 1, "every mirror, then GitHub itself");
+        for (got, mirror) in urls.iter().zip(MIRRORS) {
+            assert_eq!(got, &format!("{mirror}{}", m.payload_url));
+        }
+        assert_eq!(urls.last().unwrap(), &m.payload_url, "GitHub itself comes last");
+    }
+
+    #[test]
+    fn manifest_keeps_an_address_that_is_not_github() {
+        let m = RuntimeManifest {
+            version: "1.6.0".into(),
+            payload_url: "https://example.invalid/runtime.xz".into(),
+            payload_size: 100,
+            payload_sha256: "a".repeat(64),
+            expanded_size: 200,
+            expanded_sha256: "b".repeat(64),
+            member_count: 1,
+        };
+        assert_eq!(m.download_urls().unwrap(), vec!["https://example.invalid/runtime.xz".to_string()]);
+    }
+
+    #[test]
+    fn manifest_refuses_an_address_that_is_not_https() {
+        let m = RuntimeManifest {
+            version: "1.6.0".into(),
+            payload_url: "http://example.invalid/runtime.xz".into(),
+            payload_size: 100,
+            payload_sha256: "a".repeat(64),
+            expanded_size: 200,
+            expanded_sha256: "b".repeat(64),
+            member_count: 1,
+        };
+        assert!(m.download_urls().is_err());
+    }
+
+    #[test]
+    fn manifest_urls_offer_every_mirror_then_github() {
+        let urls = manifest_urls();
+        assert_eq!(urls.len(), MIRRORS.len() + 1);
+        for (got, mirror) in urls.iter().zip(MIRRORS) {
+            assert_eq!(got, &format!("{mirror}{MANIFEST_UPSTREAM}"));
+        }
+        assert_eq!(urls.last().unwrap(), MANIFEST_UPSTREAM);
+    }
+
+    #[test]
+    fn fallback_runtime_is_offered_through_every_mirror() {
+        let fb = RuntimeManifest::fallback_v156();
+        let urls = fb.download_urls().unwrap();
+        assert_eq!(urls.len(), MIRRORS.len() + 1);
+        assert!(urls[0].starts_with(MIRRORS[0]));
+        assert!(urls.iter().all(|u| u.ends_with(FALLBACK_UPSTREAM)));
     }
 
     #[test]

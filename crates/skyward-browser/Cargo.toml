@@ -15,6 +15,7 @@ serde = { workspace = true }
 serde_json = "1.0.154"
 sha2 = "0.10.9"
 skyward-net = { path = "../skyward-net" }
+skyward-sys = { path = "../skyward-sys" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 libc = { workspace = true }

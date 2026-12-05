@@ -1,7 +1,7 @@
 //! Sandboxed launcher and IPC bridge for `aera-browser-worker` on Android.
 
 use crate::protocol::{Kind, Message, SHARED_BYTES};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::net::Ipv4Addr;
@@ -172,20 +172,31 @@ impl BrowserSession {
             if err.kind() == std::io::ErrorKind::WouldBlock {
                 return Ok(None);
             }
-            return Err(err).context("receive browser IPC message");
+            // A worker that died with its own words unread on the socket
+            // leaves the socket reset rather than closed, and what it said
+            // as it went is the only thing that says why. Without this the
+            // reason is lost with it, and all that is left is the reset.
+            return Err(self.why_it_ended()).context(err);
         }
         if rc == 0 {
-            let status = self.wait_brief_exit();
-            let log = self.take_stderr();
-            match (status, log.is_empty()) {
-                (Some(code), false) => bail!("browser worker exited ({code}): {log}"),
-                (Some(code), true) => bail!("browser worker closed IPC socket (exit={code})"),
-                (None, false) => bail!("browser worker closed IPC socket: {log}"),
-                (None, true) => bail!("browser worker closed IPC socket"),
-            }
+            return Err(self.why_it_ended());
         }
         let msg = Message::from_bytes(&buf[..rc as usize]).context("invalid browser IPC packet")?;
         Ok(Some(msg))
+    }
+
+    /// Why the worker is no longer there to be read, as far as this end can
+    /// tell: what it wrote as it went, and the code it ended with where it
+    /// has already ended.
+    fn why_it_ended(&mut self) -> anyhow::Error {
+        let status = self.wait_brief_exit();
+        let log = self.take_stderr();
+        match (status, log.is_empty()) {
+            (Some(code), false) => anyhow::anyhow!("browser worker exited ({code}): {log}"),
+            (Some(code), true) => anyhow::anyhow!("browser worker exited ({code}), and said nothing"),
+            (None, false) => anyhow::anyhow!("browser worker said: {log}"),
+            (None, true) => anyhow::anyhow!("browser worker is gone, and said nothing"),
+        }
     }
 
     pub fn drain_stderr(&mut self) {
