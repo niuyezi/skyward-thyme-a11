@@ -1,6 +1,5 @@
 #define RTLD_NEXT ((void *)-1L)
 
-#include <errno.h>
 #include <sys/prctl.h>
 
 extern void *dlsym(void *handle, const char *symbol);
@@ -104,8 +103,12 @@ static prctl_fn real_prctl;
    a refusal: it has no case for the `EINVAL` a kernel gives for a capability
    number it does not have, so the read of the first number past this
    kernel's last (38) fails and the worker refuses a jail that is otherwise
-   whole. Answer such a number the way a kernel holding it would: zero, and
-   no error left behind. */
+   whole. Answer such a number the way a kernel holding it would: zero.
+
+   Reading one number is the one thing this call can fail at, and only for a
+   number the kernel does not have, so a failure is taken as that without
+   asking what `errno` says: this library is loaded ahead of the jail's own
+   libraries and cannot count on `__errno`, which bionic's `errno` calls. */
 int prctl(int option, ...) {
     va_list ap;
     unsigned long args[4] = {0, 0, 0, 0};
@@ -118,8 +121,7 @@ int prctl(int option, ...) {
         if (!real_prctl) return -1;
     }
     int rc = real_prctl(option, args[0], args[1], args[2], args[3]);
-    if (option == PR_CAPBSET_READ && rc < 0 && errno == EINVAL) {
-        errno = 0;
+    if (option == PR_CAPBSET_READ && rc < 0) {
         return 0;
     }
     return rc;

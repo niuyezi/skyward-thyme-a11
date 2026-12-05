@@ -21,18 +21,23 @@ const DISC_DP: f32 = 104.0;
 const LOCK_DP: f32 = 50.0;
 const HINT_DP: f32 = 34.0;
 
+/// How much of the light of the page under the lock screen is kept, the
+/// rest going to black: the lock screen is see-through, so what was on the
+/// panel is still made out behind it.
+const VEIL: f32 = 0.4;
+
 /// The track the knob is slid along, as the swipe-to-confirm control's.
 pub fn track(m: &Metrics) -> Rect {
     let h = m.dp(56.0);
     Rect::new(m.margin, m.h as f32 - m.dp(TRACK_FOOT_DP) - h, m.w as f32 - m.margin * 2.0, h)
 }
 
-/// Draw the lock screen over the whole of `out`: the page's own colour, a
-/// lock in the middle, what it says under it, and the track with its knob
-/// `slide` of the way along.
+/// Draw the lock screen over the whole of `out`, which holds the page under
+/// it: that page dimmed to a veil, a lock in the middle, what it says under
+/// it, and the track with its knob `slide` of the way along.
 pub fn draw(out: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, slide: f32) {
     let m = &t.m;
-    out.fill_rect(0.0, 0.0, out.w as f32, out.h as f32, t.pal.bg);
+    out.dim(VEIL);
     let cx = m.w as f32 / 2.0;
     let track = self::track(m);
     // The lock stands a little above the middle of what is left above the

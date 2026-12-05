@@ -609,7 +609,6 @@ filesystems = "Файлові системи"
 browser = "Браузер"
 browser_downloads = "Завантаження"
 [home]
-decrypt_note = "Без неї браузер завантажує заново щоразу під час запуску"
 
 [skyward_update]
 updating = "Оновлюється"

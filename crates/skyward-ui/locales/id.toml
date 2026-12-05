@@ -594,7 +594,6 @@ filesystems = "Sistem file"
 browser = "Peramban"
 browser_downloads = "Unduhan"
 [home]
-decrypt_note = "Tanpanya, browser mengunduh ulang setiap kali dimulai"
 
 [skyward_update]
 updating = "Mengupdate"

@@ -8,6 +8,14 @@ impl App {
         self.display_on
     }
 
+    /// Whether the lock screen stands on the panel now: the panel lit with
+    /// the lock armed, and has had the moment it takes to come up since.
+    /// Until it has, the page shows as it lights, and nothing a finger
+    /// does counts.
+    pub fn lock_shown(&self, now: u64) -> bool {
+        self.locked && self.locked_at.is_some_and(|at| now.saturating_sub(at) >= LOCK_DELAY_MS)
+    }
+
     /// The backlight at `now`: off, or this share of the brightness at the
     /// slider's top, which holds as the content goes dark after the panel
     /// is told to go off.
@@ -35,6 +43,7 @@ impl App {
             // once; only the power key lighting a dark panel comes up on
             // the lock screen, which it arms as the panel goes dark.
             self.locked = false;
+            self.locked_at = None;
             self.dirty = true;
             self.darkening = None;
             self.curtain.set(true, now);
@@ -101,8 +110,11 @@ impl App {
         // However it is lit again, it comes up on the lock screen: a finger
         // reaching for the phone after the panel went dark presses nothing
         // under it. One the recovery lights for the user to read what
-        // happened comes up on the page, without it.
+        // happened comes up on the page, without it. The lock screen shows
+        // nothing while the panel goes dark, nor until it has come up
+        // again, which is when the power key lighting it says so.
         self.locked = true;
+        self.locked_at = None;
         self.unlock = 0.0;
         self.darkening = self.panel(now);
         self.curtain.set(false, now);

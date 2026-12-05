@@ -599,7 +599,6 @@ filesystems = "Dosya sistemleri"
 browser = "Tarayıcı"
 browser_downloads = "İndirilenler"
 [home]
-decrypt_note = "O olmadan tarayıcı her açılışta yeniden indirir"
 
 [skyward_update]
 updating = "Güncelleniyor"
