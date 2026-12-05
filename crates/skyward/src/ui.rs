@@ -38,7 +38,7 @@ use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
     RenameRefused, Screen, Shot, Source, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING,
-    DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
+    DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, PATCHED_INSTALL_MANAGER, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::Keeper;
@@ -60,6 +60,11 @@ const USB_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the page shows that the work the system asked for is done
 /// before the phone starts the system or powers off.
 const LEAVE_AFTER_MS: u64 = 1500;
+
+/// How long the page says the boot image is patched and the manager's app
+/// is still to be installed. Longer than a note usually stays: it is the
+/// one thing left to do, and it is read once the install itself is over.
+const PATCHED_INSTALL_MANAGER_MS: u64 = 5000;
 
 /// What an install that ended asked for after it, kept while the patch for
 /// root that follows it runs: whether a system installed, whether all user
@@ -2012,7 +2017,7 @@ impl Pages<'_> {
                 // manager's own app has to be installed in the system before
                 // its root is there, so say so rather than leave it looking
                 // like a patch that did nothing.
-                self.app.report("the boot image is patched; install the manager's app in the system to use its root", now);
+                self.app.report_for(self.app.state.lang.pick(PATCHED_INSTALL_MANAGER), now, PATCHED_INSTALL_MANAGER_MS);
                 let after = self.patch_after_install.take();
                 self.settle_install(installed, wipe_after, script_cache, now)?;
                 if let Some(after) = after {

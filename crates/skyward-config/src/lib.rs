@@ -50,11 +50,20 @@ pub mod ramdisk {
     /// rebuilding puts them in from its own files as it does.
     pub const MAGISK: [&str; 3] = ["skyward/magisk/Magisk.apk", "skyward/magisk/MagiskAlpha.apk", "skyward/magisk/KitsuneMask.apk"];
     /// The KernelPatch tools the ramdisk carries for [`KPATCH`]: the
-    /// patcher, and the two kernel patch images it embeds, the upstream
-    /// one for APatch and Aster and LyraVoid's fork one for FolkPatch.
+    /// patcher, and the three kernel patch images it embeds. Each image
+    /// names the one manager it hands root to, in a table the kernel
+    /// checks the calling app's package name and signature against: the
+    /// upstream one for APatch, LyraVoid's fork one for FolkPatch and
+    /// another of theirs for Aster. One manager's image gives that manager
+    /// root alone, so Aster's own image is carried rather than APatch's.
     /// The tools are static arm64 binaries, the images are arm64 too, so
     /// they run as they are from any recovery of an arm64 phone.
-    pub const KPATCH_TOOLS: [&str; 3] = ["skyward/kpatch/kptools", "skyward/kpatch/akpimg", "skyward/kpatch/fkpimg"];
+    pub const KPATCH_TOOLS: [&str; 4] = [
+        "skyward/kpatch/kptools",
+        "skyward/kpatch/akpimg",
+        "skyward/kpatch/fkpimg",
+        "skyward/kpatch/askpimg",
+    ];
     /// The KernelPatch branch packages the ramdisk carries, each a zip an
     /// install runs the script of, as it runs a Magisk apk's: the script
     /// unpacks the boot partition's kernel, embeds a kernel patch image

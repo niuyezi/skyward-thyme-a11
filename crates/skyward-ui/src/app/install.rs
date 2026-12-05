@@ -91,6 +91,11 @@ impl ScriptBar {
 /// thread of its own, and the page stays live while it is.
 pub const BUILDING_SELF: Text = texts::installing::BUILDING_SELF;
 
+/// What the page says once the boot image is patched for root: the patch
+/// only prepares the image, and the manager's own app has to be installed
+/// in the system before its root is there.
+pub const PATCHED_INSTALL_MANAGER: Text = texts::installing::PATCHED_INSTALL_MANAGER;
+
 /// Where the package being installed comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {

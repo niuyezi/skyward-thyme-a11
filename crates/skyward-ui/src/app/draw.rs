@@ -627,6 +627,13 @@ impl App {
         self.say(text, now);
     }
 
+    /// As [`App::report`], kept up for `ms` rather than for as long as a
+    /// note usually stays: what has to be read, or acted on, says so here.
+    pub fn report_for(&mut self, text: &str, now: u64, ms: u64) {
+        self.toast = Some((text.to_string(), now + ms));
+        self.dirty = true;
+    }
+
     /// The screenshot [`Effect::Screenshot`] asked for went where `saved`
     /// says, or did not, as the system says why.
     pub fn screenshot_saved(&mut self, saved: Result<Shot, String>, now: u64) {

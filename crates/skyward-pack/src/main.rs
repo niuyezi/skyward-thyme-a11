@@ -78,8 +78,8 @@ enum Cmd {
         #[arg(long = "kpatch", num_args = paths::KPATCH.len(), required = true)]
         kpatch: Vec<PathBuf>,
         /// The KernelPatch tools the scripts of [`KPATCH`] run, in
-        /// [`paths::KPATCH_TOOLS`]'s order: the patcher and the two kernel
-        /// patch images, which the ramdisk carries beside the packages.
+        /// [`paths::KPATCH_TOOLS`]'s order: the patcher and the kernel patch
+        /// images, which the ramdisk carries beside the packages.
         #[arg(long = "kpatch-tools", num_args = paths::KPATCH_TOOLS.len(), required = true)]
         kpatch_tools: Vec<PathBuf>,
         /// The partition the image is for, named in its AVB footer. A phone

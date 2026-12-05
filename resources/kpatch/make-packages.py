@@ -106,7 +106,7 @@ exit 0
 BRANCHES = [
     ("APatch", "akpimg", "-S su"),
     ("FolkPatch", "fkpimg", "-S su"),
-    ("Aster", "akpimg", "-S su"),
+    ("Aster", "askpimg", "-S su"),
 ]
 
 for name, kpimg, key in BRANCHES:
