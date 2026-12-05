@@ -239,6 +239,20 @@ pub fn home(cx: &Ctx) -> Frame {
         rows.push(Row::new(title).icon(ORANGE, Icon::Power).subtitle(note).trail(Trail::Arrow));
         opens.push(Some(Action::Open(Screen::Slot)));
     }
+    // Work that needs the data partition's own files — the browser's cached
+    // runtime above all — finds nothing until the data partition is opened,
+    // and the browser then downloads into memory and loses it at the next
+    // start. Say so here, where the browser is reached from, without forcing
+    // anyone off the page.
+    if !cx.state.data.storage_open() {
+        rows.push(
+            Row::new(l.pick(texts::toast::DECRYPT_FIRST))
+                .icon(ORANGE, Icon::Lock)
+                .subtitle(l.pick(texts::home::DECRYPT_NOTE))
+                .trail(Trail::Arrow),
+        );
+        opens.push(Some(Action::Open(Screen::Decrypt)));
+    }
     let card = widgets::device_card(&mut c, t, f, y, &i.model, &sub, &rows);
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
     out.extend(card.rows[1..].iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));

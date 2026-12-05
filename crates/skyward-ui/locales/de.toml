@@ -599,6 +599,7 @@ filesystems = "Dateisysteme"
 browser = "Browser"
 browser_downloads = "Downloads"
 [home]
+decrypt_note = "Ohne sie lädt der Browser bei jedem Start neu herunter"
 
 [skyward_update]
 updating = "Wird aktualisiert"

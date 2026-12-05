@@ -680,6 +680,7 @@ filesystems = "Filesystems"
 browser = "Browser"
 browser_downloads = "Downloads"
 [home]
+decrypt_note = "Without it the browser downloads again at every start"
 # Under the word that the second system did not start.
 
 # What the settings page says beside its Skyward update entry.

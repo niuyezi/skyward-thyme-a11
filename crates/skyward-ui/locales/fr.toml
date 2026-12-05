@@ -604,6 +604,7 @@ filesystems = "Systèmes de fichiers"
 browser = "Navigateur"
 browser_downloads = "Téléchargements"
 [home]
+decrypt_note = "Sans elle, le navigateur retélécharge à chaque démarrage"
 
 [skyward_update]
 updating = "Mise à jour en cours"

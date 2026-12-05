@@ -604,6 +604,7 @@ filesystems = "Sistemas de archivos"
 browser = "Navegador"
 browser_downloads = "Descargas"
 [home]
+decrypt_note = "Sin ella, el navegador vuelve a descargar en cada inicio"
 
 [skyward_update]
 updating = "Actualizando"

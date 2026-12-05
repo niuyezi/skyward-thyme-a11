@@ -609,6 +609,7 @@ filesystems = "Файловые системы"
 browser = "Браузер"
 browser_downloads = "Загрузки"
 [home]
+decrypt_note = "Без неё браузер скачивает заново при каждом запуске"
 
 [skyward_update]
 updating = "Обновление"

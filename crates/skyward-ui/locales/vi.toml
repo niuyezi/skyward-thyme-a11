@@ -599,6 +599,7 @@ filesystems = "Hệ thống tệp"
 browser = "Trình duyệt"
 browser_downloads = "Tệp đã tải"
 [home]
+decrypt_note = "Nếu không, trình duyệt sẽ tải lại mỗi lần khởi động"
 
 [skyward_update]
 updating = "Đang cập nhật"

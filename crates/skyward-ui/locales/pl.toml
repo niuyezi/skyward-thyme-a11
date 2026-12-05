@@ -609,6 +609,7 @@ filesystems = "Systemy plików"
 browser = "Przeglądarka"
 browser_downloads = "Pobrane"
 [home]
+decrypt_note = "Bez niej przeglądarka pobiera od nowa przy każdym uruchomieniu"
 
 [skyward_update]
 updating = "Aktualizowanie"

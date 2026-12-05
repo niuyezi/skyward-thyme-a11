@@ -594,6 +594,7 @@ filesystems = "文件系统"
 browser = "浏览器"
 browser_downloads = "下载管理"
 [home]
+decrypt_note = "不解密的话，浏览器每次启动都要重新下载"
 
 [skyward_update]
 updating = "正在更新"

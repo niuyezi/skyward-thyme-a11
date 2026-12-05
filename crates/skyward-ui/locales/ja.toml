@@ -594,6 +594,7 @@ filesystems = "ファイルシステム"
 browser = "ブラウザー"
 browser_downloads = "ダウンロード"
 [home]
+decrypt_note = "復号しないと、ブラウザは起動のたびにダウンロードし直します"
 
 [skyward_update]
 updating = "アップデート中"
