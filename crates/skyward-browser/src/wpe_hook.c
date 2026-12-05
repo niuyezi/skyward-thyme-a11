@@ -1,5 +1,8 @@
 #define RTLD_NEXT ((void *)-1L)
 
+#include <errno.h>
+#include <sys/prctl.h>
+
 extern void *dlsym(void *handle, const char *symbol);
 
 static int str_eq(const char *a, const char *b) {
@@ -86,4 +89,38 @@ unsigned long g_signal_connect_data(
         c_handler = (void *)hook_decide_policy;
     }
     return p_g_signal_connect_data(instance, detailed_signal, c_handler, data, destroy_data, connect_flags);
+}
+
+/* ---- the capability bounding set the worker will not run without ---- */
+
+#include <stdarg.h>
+
+typedef int (*prctl_fn)(int, ...);
+
+static prctl_fn real_prctl;
+
+/* `aera_sandbox::Validate()` reads the bounding set one capability at a time.
+   As published in `runtime.xz` v1.5.6 its loop treats any answer but zero as
+   a refusal: it has no case for the `EINVAL` a kernel gives for a capability
+   number it does not have, so the read of the first number past this
+   kernel's last (38) fails and the worker refuses a jail that is otherwise
+   whole. Answer such a number the way a kernel holding it would: zero, and
+   no error left behind. */
+int prctl(int option, ...) {
+    va_list ap;
+    unsigned long args[4] = {0, 0, 0, 0};
+    va_start(ap, option);
+    for (int i = 0; i < 4; ++i) args[i] = va_arg(ap, unsigned long);
+    va_end(ap);
+
+    if (!real_prctl) {
+        real_prctl = (prctl_fn)dlsym(RTLD_NEXT, "prctl");
+        if (!real_prctl) return -1;
+    }
+    int rc = real_prctl(option, args[0], args[1], args[2], args[3]);
+    if (option == PR_CAPBSET_READ && rc < 0 && errno == EINVAL) {
+        errno = 0;
+        return 0;
+    }
+    return rc;
 }
