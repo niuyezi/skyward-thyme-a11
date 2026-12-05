@@ -16,8 +16,10 @@ use std::path::{Component, Path};
 // measured on a Xiaomi 17 Ultra.
 
 /// Where the path strip starts on an unscrolled page; scrolled up to the
-/// bar, it stays right under it.
-pub const STRIP_TOP_DP: f32 = 164.0;
+/// bar, it stays right under it. The page's large title ends about 130dp
+/// down, so the strip begins 14dp under it, as close as a card sits under
+/// the title on any other page.
+pub const STRIP_TOP_DP: f32 = 144.0;
 const STRIP_DP: f32 = 51.0;
 const PILL_TOP_DP: f32 = 13.0;
 const PILL_DP: f32 = 33.0;
@@ -26,8 +28,9 @@ const PILL_TEXT_DP: f32 = 10.9;
 /// Space either side of the arrow between two capsules.
 const ARROW_GAP_DP: f32 = 6.0;
 const ARROW_DP: f32 = 14.0;
-/// Where the first row starts on an unscrolled page.
-pub const ROWS_TOP_DP: f32 = 223.7;
+/// Where the first row starts on an unscrolled page: the strip's own
+/// height under where the strip starts.
+pub const ROWS_TOP_DP: f32 = 203.7;
 const ROW_DP: f32 = 72.0;
 /// What a second line of name adds to a row.
 const NAME_LINE_DP: f32 = 22.33;
