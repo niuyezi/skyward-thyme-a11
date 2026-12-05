@@ -88,9 +88,12 @@ impl App {
                 let dock = self.frame.as_ref().and_then(|fr| fr.dock.as_ref()).map(|d| (d, self.h as f32 - d.canvas.h as f32));
                 let on_dock = dock.filter(|&(_, top)| y >= top);
                 let button = self.frame.as_ref().and_then(|fr| fr.button).map(|(_, a)| (a, widgets::button_rect(&t)));
+                let button2 = self.frame.as_ref().and_then(|fr| fr.button2).map(|(_, a)| (a, widgets::button2_rect(&t)));
                 let hit = if self.frame.as_ref().is_some_and(|fr| fr.back) && back.contains(x, y) {
                     Some((Action::Back, back))
                 } else if let Some(button) = button.filter(|(_, r)| r.contains(x, y)) {
+                    Some(button)
+                } else if let Some(button) = button2.filter(|(_, r)| r.contains(x, y)) {
                     Some(button)
                 } else if let Some((d, top)) = on_dock {
                     d.hits.iter().find(|h| h.rect.contains(x, y - top)).map(|h| (h.action, Rect { y: h.rect.y + top, ..h.rect }))
@@ -310,9 +313,10 @@ impl App {
     /// search page's round button, or the home page's search bar.
     pub(super) fn pressing(&self) -> Option<Action> {
         let button = self.frame.as_ref().and_then(|fr| fr.button).map(|(_, a)| a);
+        let button2 = self.frame.as_ref().and_then(|fr| fr.button2).map(|(_, a)| a);
         match self.drag {
             Drag::Press { action: Some(a @ (Action::Back | Action::CloseSearch | Action::Open(Screen::Search))), .. } => Some(a),
-            Drag::Press { action: Some(a), .. } if Some(a) == button => Some(a),
+            Drag::Press { action: Some(a), .. } if Some(a) == button || Some(a) == button2 => Some(a),
             _ => None,
         }
     }

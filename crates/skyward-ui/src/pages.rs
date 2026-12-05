@@ -1,6 +1,6 @@
 use crate::app::{
     Action, Avb, BackupAt, BackupEnd, BackupJob, BrowserDownloadStatus, BrowserPhase, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, NewField, Pick, Place, Region, Rows,
     Screen, ScriptBar, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe,
     ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, FRAME_HEIGHT, FRAME_WIDTH, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed,
 };
@@ -106,6 +106,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::CantStart => cant_start(cx),
         Screen::Unhandled => unhandled(cx),
         Screen::Rename => rename(cx),
+        Screen::NewMenu => new_menu(cx),
+        Screen::NewEntry => new_entry(cx),
         Screen::Clash => clash(cx),
         Screen::FileJob => file_job(cx),
         Screen::Wlan => wlan(cx),
@@ -2687,8 +2689,11 @@ pub fn files(cx: &Ctx) -> Frame {
         Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]) }
     });
     let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
+    // What can be made in the folder shown, to the left of the terminal;
+    // a folder that takes nothing says so when it is asked.
+    let button2 = Some((widgets::Glyph::Plus, Action::OpenNew));
     let root = l.pick(texts::files::ROOT);
-    Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
+    Frame { dock, button, button2, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
 }
 
 /// A place's folders and the files in them that can be installed, to
@@ -2864,6 +2869,45 @@ pub fn rename(cx: &Ctx) -> Frame {
     widgets::footnote(&mut c, t, f, y, l.pick(texts::files::RENAME_NOTE));
     keyboard_hits(&mut c, t, f, s, l.pick(texts::common::DONE), &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(texts::files::RENAME), top) }
+}
+
+/// What can be made in the folder the file manager shows.
+pub fn new_menu(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = page(cx);
+    let top = t.m.content_top;
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::files::MAKE));
+    let choices = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(texts::files::NEW_FILE)).icon(ORANGE, Icon::Log),
+        Row::new(l.pick(texts::files::NEW_FOLDER)).icon(ORANGE, Icon::Folder),
+    ]);
+    let out = hits(&choices.rows, &[Action::NewFile, Action::NewFolder]);
+    Frame::new(t, c, out, l.pick(texts::files::MAKE), top)
+}
+
+/// The name of the file or folder to make and the permissions it is given,
+/// typed on the keyboard, which types into the field touched.
+pub fn new_entry(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let making = s.making.as_ref().expect("the page makes a file or a folder");
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let field = |y: f32| Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0));
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::files::NAME));
+    let (below, mut caret) = widgets::text_field(&mut c, t, f, y, &making.name);
+    out.push(Hit { rect: field(y), action: Action::NewNameField });
+    let y = widgets::section(&mut c, t, f, below + m.card_gap, l.pick(texts::files::PERMISSIONS));
+    let (below, typed) = widgets::text_field(&mut c, t, f, y, &making.mode);
+    out.push(Hit { rect: field(y), action: Action::NewModeField });
+    if making.field == NewField::Mode {
+        caret = typed;
+    }
+    widgets::footnote(&mut c, t, f, below, l.pick(texts::files::NEW_NOTE));
+    keyboard_hits(&mut c, t, f, s, l.pick(texts::common::DONE), &mut out);
+    let title = l.pick(if making.folder { texts::files::NEW_FOLDER } else { texts::files::NEW_FILE });
+    Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
 }
 
 /// The folder an entry goes to already holds its name: what to do.

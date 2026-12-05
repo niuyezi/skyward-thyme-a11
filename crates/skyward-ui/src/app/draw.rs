@@ -253,6 +253,11 @@ impl App {
             let (art, x, y) = widgets::button_chip(&t);
             self.button_chip = Some((t.dark, art, x, y));
         }
+        let button2 = self.frame.as_ref().is_some_and(|fr| fr.button2.is_some());
+        if button2 && self.button2_chip.as_ref().is_none_or(|c| c.0 != t.dark) {
+            let (art, x, y) = widgets::button2_chip(&t);
+            self.button2_chip = Some((t.dark, art, x, y));
+        }
         let slide = self.slid(now);
         if self.frame.as_ref().is_some_and(|fr| fr.hero.is_none()) {
             // What of the page is on screen, drawn if it has not been yet.
@@ -484,6 +489,15 @@ impl App {
                 widgets::back_arrow(out, t, t.pal.text);
             }
         }
+        if let Some((glyph, action)) = frame.button2 {
+            let (_, chip, x, y) = self.button2_chip.as_ref().expect("a page's second round button is drawn with its chip");
+            out.lay(chip, *x, *y, bar);
+            if pressing == Some(action) {
+                widgets::button2_held(out, t, glyph);
+            } else {
+                widgets::button2_glyph(out, t, glyph, t.pal.text);
+            }
+        }
         if let Some((glyph, action)) = frame.button {
             let (_, chip, x, y) = self.button_chip.as_ref().expect("a page's round button is drawn with its chip");
             out.lay(chip, *x, *y, bar);
@@ -493,7 +507,7 @@ impl App {
                 widgets::button_glyph(out, t, glyph, t.pal.text);
             }
         }
-        if frame.back || frame.button.is_some() {
+        if frame.back || frame.button.is_some() || frame.button2.is_some() {
             shine(out, Group::Fixed);
         }
         let level = view.title;

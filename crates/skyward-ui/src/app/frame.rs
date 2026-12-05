@@ -49,6 +49,8 @@ pub struct Frame {
     /// The round button at the right end of the bar: what it shows, and
     /// what touching it does.
     pub button: Option<(widgets::Glyph, Action)>,
+    /// The round button left of that one, shown only beside it.
+    pub button2: Option<(widgets::Glyph, Action)>,
 }
 
 /// A strip held at the bottom of the screen over the page, such as the
@@ -210,6 +212,7 @@ impl Frame {
             dock: None,
             caret: None,
             button: None,
+            button2: None,
         }
     }
 

@@ -189,6 +189,25 @@ impl App {
                 self.state.layer = Layer::Letters;
                 self.open(Screen::Rename);
             }
+            Action::OpenNew => {
+                self.open(Screen::NewMenu);
+            }
+            Action::NewFile | Action::NewFolder => {
+                self.state.making = Some(Making {
+                    folder: action == Action::NewFolder,
+                    name: String::new(),
+                    mode: NEW_MODE.to_string(),
+                    field: NewField::Name,
+                });
+                self.state.layer = Layer::Letters;
+                self.open(Screen::NewEntry);
+            }
+            Action::NewNameField | Action::NewModeField => {
+                let m = self.state.making.as_mut().expect("the fields are on the page that makes an entry");
+                m.field = if action == Action::NewNameField { NewField::Name } else { NewField::Mode };
+                self.state.layer = Layer::Letters;
+                self.refresh();
+            }
             Action::EditEntry => return vec![Effect::OpenText(self.entry_path())],
             Action::InstallEntry => {
                 let size = self.state.file.as_ref().expect("the file page shows an entry").size;
@@ -646,6 +665,13 @@ impl App {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
+            Screen::NewEntry => {
+                let m = self.state.making.as_mut().expect("the page makes a file or a folder");
+                match m.field {
+                    NewField::Name => &mut m.name,
+                    NewField::Mode => &mut m.mode,
+                }
+            }
             Screen::WlanPassword => &mut self.state.password,
             Screen::WlanAdd => {
                 let a = self.state.adding.as_mut().expect("the page adds a network");
@@ -707,6 +733,36 @@ impl App {
                         _ if name == *current => return self.back(now),
                         _ if taken => self.say_taken(now),
                         _ => return vec![Effect::Rename { path: self.entry_path(), name }],
+                    }
+                }
+                // A name the folder cannot take is turned down here, in
+                // the user's words, and so are permissions that are not
+                // three octal digits; the keyboard then types into the
+                // field turned down.
+                Screen::NewEntry => {
+                    let l = self.state.lang;
+                    let m = self.state.making.as_ref().expect("the page makes a file or a folder");
+                    let name = m.name.clone();
+                    let folder = m.folder;
+                    let taken = self.state.files.entries.as_ref().is_ok_and(|entries| entries.iter().any(|e| e.name == name));
+                    let why = match name.as_str() {
+                        "" => Some((NewField::Name, l.pick(texts::toast::ENTER_NAME).to_string())),
+                        "." | ".." => Some((NewField::Name, l.pick(texts::toast::NAME_DOTS).to_string())),
+                        _ if name.contains('/') => Some((NewField::Name, l.pick(texts::toast::NAME_SLASH).to_string())),
+                        _ if taken => Some((NewField::Name, texts::toast::name_taken(l, &name))),
+                        _ if self.mode_typed().is_none() => Some((NewField::Mode, l.pick(texts::toast::MODE_DIGITS).to_string())),
+                        _ => None,
+                    };
+                    match why {
+                        Some((field, why)) => {
+                            let m = self.state.making.as_mut().expect("the page makes a file or a folder");
+                            m.field = field;
+                            self.say(&why, now);
+                        }
+                        None => {
+                            let mode = self.mode_typed().expect("three octal digits were typed");
+                            return vec![Effect::Make { into: self.state.files.path.clone(), name, folder, mode }];
+                        }
                     }
                 }
                 // A password the network's protection cannot take is turned

@@ -47,6 +47,7 @@ mod magisk;
 mod manager;
 mod mount;
 mod nav;
+mod newentry;
 mod power;
 mod prefs;
 mod reboot;
@@ -72,6 +73,7 @@ pub use install::*;
 pub use magisk::*;
 pub use manager::*;
 pub use mount::*;
+pub use newentry::*;
 pub use prefs::*;
 pub use reboot::*;
 pub use relabel::*;
@@ -186,6 +188,11 @@ pub enum Screen {
     /// A new name for the entry the file page shows, typed on the screen's
     /// keyboard.
     Rename,
+    /// What to make in the folder shown: a file or a folder.
+    NewMenu,
+    /// The name of what is to be made and the permissions it is given,
+    /// typed on the screen's keyboard.
+    NewEntry,
     /// The folder an entry is copied or moved to already holds that name;
     /// what to do is the user's to choose.
     Clash,
@@ -346,6 +353,16 @@ pub enum Action {
     Unpick,
     /// Give the entry the file page shows a new name.
     RenameEntry,
+    /// Open what can be made in the folder shown.
+    OpenNew,
+    /// Make a file in the folder shown.
+    NewFile,
+    /// Make a folder in the folder shown.
+    NewFolder,
+    /// Type the name rather than the permissions of what is to be made.
+    NewNameField,
+    /// Type the permissions rather than the name of what is to be made.
+    NewModeField,
     /// Open the file the file page shows to edit it.
     EditEntry,
     /// Install the file the file page shows.
@@ -542,6 +559,10 @@ pub enum Effect {
     /// Give an entry a new name; how it went comes back with
     /// [`App::renamed`].
     Rename { path: String, name: String },
+    /// Make a file or a folder named `name` in the folder at `into`, with
+    /// these permission bits; how it went comes back with
+    /// [`App::made`].
+    Make { into: String, name: String, folder: bool, mode: u32 },
     /// Give an entry these permission bits; how it went comes back with
     /// [`App::mode_set`].
     SetMode { path: String, mode: u32 },
@@ -1145,6 +1166,7 @@ pub struct App {
     /// The chip behind the round button at the right end of the bar, as
     /// for `<`.
     button_chip: Option<(bool, Canvas, i32, i32)>,
+    button2_chip: Option<(bool, Canvas, i32, i32)>,
     /// The folder the terminal page's shell last started in, where Enter
     /// starts it again once it has ended.
     shell_folder: String,
@@ -1269,6 +1291,7 @@ impl App {
             search_words: None,
             chip: None,
             button_chip: None,
+            button2_chip: None,
             shell_folder: "/".into(),
             unsaved_warned: None,
             dither: None,
