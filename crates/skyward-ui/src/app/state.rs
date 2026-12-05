@@ -71,6 +71,10 @@ pub struct State {
     /// A system that installs is patched for root with the Magisk branch
     /// chosen once it is in.
     pub patch_after_install: bool,
+    /// This recovery runs from the phone's own boot partition rather than
+    /// from memory. A start from memory carries no system of its own to
+    /// patch for root, so the install page then leaves patching now out.
+    pub permanent: bool,
     /// How Skyward went back into the recovery partitions the install
     /// wrote over, where it did.
     pub reflash: Option<Reflash>,
@@ -238,6 +242,7 @@ impl Default for State {
             recovery_partitions: false,
             keep_recovery: true,
             patch_after_install: false,
+            permanent: true,
             reflash: None,
             self_image: false,
             mounts: Ok(Vec::new()),

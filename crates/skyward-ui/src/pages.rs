@@ -845,14 +845,17 @@ pub fn install(cx: &Ctx) -> Frame {
         .collect();
     let picked = widgets::list(&mut c, t, f, y + t.m.card_gap, &branches);
     out.extend(hits(&picked.rows, &(0..MAGISK_BRANCHES.len()).map(Action::PickMagisk).collect::<Vec<_>>()));
-    y = picked.bottom;
     // Patching now runs the branch's script straight away; the install page
     // asks before a script runs, as it does for any zip, so a tap is enough
-    // here and the swipe comes there.
-    let patch_now = Row::new(l.pick(texts::install::PATCH_NOW)).icon(GREEN, Icon::Install);
-    let patching = widgets::list(&mut c, t, f, y + t.m.card_gap, &[patch_now]);
-    out.extend(hits(&patching.rows, &[Action::PatchMagisk]));
-    y = widgets::footnote(&mut c, t, f, patching.bottom, l.pick(texts::install::PATCH_NOW_NOTE));
+    // here and the swipe comes there. A start from memory has nothing of its
+    // own to patch, so the row is left out there rather than failing.
+    let mut y = picked.bottom;
+    if cx.state.permanent {
+        let patch_now = Row::new(l.pick(texts::install::PATCH_NOW)).icon(GREEN, Icon::Install);
+        let patching = widgets::list(&mut c, t, f, y + t.m.card_gap, &[patch_now]);
+        out.extend(hits(&patching.rows, &[Action::PatchMagisk]));
+        y = widgets::footnote(&mut c, t, f, patching.bottom, l.pick(texts::install::PATCH_NOW_NOTE));
+    }
     Frame::new(t, fit(c, t, y), out, l.pick(texts::page::INSTALL), top)
 }
 

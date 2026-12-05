@@ -1479,6 +1479,21 @@ impl<'a> Pages<'a> {
         let by_name = Path::new(skyward_block::BY_NAME);
         let both = |base: &str| -> Result<bool> { Ok(by_name.join(format!("{base}_a")).try_exists()? && by_name.join(format!("{base}_b")).try_exists()?) };
         app.state.recovery_partitions = both("recovery")?;
+        // A start from memory runs from a ramdisk the bootloader handed it,
+        // and it is the bootloader that marks such a start on the kernel's
+        // command line with `twrpfastboot=1`; a start from the boot partition
+        // the phone was flashed with carries no such mark. The install page
+        // leaves patching now out of a start from memory, which has no boot
+        // image of its own to patch. A command line that cannot be read is
+        // taken for a permanent start, as that is the one that has a row to
+        // lose.
+        app.state.permanent = match skyward_block::boot_param("twrpfastboot") {
+            Ok(v) => v.is_none(),
+            Err(e) => {
+                skyward_sys::kmsg(&format!("whether this start is from memory is not known: {e:#}"))?;
+                true
+            }
+        };
         Ok(Pages {
             cfg,
             programs,
