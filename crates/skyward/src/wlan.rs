@@ -630,23 +630,19 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         for file in &cfg.firmware {
             place(file)?;
         }
+        // What a phone's own start does before it loads the driver, and what
+        // the driver reads as it comes up: this phone's driver asks the IPA
+        // offload whether its SMMU is on, and only the IPA's own firmware
+        // answers, which nothing loads in a recovery until it is asked to.
+        write_all(&cfg.before)?;
         for path in skyward_modules::load_with(modules, &cfg.modules, &cfg.module_params)? {
             skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
         }
         // What the phone's own start sets for the driver, in its order: the
         // firmware's cold-boot calibration starts on fs_ready, and ON to the
         // driver's own device is what makes it create the interface once the
-        // firmware answers. A setting the phone has no file for is passed
-        // over, as the phone's own start passes over what it has none of.
-        for w in &cfg.writes {
-            match fs::write(&w.path, &w.value) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    skyward_sys::kmsg(&format!("the phone has no {}, so {} is not written", w.path, w.value.trim()))?;
-                }
-                Err(e) => return Err(e).with_context(|| format!("write {} to {}", w.value.trim(), w.path)),
-            }
-        }
+        // firmware answers.
+        write_all(&cfg.writes)?;
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
             ensure!(Instant::now() < until, "the driver made no {} in {} seconds", cfg.interface, INTERFACE_WAIT.as_secs());
@@ -654,6 +650,22 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         }
     }
     iface::set_up(&cfg.interface, true)
+}
+
+/// Write each of `what` to its file, in the order the phone's own start
+/// writes them. A file the phone has none of is passed over, as the phone's
+/// own start passes over what it has none of.
+fn write_all(what: &[skyward_config::Write]) -> Result<()> {
+    for w in what {
+        match fs::write(&w.path, &w.value) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                skyward_sys::kmsg(&format!("the phone has no {}, so {} is not written", w.path, w.value.trim()))?;
+            }
+            Err(e) => return Err(e).with_context(|| format!("write {} to {}", w.value.trim(), w.path)),
+        }
+    }
+    Ok(())
 }
 
 /// Whether the phone has the platform device the WLAN's module starts

@@ -151,6 +151,12 @@ pub struct Wlan {
     /// what tells a platform driver it may start the chip.
     #[serde(default)]
     pub writes: Vec<Write>,
+    /// What is written before they are loaded, each value to its file. What
+    /// the driver's own start depends on and that a phone's own start does
+    /// before it loads the driver goes here: this phone's WLAN driver reads
+    /// the state of the IPA offload, which only the IPA's own firmware sets.
+    #[serde(default)]
+    pub before: Vec<Write>,
     /// Files the driver asks the kernel's firmware loader for that are not
     /// where the loader looks in a recovery.
     #[serde(default)]

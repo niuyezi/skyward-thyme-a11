@@ -123,6 +123,16 @@ capabilities = ["NET_ADMIN"]
 # calibration, and the second is what makes the driver create wlan0 once the
 # firmware is up.
 modules = ["qca_cld3_qca6390"]
+# The IPA offload's own firmware, which a phone's own start loads by writing
+# to the IPA's device before it loads the WLAN driver, and which a recovery
+# does not. The WLAN driver reads the state that firmware sets: it asks the
+# IPA whether its SMMU is on, and what an IPA whose firmware never loaded
+# answers is "off", which does not match the WLAN's own "on" — so the driver
+# refuses to start and cnss2 reports -14. ueventd finds the images itself in
+# the vendor partition, so nothing is placed for them here.
+before = [
+    { path = "/dev/ipa", value = "1" },
+]
 # The driver's own messages, which it otherwise holds in memory and only
 # writes out when it fails: kept going to the kernel log, where a recovery
 # can read them without its debug filesystem. This is what says which step
