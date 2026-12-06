@@ -1,6 +1,6 @@
 use crate::app::{
     Action, Avb, BackupAt, BackupEnd, BackupJob, BrowserDownloadStatus, BrowserPhase, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, NewField, Pick, Place, Region, Rows,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
     Screen, ScriptBar, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe,
     ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, FRAME_HEIGHT, FRAME_WIDTH, MAGISK_BRANCHES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed,
 };
@@ -2871,8 +2871,10 @@ pub fn new_menu(cx: &Ctx) -> Frame {
     Frame::new(t, c, out, l.pick(texts::files::MAKE), top)
 }
 
-/// The name of the file or folder to make and the permissions it is given,
-/// typed on the keyboard, which types into the field touched.
+/// The name of the file or folder to make, typed on the keyboard, and the
+/// permissions it is given, ticked: read, write and run for the owner, the
+/// group and the others, and the three special bits, with what they come to
+/// as `rwxrwxrwx` and three octal digits under them.
 pub fn new_entry(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
@@ -2882,15 +2884,58 @@ pub fn new_entry(cx: &Ctx) -> Frame {
     let top = m.content_top;
     let field = |y: f32| Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0));
     let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::files::NAME));
-    let (below, mut caret) = widgets::text_field(&mut c, t, f, y, &making.name);
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &making.name);
     out.push(Hit { rect: field(y), action: Action::NewNameField });
+
+    // The permissions, as the grid a file manager draws them in: three
+    // columns of what may be done, three rows of who may do it, and the
+    // three special bits on a row under them. The page is laid out above
+    // the keyboard, which leaves a short screen little room, so the rows
+    // are kept close and nothing is given a section of its own: the whole
+    // grid comes to less than the keyboard's own height.
+    use texts::files::mode as said;
+    let mode = making.mode;
     let y = widgets::section(&mut c, t, f, below + m.card_gap, l.pick(texts::files::PERMISSIONS));
-    let (below, typed) = widgets::text_field(&mut c, t, f, y, &making.mode);
-    out.push(Hit { rect: field(y), action: Action::NewModeField });
-    if making.field == NewField::Mode {
-        caret = typed;
+    let left = m.margin;
+    let full = m.w as f32 - m.margin * 2.0;
+    let label_w = (full * 0.28).min(m.dp(104.0));
+    let col_w = (full - label_w) / 3.0;
+    let box_w = m.dp(28.0);
+    let pitch = m.dp(38.0);
+    let heading_y = y + m.dp(4.0);
+    for (i, name) in [said::READ, said::WRITE, said::EXECUTE].into_iter().enumerate() {
+        let cx = left + label_w + col_w * i as f32 + col_w / 2.0;
+        c.text_center(&f.label, l.pick(name), cx, heading_y + m.dp(10.0), m.label_px, t.pal.section);
     }
-    widgets::footnote(&mut c, t, f, below, l.pick(texts::files::NEW_NOTE));
+    let mut row_y = heading_y + m.dp(26.0);
+    for (title, shift) in [(said::OWNER, 6), (said::GROUP, 3), (said::OTHERS, 0)] {
+        c.text_center(&f.value, l.pick(title), left + label_w / 2.0, row_y + box_w / 2.0, m.sub_px, t.pal.text);
+        for (i, bit) in [4u32 << shift, 2 << shift, 1 << shift].into_iter().enumerate() {
+            let cx = left + label_w + col_w * i as f32 + col_w / 2.0;
+            widgets::check_box(&mut c, t, cx, row_y, mode & bit != 0);
+            out.push(Hit { rect: Rect::new(cx - col_w / 2.0, row_y - m.dp(5.0), col_w, pitch), action: Action::NewModeBit(bit) });
+        }
+        row_y += pitch;
+    }
+    // The special bits, which say how the entry is started rather than who
+    // may do what with it: on a row of their own, each named under its box.
+    row_y += m.dp(6.0);
+    let special = [("SUID", 0o4000), ("SGID", 0o2000), (l.pick(said::STICKY), 0o1000)];
+    for (i, (name, bit)) in special.into_iter().enumerate() {
+        let cx = left + label_w + col_w * i as f32 + col_w / 2.0;
+        widgets::check_box(&mut c, t, cx, row_y, mode & bit != 0);
+        c.text_center(&f.value, name, cx, row_y + box_w + m.dp(11.0), m.sub_px, t.pal.value);
+        out.push(Hit { rect: Rect::new(cx - col_w / 2.0, row_y - m.dp(5.0), col_w, pitch + m.dp(18.0)), action: Action::NewModeBit(bit) });
+    }
+    // What the ticks come to, as `ls -l` writes it and in octal, so neither
+    // has to be worked out from the other, and under it what to do to make
+    // the entry. Both stand above the keyboard rather than under the grid,
+    // where the keys would hide them.
+    let line = said::bits(l, fmt::mode(mode), format!("{:04o}", mode & 0o7777));
+    let at = row_y + box_w + m.dp(30.0);
+    c.text_center(&f.value, &line, left + full / 2.0, at, m.sub_px, t.pal.text);
+    widgets::footnote(&mut c, t, f, at + m.dp(10.0), l.pick(texts::files::NEW_NOTE));
+
     keyboard_hits(&mut c, t, f, s, l.pick(texts::common::DONE), &mut out);
     let title = l.pick(if making.folder { texts::files::NEW_FOLDER } else { texts::files::NEW_FILE });
     Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }

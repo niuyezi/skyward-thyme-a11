@@ -1,5 +1,6 @@
 //! What the file manager makes: a file or a folder in the folder shown,
-//! named and given its permissions as the user types them.
+//! named on the keyboard and given its permissions by ticking what each
+//! class of user may do with it.
 
 use super::*;
 
@@ -10,23 +11,15 @@ pub struct Making {
     pub folder: bool,
     /// What it is to be called.
     pub name: String,
-    /// The permissions it is given, as the three octal digits the page
-    /// shows and the keyboard types.
-    pub mode: String,
-    /// What the keyboard types into.
-    pub field: NewField,
+    /// The permission bits it is given, as the page's switches show them:
+    /// read, write and run for the owner, the group and the others, and the
+    /// three special bits.
+    pub mode: u32,
 }
 
-/// A text field of the page that makes a file or a folder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NewField {
-    Name,
-    Mode,
-}
-
-/// The permissions a new file or folder is given unless the user types
+/// The permissions a new file or folder is given unless the user ticks
 /// others: what everyone may read and write.
-pub const NEW_MODE: &str = "666";
+pub const NEW_MODE: u32 = 0o666;
 
 /// Why what the page shows was not made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,16 +52,5 @@ impl App {
             }
             Err(MakeRefused::Failed(why)) => self.report(&why, now),
         }
-    }
-
-    /// The three digits typed as permissions, if they are three octal
-    /// digits: the bits they name.
-    pub(super) fn mode_typed(&self) -> Option<u32> {
-        let m = self.state.making.as_ref().expect("the page makes a file or a folder");
-        let digits = m.mode.trim();
-        if digits.len() != 3 || !digits.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
-            return None;
-        }
-        u32::from_str_radix(digits, 8).ok()
     }
 }

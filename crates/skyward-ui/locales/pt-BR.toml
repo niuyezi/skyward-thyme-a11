@@ -1063,7 +1063,7 @@ rename_note = "O nome não pode conter “/”. Toque em “Concluir” para sal
 make = "Criar"
 new_file = "Novo arquivo"
 new_folder = "Nova pasta"
-new_note = "Três dígitos octais, como 666. Toque em “Concluído” para criar."
+new_note = "Marque o que cada um pode fazer. Toque em “Concluído” para criar."
 
 [files.size]
 one = "{size} ({n} byte)"
@@ -1080,6 +1080,8 @@ write = "Gravação"
 execute = "Execução"
 special = "Especiais"
 sticky = "Sticky"
+donor_skips = "O kernel da partição de inicialização foi compilado para pular seu ramdisk, então uma recovery escrita ao lado dele nunca iniciaria. Grave primeiro a imagem de inicialização de fábrica."
+donor_never = "O kernel da partição de inicialização foi compilado sem a opção que lê seu ramdisk, então uma recovery escrita ao lado dele nunca iniciaria. Grave primeiro a imagem de inicialização de fábrica."
 
 [files.clash]
 title = "Nome já existe"
@@ -1297,7 +1299,6 @@ name_slash = "O nome não pode conter “/”"
 name_taken = "Esta pasta já tem “{name}”"
 renamed = "Renomeado"
 made = "Criado"
-mode_digits = "As permissões são três dígitos de 0 a 7"
 inside_itself = "“{name}” não pode ir para dentro de si mesmo"
 already_there = "“{name}” já está nesta pasta"
 copied = "Copiado"
@@ -1316,6 +1317,8 @@ enter_network_name = "Digite o nome da rede"
 network_name_long = "O nome da rede não pode ter mais de {max} caracteres"
 enter_password = "Digite uma senha"
 password_length = "Digite uma senha de 8 a 63 caracteres"
+patched_by = "A imagem de inicialização já está corrigida por {held}; restaure a imagem de inicialização de fábrica antes de corrigi-la com outro gerenciador"
+unread_patch = "Não foi possível ler a imagem de inicialização, então ela não está corrigida: {why}"
 
 [toast.back]
 wait_or_stop = "Aguarde o término ou pare antes de voltar"

@@ -1190,7 +1190,7 @@ rename_note = "A name can't hold “/”. Tap Done to save it."
 make = "Make"
 new_file = "New file"
 new_folder = "New folder"
-new_note = "Three octal digits, such as 666. Tap Done to make it."
+new_note = "Tick what each may do. Tap Done to make it."
 
 # A file's size as the list writes it, and to the byte.
 [files.size]
@@ -1208,6 +1208,8 @@ write = "Write"
 execute = "Execute"
 special = "Special"
 sticky = "Sticky"
+donor_skips = "The boot partition's kernel was built to skip its ramdisk, so a recovery written beside it would never start. Flash the stock boot image first."
+donor_never = "The boot partition's kernel was built without the switch that reads its ramdisk, so a recovery written beside it would never start. Flash the stock boot image first."
 
 # The folder an entry goes to already holds its name.
 [files.clash]
@@ -1443,7 +1445,6 @@ name_slash = "A name can't hold “/”"
 name_taken = "This folder already has “{name}”"
 renamed = "Renamed"
 made = "Made it"
-mode_digits = "Permissions are three digits from 0 to 7"
 inside_itself = "“{name}” can't go inside itself"
 already_there = "“{name}” is already in this folder"
 copied = "Copied"
@@ -1462,6 +1463,8 @@ enter_network_name = "Enter the network's name"
 network_name_long = "A network's name can't be over {max} characters"
 enter_password = "Enter a password"
 password_length = "Enter a password of 8 to 63 characters"
+patched_by = "The boot image is patched already by {held}; restore the stock boot image before patching it with another manager"
+unread_patch = "The boot image could not be read, so it is not patched: {why}"
 
 # Why going back does nothing while work is under way.
 [toast.back]

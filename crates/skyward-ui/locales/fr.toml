@@ -1063,7 +1063,7 @@ rename_note = "Un nom ne peut pas contenir «\u00A0/\u00A0». Appuyez sur «\u00
 make = "Créer"
 new_file = "Nouveau fichier"
 new_folder = "Nouveau dossier"
-new_note = "Trois chiffres octaux, par exemple 666. Touchez « Terminé » pour le créer."
+new_note = "Cochez ce que chacun peut faire. Touchez « Terminé » pour le créer."
 
 [files.size]
 one = "{size} ({n} octet)"
@@ -1080,6 +1080,8 @@ write = "Écriture"
 execute = "Exécution"
 special = "Spécial"
 sticky = "Bit collant"
+donor_skips = "Le noyau de la partition de démarrage a été compilé pour ignorer son ramdisk : une recovery écrite à côté ne démarrerait jamais. Flashez d'abord l'image de démarrage d'origine."
+donor_never = "Le noyau de la partition de démarrage a été compilé sans l'option qui lit son ramdisk : une recovery écrite à côté ne démarrerait jamais. Flashez d'abord l'image de démarrage d'origine."
 
 [files.clash]
 title = "Nom déjà pris"
@@ -1297,7 +1299,6 @@ name_slash = "Un nom ne peut pas contenir «\u00A0/\u00A0»"
 name_taken = "Ce dossier contient déjà «\u00A0{name}\u00A0»"
 renamed = "Renommé"
 made = "Créé"
-mode_digits = "Les permissions sont trois chiffres de 0 à 7"
 inside_itself = "Impossible de placer «\u00A0{name}\u00A0» dans lui-même"
 already_there = "«\u00A0{name}\u00A0» est déjà dans ce dossier"
 copied = "Copié"
@@ -1316,6 +1317,8 @@ enter_network_name = "Saisissez le nom du réseau"
 network_name_long = "Nom de réseau limité à {max} caractères"
 enter_password = "Saisissez un mot de passe"
 password_length = "Saisissez un mot de passe de 8 à 63 caractères"
+patched_by = "L'image de démarrage est déjà patchée par {held} ; restaurez l'image de démarrage d'origine avant de la patcher avec un autre gestionnaire"
+unread_patch = "L'image de démarrage n'a pas pu être lue, elle n'est donc pas patchée : {why}"
 
 [toast.back]
 wait_or_stop = "Attendez la fin ou arrêtez avant de revenir en arrière"

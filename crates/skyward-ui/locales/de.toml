@@ -1057,7 +1057,7 @@ rename_note = "Ein Name darf kein „/“ enthalten. Tippe zum Speichern auf „
 make = "Erstellen"
 new_file = "Neue Datei"
 new_folder = "Neuer Ordner"
-new_note = "Drei Oktalstellen, etwa 666. Tippe auf „Fertig“, um sie zu erstellen."
+new_note = "Tippe an, was jeder darf. Tippe auf „Fertig“, um es zu erstellen."
 
 [files.size]
 one = "{size} ({n} Byte)"
@@ -1073,6 +1073,8 @@ write = "Schreiben"
 execute = "Ausführen"
 special = "Spezial"
 sticky = "Sticky"
+donor_skips = "Der Kernel der Boot-Partition wurde so gebaut, dass er sein Ramdisk überspringt; eine daneben geschriebene Recovery würde nie starten. Flashe zuerst das Stock-Boot-Image."
+donor_never = "Der Kernel der Boot-Partition wurde ohne den Schalter gebaut, der sein Ramdisk liest; eine daneben geschriebene Recovery würde nie starten. Flashe zuerst das Stock-Boot-Image."
 
 [files.clash]
 title = "Name vergeben"
@@ -1290,7 +1292,6 @@ name_slash = "Ein Name darf kein „/“ enthalten"
 name_taken = "Dieser Ordner enthält bereits „{name}“"
 renamed = "Umbenannt"
 made = "Erstellt"
-mode_digits = "Die Berechtigung besteht aus drei Ziffern von 0 bis 7"
 inside_itself = "„{name}“ kann nicht in sich selbst liegen"
 already_there = "„{name}“ ist bereits in diesem Ordner"
 copied = "Kopiert"
@@ -1309,6 +1310,8 @@ enter_network_name = "Netzwerknamen eingeben"
 network_name_long = "Ein Netzwerkname darf höchstens {max} Zeichen haben"
 enter_password = "Passwort eingeben"
 password_length = "Passwort mit 8 bis 63 Zeichen eingeben"
+patched_by = "Das Boot-Image ist bereits von {held} gepatcht; stelle das Stock-Boot-Image wieder her, bevor du es mit einem anderen Manager patchst"
+unread_patch = "Das Boot-Image konnte nicht gelesen werden, daher ist es nicht gepatcht: {why}"
 
 [toast.back]
 wait_or_stop = "Warte bis zum Ende oder stoppe den Vorgang, bevor du zurückgehst"

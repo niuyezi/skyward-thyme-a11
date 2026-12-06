@@ -359,10 +359,10 @@ pub enum Action {
     NewFile,
     /// Make a folder in the folder shown.
     NewFolder,
-    /// Type the name rather than the permissions of what is to be made.
+    /// Type the name of what is to be made.
     NewNameField,
-    /// Type the permissions rather than the name of what is to be made.
-    NewModeField,
+    /// Turn this permission bit of what is to be made on or off.
+    NewModeBit(u32),
     /// Open the file the file page shows to edit it.
     EditEntry,
     /// Install the file the file page shows.

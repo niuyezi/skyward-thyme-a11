@@ -245,6 +245,29 @@ pub fn switch_unfinished(l: Lang, why: &str) -> String {
     texts::systems::switch::unfinished(l, why)
 }
 
+/// Why the phone's own boot image cannot be rebuilt around this recovery's
+/// ramdisk: its kernel was built to skip the ramdisk, or without the switch
+/// that reads it at all, so the recovery written beside it would never
+/// start. The page says what to flash first.
+pub fn donor_skips_ramdisk(l: Lang) -> &'static str {
+    l.pick(texts::files::mode::DONOR_SKIPS)
+}
+
+pub fn donor_never_reads_ramdisk(l: Lang) -> &'static str {
+    l.pick(texts::files::mode::DONOR_NEVER)
+}
+
+/// The boot image is patched by `held` already, so patching it with another
+/// manager is refused.
+pub fn boot_patched_by(l: Lang, held: &str) -> String {
+    texts::toast::patched_by(l, held)
+}
+
+/// The boot image could not be read, so whether it is patched is unknown.
+pub fn boot_patch_unread(l: Lang, why: &str) -> String {
+    texts::toast::unread_patch(l, why)
+}
+
 /// Why the second system does not start yet while an update is in flight,
 /// which the main system has to start once more to merge; `None` when none
 /// is.

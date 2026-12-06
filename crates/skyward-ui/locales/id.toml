@@ -1051,7 +1051,7 @@ rename_note = "Nama tidak boleh berisi “/”. Ketuk Selesai untuk menyimpannya
 make = "Buat"
 new_file = "Berkas baru"
 new_folder = "Folder baru"
-new_note = "Tiga digit oktal, misalnya 666. Ketuk Selesai untuk membuatnya."
+new_note = "Centang apa yang boleh dilakukan masing-masing. Ketuk Selesai untuk membuatnya."
 
 [files.size]
 other = "{size} ({n} byte)"
@@ -1066,6 +1066,8 @@ write = "Tulis"
 execute = "Eksekusi"
 special = "Khusus"
 sticky = "Sticky"
+donor_skips = "Kernel partisi boot dibangun untuk melewati ramdisk-nya, sehingga recovery yang ditulis di sebelahnya tidak akan pernah mulai. Flash image boot stok terlebih dahulu."
+donor_never = "Kernel partisi boot dibangun tanpa sakelar yang membaca ramdisk-nya, sehingga recovery yang ditulis di sebelahnya tidak akan pernah mulai. Flash image boot stok terlebih dahulu."
 
 [files.clash]
 title = "Nama sudah ada"
@@ -1283,7 +1285,6 @@ name_slash = "Nama tidak boleh berisi “/”"
 name_taken = "Folder ini sudah berisi “{name}”"
 renamed = "Nama diganti"
 made = "Dibuat"
-mode_digits = "Izin terdiri dari tiga angka 0 sampai 7"
 inside_itself = "“{name}” tidak dapat dimasukkan ke dalam dirinya sendiri"
 already_there = "“{name}” sudah ada di folder ini"
 copied = "Disalin"
@@ -1302,6 +1303,8 @@ enter_network_name = "Masukkan nama jaringan"
 network_name_long = "Nama jaringan tidak boleh lebih dari {max} karakter"
 enter_password = "Masukkan sandi"
 password_length = "Masukkan sandi 8 sampai 63 karakter"
+patched_by = "Image boot sudah ditambal oleh {held}; pulihkan image boot stok sebelum menambalnya dengan manajer lain"
+unread_patch = "Image boot tidak dapat dibaca, jadi tidak ditambal: {why}"
 
 [toast.back]
 wait_or_stop = "Tunggu sampai selesai, atau hentikan, sebelum kembali"

@@ -2393,11 +2393,27 @@ impl Pages<'_> {
         }
         let mut built = false;
         let mut failed = None;
+        let mut refused = None;
         for ev in told {
             match ev {
                 refit::Event::Built => built = true,
                 refit::Event::Failed(why) => failed = Some(why),
+                refit::Event::Donor(which) => refused = Some(which),
             }
+        }
+        if let Some(which) = refused {
+            self.refitter = None;
+            // The donor's kernel would not read the ramdisk written beside
+            // it, so nothing is written: the page says which kernel it is
+            // and what to flash first, in the language it speaks.
+            let l = self.app.state.lang;
+            let said = match which {
+                refit::Donor::SkipsRamdisk => skyward_ui::fmt::donor_skips_ramdisk(l),
+                refit::Donor::NeverReadsRamdisk => skyward_ui::fmt::donor_never_reads_ramdisk(l),
+            };
+            let _ = skyward_sys::kmsg(&format!("the boot image was not rebuilt: the donor's kernel {which:?}"));
+            self.app.report(said, now);
+            return Ok(());
         }
         if let Some(why) = failed {
             self.refitter = None;
@@ -3063,15 +3079,14 @@ impl Pages<'_> {
                     PatchFamily::Magisk => "Magisk",
                     PatchFamily::KernelPatch => "KernelPatch (APatch, FolkPatch or Aster)",
                 };
-                self.app.report(
-                    &format!("the boot image is patched already by {held}; restore the stock boot image before patching it with another manager"),
-                    now,
-                );
+                let said = skyward_ui::fmt::boot_patched_by(self.app.state.lang, held);
+                self.app.report(&said, now);
                 return Ok(());
             }
             Ok(_) => {}
             Err(e) => {
-                self.app.report(&format!("the boot image could not be read, so it is not patched: {e:#}"), now);
+                let said = skyward_ui::fmt::boot_patch_unread(self.app.state.lang, &format!("{e:#}"));
+                self.app.report(&said, now);
                 return Ok(());
             }
         }

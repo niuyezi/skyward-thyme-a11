@@ -196,16 +196,18 @@ impl App {
                 self.state.making = Some(Making {
                     folder: action == Action::NewFolder,
                     name: String::new(),
-                    mode: NEW_MODE.to_string(),
-                    field: NewField::Name,
+                    mode: NEW_MODE,
                 });
                 self.state.layer = Layer::Letters;
                 self.open(Screen::NewEntry);
             }
-            Action::NewNameField | Action::NewModeField => {
-                let m = self.state.making.as_mut().expect("the fields are on the page that makes an entry");
-                m.field = if action == Action::NewNameField { NewField::Name } else { NewField::Mode };
+            Action::NewNameField => {
                 self.state.layer = Layer::Letters;
+                self.refresh();
+            }
+            Action::NewModeBit(bit) => {
+                let m = self.state.making.as_mut().expect("the switches are on the page that makes an entry");
+                m.mode ^= bit;
                 self.refresh();
             }
             Action::EditEntry => return vec![Effect::OpenText(self.entry_path())],
@@ -665,13 +667,7 @@ impl App {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
-            Screen::NewEntry => {
-                let m = self.state.making.as_mut().expect("the page makes a file or a folder");
-                match m.field {
-                    NewField::Name => &mut m.name,
-                    NewField::Mode => &mut m.mode,
-                }
-            }
+            Screen::NewEntry => &mut self.state.making.as_mut().expect("the page makes a file or a folder").name,
             Screen::WlanPassword => &mut self.state.password,
             Screen::WlanAdd => {
                 let a = self.state.adding.as_mut().expect("the page adds a network");
@@ -736,33 +732,24 @@ impl App {
                     }
                 }
                 // A name the folder cannot take is turned down here, in
-                // the user's words, and so are permissions that are not
-                // three octal digits; the keyboard then types into the
-                // field turned down.
+                // the user's words; the keyboard then types the name again.
                 Screen::NewEntry => {
                     let l = self.state.lang;
                     let m = self.state.making.as_ref().expect("the page makes a file or a folder");
                     let name = m.name.clone();
                     let folder = m.folder;
+                    let mode = m.mode;
                     let taken = self.state.files.entries.as_ref().is_ok_and(|entries| entries.iter().any(|e| e.name == name));
                     let why = match name.as_str() {
-                        "" => Some((NewField::Name, l.pick(texts::toast::ENTER_NAME).to_string())),
-                        "." | ".." => Some((NewField::Name, l.pick(texts::toast::NAME_DOTS).to_string())),
-                        _ if name.contains('/') => Some((NewField::Name, l.pick(texts::toast::NAME_SLASH).to_string())),
-                        _ if taken => Some((NewField::Name, texts::toast::name_taken(l, &name))),
-                        _ if self.mode_typed().is_none() => Some((NewField::Mode, l.pick(texts::toast::MODE_DIGITS).to_string())),
+                        "" => Some(l.pick(texts::toast::ENTER_NAME).to_string()),
+                        "." | ".." => Some(l.pick(texts::toast::NAME_DOTS).to_string()),
+                        _ if name.contains('/') => Some(l.pick(texts::toast::NAME_SLASH).to_string()),
+                        _ if taken => Some(texts::toast::name_taken(l, &name)),
                         _ => None,
                     };
                     match why {
-                        Some((field, why)) => {
-                            let m = self.state.making.as_mut().expect("the page makes a file or a folder");
-                            m.field = field;
-                            self.say(&why, now);
-                        }
-                        None => {
-                            let mode = self.mode_typed().expect("three octal digits were typed");
-                            return vec![Effect::Make { into: self.state.files.path.clone(), name, folder, mode }];
-                        }
+                        Some(why) => self.say(&why, now),
+                        None => return vec![Effect::Make { into: self.state.files.path.clone(), name, folder, mode }],
                     }
                 }
                 // A password the network's protection cannot take is turned

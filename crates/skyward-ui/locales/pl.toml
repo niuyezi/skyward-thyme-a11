@@ -1069,7 +1069,7 @@ rename_note = "Nazwa nie może zawierać „/”. Kliknij „Gotowe”, aby ją 
 make = "Utwórz"
 new_file = "Nowy plik"
 new_folder = "Nowy folder"
-new_note = "Trzy cyfry ósemkowe, na przykład 666. Dotknij „Gotowe”, aby utworzyć."
+new_note = "Zaznacz, co kto może zrobić. Dotknij „Gotowe”, aby utworzyć."
 
 [files.size]
 one = "{size} ({n} bajt)"
@@ -1087,6 +1087,8 @@ write = "Zapis"
 execute = "Wykonywanie"
 special = "Specjalne"
 sticky = "Bit lepkości"
+donor_skips = "Jądro partycji rozruchowej zostało zbudowane tak, aby pomijać swój ramdisk, więc recovery zapisane obok niego nigdy się nie uruchomi. Najpierw wgraj fabryczny obraz rozruchowy."
+donor_never = "Jądro partycji rozruchowej zostało zbudowane bez przełącznika czytającego swój ramdisk, więc recovery zapisane obok niego nigdy się nie uruchomi. Najpierw wgraj fabryczny obraz rozruchowy."
 
 [files.clash]
 title = "Nazwa zajęta"
@@ -1304,7 +1306,6 @@ name_slash = "Nazwa nie może zawierać „/”"
 name_taken = "Ten folder zawiera już „{name}”"
 renamed = "Zmieniono nazwę"
 made = "Utworzono"
-mode_digits = "Uprawnienia to trzy cyfry od 0 do 7"
 inside_itself = "Nie można umieścić „{name}” w nim samym"
 already_there = "„{name}” już jest w tym folderze"
 copied = "Skopiowano"
@@ -1323,6 +1324,8 @@ enter_network_name = "Wpisz nazwę sieci"
 network_name_long = "Nazwa sieci nie może przekraczać {max} znaków"
 enter_password = "Wpisz hasło"
 password_length = "Wpisz hasło o długości od 8 do 63 znaków"
+patched_by = "Obraz rozruchowy jest już załatany przez {held}; przywróć fabryczny obraz rozruchowy przed załataniem go innym menedżerem"
+unread_patch = "Nie udało się odczytać obrazu rozruchowego, więc nie jest załatany: {why}"
 
 [toast.back]
 wait_or_stop = "Poczekaj na koniec lub zatrzymaj, zanim wrócisz"

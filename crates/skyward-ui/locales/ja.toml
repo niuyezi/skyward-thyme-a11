@@ -1051,7 +1051,7 @@ rename_note = "名前に「/」は使えません。「完了」をタップし�
 make = "新規作成"
 new_file = "新しいファイル"
 new_folder = "新しいフォルダ"
-new_note = "666 のような8進数の3桁です。「完了」を押すと作成します。"
+new_note = "それぞれができることにチェックを入れてください。「完了」を押すと作成します。"
 
 [files.size]
 other = "{size}（{n} バイト）"
@@ -1066,6 +1066,8 @@ write = "書き込み"
 execute = "実行"
 special = "特殊"
 sticky = "スティッキー"
+donor_skips = "ブートパーティションのカーネルは ramdisk をスキップするようにビルドされているため、その横に書き込んだリカバリは起動しません。先に stock のブートイメージを書き込んでください。"
+donor_never = "ブートパーティションのカーネルは ramdisk を読むスイッチなしでビルドされているため、その横に書き込んだリカバリは起動しません。先に stock のブートイメージを書き込んでください。"
 
 [files.clash]
 title = "名前の重複"
@@ -1283,7 +1285,6 @@ name_slash = "名前に「/」は使えません"
 name_taken = "このフォルダにはすでに「{name}」があります"
 renamed = "名前を変更しました"
 made = "作成しました"
-mode_digits = "権限は 0 から 7 までの3桁です"
 inside_itself = "「{name}」をそれ自身の中には入れられません"
 already_there = "「{name}」はすでにこのフォルダにあります"
 copied = "コピーしました"
@@ -1302,6 +1303,8 @@ enter_network_name = "ネットワーク名を入力してください"
 network_name_long = "ネットワーク名は {max} 文字以内にしてください"
 enter_password = "パスワードを入力してください"
 password_length = "8 文字以上 63 文字以下のパスワードを入力してください"
+patched_by = "ブートイメージはすでに {held} によってパッチされています。別のマネージャーでパッチする前に stock のブートイメージに戻してください"
+unread_patch = "ブートイメージを読み取れなかったため、パッチされていません：{why}"
 
 [toast.back]
 wait_or_stop = "完了を待つか、停止してから戻ってください"

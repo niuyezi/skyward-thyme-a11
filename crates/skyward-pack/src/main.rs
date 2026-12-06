@@ -379,6 +379,16 @@ fn main() -> Result<()> {
             // writes it back, so the phone is left as a flash from a
             // computer would leave it, without a second kernel carried
             // inside.
+            // The bootloader holds the rollback index of each partition
+            // against the one stored on the phone: the stock image set the
+            // bar the built image has to keep up with, as an index below it
+            // is refused as a rollback even unlocked. It is read of the
+            // stock image, which is what the partition holds before this one
+            // is written there, and not of a third-party base.
+            let rollback_index = avb::stock_rollback_index(&read(&stock)?)
+                .with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display()))?;
+            let footed_tight = |bytes: &[u8]| avb::footed_tight(bytes, &partition, size, &Sha256::digest(bytes), rollback_index);
+            let footed = |bytes: &[u8]| avb::footed(bytes, &partition, size, &Sha256::digest(bytes), rollback_index);
             if let Some(boot) = &embed {
                 let boot = BootImage::read(boot).with_context(|| format!("read the boot image {} whose ramdisk is carried", boot.display()))?;
                 // The boot image's ramdisk is already gzipped as the kernel
@@ -392,11 +402,11 @@ fn main() -> Result<()> {
                 rd.add(paths::FINAL_RAMDISK, 0o644, packed)?;
                 img.ramdisk = rd.encode_with(compression)?;
                 let bytes = img.to_bytes()?;
-                write(&out, &img, &avb::footed_tight(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+                write(&out, &img, &footed_tight(&bytes)?)
             } else if tight {
-                write(&out, &img, &avb::footed_tight(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+                write(&out, &img, &footed_tight(&bytes)?)
             } else {
-                write(&out, &img, &avb::footed(&bytes, &partition, size, &Sha256::digest(&bytes))?)
+                write(&out, &img, &footed(&bytes)?)
             }
         }
         Cmd::Stock { config, out } => {
