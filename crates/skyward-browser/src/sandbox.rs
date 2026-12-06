@@ -6,7 +6,7 @@ use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::{chown, PermissionsExt};
+use std::os::unix::fs::{chown, FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -15,6 +15,8 @@ const BROWSER_GID: libc::gid_t = 99090;
 const AID_INET: libc::gid_t = 3003;
 const STDERR_CAP: usize = 4096;
 const RAMDISK_FONT: &str = "/skyward/MiSansVF.ttf";
+/// The system DMA heap, which the GPU driver's buffers come from.
+const DMA_HEAP: &str = "/dev/dma_heap/system";
 #[cfg(target_arch = "aarch64")]
 const WPE_HOOK_SO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libskyward_wpe_hook.so"));
 
@@ -46,7 +48,11 @@ struct ChildMounts {
     dl_src: Option<CString>,
     prof_src: Option<CString>,
     font_bind: Option<(&'static CStr, CString)>,
-    dev_binds: [(&'static CStr, CString); 5],
+    dev_binds: [(&'static CStr, CString); 6],
+    /// Where the system DMA heap is mounted into the jail, when the kernel
+    /// has one to mount.
+    jail_dma_heap: Option<CString>,
+    dma_heap_src: Option<CString>,
 }
 
 impl ChildMounts {
@@ -54,6 +60,19 @@ impl ChildMounts {
         let font_bind = Path::new(RAMDISK_FONT)
             .exists()
             .then(|| cstr(&jail.join("usr/share/fonts/skyward/MiSansVF.ttf")).map(|dst| (c"/skyward/MiSansVF.ttf", dst)))
+            .transpose()?;
+        // The freedreno Vulkan driver hands its buffers to the kernel
+        // through the system DMA heap, and asks for that node by name. The
+        // jail has no `/dev/dma_heap`, so the driver has nowhere to put a
+        // buffer and comes up with no physical device at all. Only a kernel
+        // that has the heap has something to bind.
+        let dma_heap_src = Path::new(DMA_HEAP)
+            .exists()
+            .then(|| cstr(Path::new(DMA_HEAP)))
+            .transpose()?;
+        let jail_dma_heap = dma_heap_src
+            .as_ref()
+            .map(|_| cstr(&jail.join("dev/dma_heap/system")))
             .transpose()?;
         Ok(Self {
             rootfs: cstr(&cfg.rootfs)?,
@@ -72,7 +91,10 @@ impl ChildMounts {
                 (c"/dev/zero", cstr(&jail.join("dev/zero"))?),
                 (c"/dev/kgsl-3d0", cstr(&jail.join("dev/kgsl-3d0"))?),
                 (c"/dev/ion", cstr(&jail.join("dev/ion"))?),
+                (c"/dev/dma_heap", cstr(&jail.join("dev/dma_heap"))?),
             ],
+            jail_dma_heap,
+            dma_heap_src,
         })
     }
 }
@@ -85,6 +107,21 @@ impl BrowserSession {
     /// Launch `aera-browser-worker` in a minimal read-only namespace jail.
     pub fn spawn(cfg: &LaunchConfig) -> Result<Self> {
         prepare_jail_stubs(&cfg.rootfs, &cfg.work_dir, &cfg.dns_servers)?;
+        // What the GPU's driver will find to open is settled before the
+        // worker gives up being root, so it is said once here: a driver that
+        // comes up with no physical device says only that, and which of its
+        // nodes was missing is the difference between a heap to bind and a
+        // permission to grant.
+        for node in ["/dev/kgsl-3d0", "/dev/ion", DMA_HEAP] {
+            let p = Path::new(node);
+            let _ = skyward_sys::kmsg(&match fs::metadata(p) {
+                Ok(meta) => {
+                    let kind = if meta.file_type().is_char_device() { "a device" } else { "not a device" };
+                    format!("the browser's jail has {node}: {kind}, mode {:#o}", meta.permissions().mode() & 0o7777)
+                }
+                Err(e) => format!("the browser's jail has no {node}: {e}"),
+            });
+        }
         let jail = cfg.work_dir.join("jail");
         fs::create_dir_all(&jail).with_context(|| format!("make {}", jail.display()))?;
 
@@ -301,6 +338,31 @@ fn prepare_jail_stubs(rootfs: &Path, work_dir: &Path, dns_servers: &[Ipv4Addr]) 
         }
         fs::set_permissions(&p, fs::Permissions::from_mode(0o644))?;
     }
+    // The GPU's own nodes are opened by the worker after it has given up
+    // being root. A bind mount carries the mode of the node it binds, so
+    // what the worker may do with them is settled on the real nodes here:
+    // left as the phone's rules give them to its own graphics users, the
+    // worker's open is refused and the driver reports no device at all
+    // rather than a denial.
+    for gpu_node in ["/dev/kgsl-3d0", "/dev/ion"] {
+        let p = Path::new(gpu_node);
+        if let Ok(meta) = fs::metadata(p) {
+            if meta.file_type().is_char_device() {
+                let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o666));
+            }
+        }
+    }
+    let dma_heap_dir = rootfs.join("dev/dma_heap");
+    fs::create_dir_all(&dma_heap_dir).with_context(|| format!("create stub {}", dma_heap_dir.display()))?;
+    fs::set_permissions(&dma_heap_dir, fs::Permissions::from_mode(0o755))?;
+    if Path::new(DMA_HEAP).exists() {
+        let _ = fs::set_permissions(Path::new(DMA_HEAP), fs::Permissions::from_mode(0o666));
+        let stub = dma_heap_dir.join("system");
+        if !stub.exists() {
+            File::create(&stub).with_context(|| format!("create stub {}", stub.display()))?;
+        }
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o644))?;
+    }
     let etc_resolv = rootfs.join("etc/resolv.conf");
     if !etc_resolv.exists() {
         File::create(&etc_resolv)?;
@@ -467,6 +529,12 @@ fn child_exec(mounts: &ChildMounts, memfd: RawFd, sock: RawFd, stderr_wr: RawFd)
             fail_child(b"bind resolv.conf failed\n", 94);
         }
         for (src, dst) in &mounts.dev_binds {
+            let _ = libc::mount(src.as_ptr(), dst.as_ptr(), ptr::null(), libc::MS_BIND, ptr::null());
+        }
+        // The heap's own node goes in beside the folder that holds it, which
+        // the loop above bound as a whole; where the kernel has no heap the
+        // stub is left empty and the driver finds nothing to ask for.
+        if let (Some(src), Some(dst)) = (&mounts.dma_heap_src, &mounts.jail_dma_heap) {
             let _ = libc::mount(src.as_ptr(), dst.as_ptr(), ptr::null(), libc::MS_BIND, ptr::null());
         }
         if let Some((src, dst)) = &mounts.font_bind {
