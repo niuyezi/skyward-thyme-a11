@@ -2403,7 +2403,14 @@ impl Pages<'_> {
         let mut refused = None;
         for ev in told {
             match ev {
-                refit::Event::Built => built = true,
+                refit::Event::Built { both_slots } => {
+                    built = true;
+                    // The other slot holds the same kernel, so the image is
+                    // as much its own as the slot it was built from: the page
+                    // offers both, and a phone that falls back to the other
+                    // slot still comes up in this recovery.
+                    self.app.set_self_both_slots(both_slots);
+                }
                 refit::Event::Failed(why) => failed = Some(why),
                 refit::Event::Donor(which) => refused = Some(which),
             }

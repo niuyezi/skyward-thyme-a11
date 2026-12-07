@@ -1368,6 +1368,14 @@ impl App {
         self.corners = radius;
     }
 
+    /// This recovery's own image, once it is rebuilt, may go to both slots:
+    /// the other slot holds the same kernel as the one it was built from.
+    /// The page offers both then, where it offers the slot the phone runs
+    /// from alone when the two differ.
+    pub fn set_self_both_slots(&mut self, both: bool) {
+        self.state.self_both_slots = both;
+    }
+
     pub fn theme(&self) -> Theme {
         if self.state.dark {
             Theme::dark(self.w, self.h, self.px_per_dp)

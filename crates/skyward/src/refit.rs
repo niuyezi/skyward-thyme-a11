@@ -4,8 +4,9 @@
 //! and writing it back takes long enough that doing it in the loop leaves the
 //! screen frozen for as long as it runs.
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::os::fd::RawFd;
 use std::path::Path;
 
@@ -109,8 +110,9 @@ pub fn reads_ramdisk(kernel: &mut [u8]) -> Result<Reads, Donor> {
 /// What the thread tells once it is done.
 pub enum Event {
     /// The image is at `SELF_IMG`, ready for the installer to write into the
-    /// boot partition.
-    Built,
+    /// boot partition. The other slot holds the very same kernel, so the one
+    /// image goes to both.
+    Built { both_slots: bool },
     /// The image could not be built, and why.
     Failed(String),
     /// The phone's own boot image holds a kernel that would not read the
@@ -129,7 +131,7 @@ impl Worker {
     pub fn start() -> Result<Worker> {
         let worker = skyward_sys::worker::Worker::start("refit", move |teller| {
             let told = match build() {
-                Ok(()) => Event::Built,
+                Ok(both_slots) => Event::Built { both_slots },
                 Err(RefitError::Donor(which)) => Event::Donor(which),
                 Err(RefitError::Other(e)) => Event::Failed(format!("{e:#}")),
             };
@@ -169,9 +171,200 @@ impl From<anyhow::Error> for RefitError {
 /// ramdisk; the phone's own boot image is the donor whose kernel and header
 /// are kept, so the result is what a flash of the boot partition from a
 /// computer would leave, and the tempboot carries no second kernel.
-fn build() -> Result<(), RefitError> {
+fn build() -> Result<bool, RefitError> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
+    if !donor.exists() {
+        return Err(anyhow!("the phone has no {} to rebuild", donor.display()).into());
+    }
+    // Each step is said as it is reached: the rebuild runs on a thread of
+    // its own and its failure only reaches the screen, which cannot be read
+    // from a computer, so what it got through is the kernel log's to keep.
+    let _ = skyward_sys::kmsg(&format!("rebuilding {} around {FINAL_RAMDISK_GZ} into {SELF_IMG}", donor.display()));
+    if let Some(parent) = Path::new(SELF_IMG).parent() {
+        fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
+    }
+    // The boot partition as it stands is kept before anything is rebuilt from
+    // it: it is the only copy of what the phone starts from now, and a
+    // rebuild that goes wrong — a kernel that turns out not to read the
+    // ramdisk written beside it, a write that is cut short — leaves the phone
+    // with no way to start that a computer could not put back. The copy is
+    // the image a flash from a computer would write, whole and at its own
+    // size, so that it is enough on its own.
+    if let Err(e) = keep_donor(&donor) {
+        // A copy that cannot be made is said and gone on with: the rebuild
+        // itself is no less sound for it, and refusing it would leave the
+        // user with no way to make the recovery permanent at all.
+        let _ = skyward_sys::kmsg(&format!("{} is not kept: {e:#}", donor.display()));
+    }
+    // The carried ramdisk is the boot image's ramdisk already, gzipped as
+    // the kernel reads it; it is what a flash of the boot partition leaves.
+    // Pack leaves the installers out of it, so the ramdisk the running
+    // recovery holds and the one a permanent install leaves behind share
+    // one copy of each: they are put in from this running recovery's own
+    // files, and the archive is made anew, gzipped as the kernel reads it.
+    let carried = carried_ramdisk()?;
+    let first = image_for(&donor, &carried, SELF_IMG)?;
+    // The other slot's own kernel decides whether one image can go to both:
+    // the two slots need not hold the same kernel — an update or a patch can
+    // have left them a build apart — and a kernel written into the slot it
+    // was not built for is one the phone's own modules refuse with ENOEXEC,
+    // which leaves that slot with no recovery and no way to start. Where the
+    // other slot holds the very same kernel, the image built here is as much
+    // its own as the slot it was built from, and the page writes both.
+    let other = slot.other();
+    let other_donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", other.suffix()));
+    let same_kernel = if other_donor.exists() {
+        match same_kernel(&donor, &other_donor) {
+            Ok(same) => same,
+            // A slot that cannot be read is one this cannot vouch for, and
+            // the slot the phone runs from is written either way.
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("{} is not compared with {}: {e:#}", other_donor.display(), donor.display()));
+                false
+            }
+        }
+    } else {
+        false
+    };
+    let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {first}"));
+    if same_kernel {
+        let _ = skyward_sys::kmsg(&format!("{other_donor} holds the same kernel, so the image goes to both slots"));
+    } else {
+        let _ = skyward_sys::kmsg(&format!("{other_donor} holds another kernel, so the image goes to the slot the phone runs from alone"));
+    }
+    Ok(same_kernel)
+}
+
+/// Whether the two boot partitions hold the same kernel, by the digest of
+/// what each holds in the place a boot image's kernel lies.
+fn same_kernel(one: &Path, another: &Path) -> Result<bool> {
+    let digest = |from: &Path| -> Result<[u8; 32]> {
+        let mut head = fs::File::open(from).with_context(|| format!("read {}", from.display()))?;
+        let (_, kernel) = skyward_bootimg::donor_head(&mut head).with_context(|| format!("read the kernel in {}", from.display()))?;
+        Ok(sha256(&kernel))
+    };
+    Ok(digest(one)? == digest(another)?)
+}
+
+/// Where the boot partition is kept before it is rebuilt from, beside the
+/// image the rebuild writes: the two are read together, and the one to flash
+/// back is the one that was there.
+const DONOR_KEPT: &str = "/skyward/run/donor.img";
+
+/// Keep the boot partition `donor` as it stands, whole, so that a rebuild
+/// that goes wrong can be put back from a computer. Written to a file of its
+/// own beside the rebuilt image, then read back and compared by digest: a
+/// copy that is short of what it should be is no copy to leave behind.
+fn keep_donor(donor: &Path) -> Result<()> {
+    let size = skyward_block::size_bytes(donor).with_context(|| format!("find the size of {}", donor.display()))?;
+    let mut from = fs::File::open(donor).with_context(|| format!("read {}", donor.display()))?;
+    let mut to = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(DONOR_KEPT)
+        .with_context(|| format!("write {DONOR_KEPT}"))?;
+    let mut hasher = {
+        use sha2::{Digest, Sha256};
+        Sha256::new()
+    };
+    let mut held = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    while done < size {
+        let want = ((size - done) as usize).min(held.len());
+        let got = from.read(&mut held[..want]).with_context(|| format!("read {} at {done}", donor.display()))?;
+        ensure!(got > 0, "{} ended {got} bytes short of {size}", donor.display());
+        to.write_all(&held[..got]).with_context(|| format!("write {DONOR_KEPT} at {done}"))?;
+        {
+            use sha2::Digest;
+            hasher.update(&held[..got]);
+        }
+        done += got as u64;
+    }
+    to.sync_all().with_context(|| format!("{DONOR_KEPT} does not reach the disk"))?;
+    let written: [u8; 32] = hasher.finalize().into();
+    // Read back what was written, as the image written to a partition is
+    // read back: a copy that differs from what was read is one that cannot
+    // be flashed back with any confidence.
+    let mut back = OpenOptions::new().read(true).open(DONOR_KEPT).with_context(|| format!("read {DONOR_KEPT} back"))?;
+    let mut read_back = {
+        use sha2::{Digest, Sha256};
+        Sha256::new()
+    };
+    let mut at = 0u64;
+    loop {
+        let got = back.read(&mut held).with_context(|| format!("read {DONOR_KEPT} back at {at}"))?;
+        if got == 0 {
+            break;
+        }
+        {
+            use sha2::Digest;
+            read_back.update(&held[..got]);
+        }
+        at += got as u64;
+    }
+    let read: [u8; 32] = read_back.finalize().into();
+    ensure!(at == size, "{DONOR_KEPT} is {at} bytes where {size} were written");
+    ensure!(read == written, "{DONOR_KEPT} is not what {} holds", donor.display());
+    let _ = skyward_sys::kmsg(&format!("{DONOR_KEPT} keeps the {size} bytes of {}", donor.display()));
+    Ok(())
+}
+
+/// The digest of `bytes`, as the kernel's own tooling takes it.
+fn sha256(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher.finalize().into()
+}
+
+/// The ramdisk a permanent install leaves in the boot partition: this
+/// recovery's own, with the installers and the patch tools put back in from
+/// the files the running recovery holds, packed anew as the kernel reads it.
+fn carried_ramdisk() -> Result<Vec<u8>> {
+    let mut carried = Ramdisk::decode(&fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?)
+        .with_context(|| format!("unpack {FINAL_RAMDISK_GZ}"))?;
+    // The files this recovery runs from are checked against what the carried
+    // ramdisk holds for them before anything is packed: the ramdisk carried is
+    // the one this recovery started from, and a file that has gone from it —
+    // an install script that removed what it needed, a program that was
+    // replaced — would be written into the boot partition as it stands, and
+    // the recovery the phone then starts from would be one missing a part of
+    // itself. Each is checked by its digest, which is what a file of the same
+    // name and length cannot be told apart by.
+    let mut checked = 0;
+    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()).chain(skyward_config::ramdisk::KPATCH_TOOLS) {
+        let Some(entry) = carried.entries.iter().find(|e| e.name == *path) else {
+            // The carried ramdisk is built without the installers and the
+            // patch tools, so these are put in from the running recovery's
+            // own files and need no checking against it.
+            continue;
+        };
+        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read /{path}"))?;
+        ensure!(
+            sha256(&data) == sha256(&entry.data),
+            "/{path} is not what {FINAL_RAMDISK_GZ} carries for it, so the rebuild would write a recovery missing it"
+        );
+        checked += 1;
+    }
+    let _ = skyward_sys::kmsg(&format!("{checked} files of {FINAL_RAMDISK_GZ} are what this recovery runs from"));
+    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()) {
+        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the installer /{path}"))?;
+        carried.add(path, 0o644, data).with_context(|| format!("add /{path}"))?;
+    }
+    for path in skyward_config::ramdisk::KPATCH_TOOLS {
+        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the patcher /{path}"))?;
+        carried.add(path, 0o755, data).with_context(|| format!("add /{path}"))?;
+    }
+    carried.encode_with(Compression::Gzip).context("pack the ramdisk carried anew")
+}
+
+/// The image `donor` makes with this recovery's `ramdisk`, at `to`: the
+/// donor's own header and kernel, with the kernel made one that reads the
+/// ramdisk where it was built to skip it.
+fn image_for(donor: &Path, ramdisk: &[u8], to: &str) -> Result<String, RefitError> {
     if !donor.exists() {
         return Err(anyhow!("the phone has no {} to rebuild", donor.display()).into());
     }
@@ -186,7 +379,7 @@ fn build() -> Result<(), RefitError> {
     // tell, so a kernel that cannot be used is refused before the 192 MiB
     // partition is read through and the ramdisk laid out again.
     let kernel = {
-        let mut head = fs::File::open(&donor).with_context(|| format!("read {}", donor.display()))?;
+        let mut head = fs::File::open(donor).with_context(|| format!("read {}", donor.display()))?;
         let (_, mut kernel) = skyward_bootimg::donor_head(&mut head).context("read the kernel the phone's boot partition holds")?;
         match reads_ramdisk(&mut kernel) {
             Ok(Reads::Already) => {}
@@ -203,34 +396,10 @@ fn build() -> Result<(), RefitError> {
         }
         kernel
     };
-    // Each step is said as it is reached: the rebuild runs on a thread of
-    // its own and its failure only reaches the screen, which cannot be read
-    // from a computer, so what it got through is the kernel log's to keep.
-    let _ = skyward_sys::kmsg(&format!("rebuilding {} around {FINAL_RAMDISK_GZ} into {SELF_IMG}", donor.display()));
-    if let Some(parent) = Path::new(SELF_IMG).parent() {
-        fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
-    }
-    // The carried ramdisk is the boot image's ramdisk already, gzipped as
-    // the kernel reads it; it is what a flash of the boot partition leaves.
-    // Pack leaves the installers out of it, so the ramdisk the running
-    // recovery holds and the one a permanent install leaves behind share
-    // one copy of each: they are put in from this running recovery's own
-    // files, and the archive is made anew, gzipped as the kernel reads it.
-    let mut carried = Ramdisk::decode(&fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?)
-        .with_context(|| format!("unpack {FINAL_RAMDISK_GZ}"))?;
-    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()) {
-        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the installer /{path}"))?;
-        carried.add(path, 0o644, data).with_context(|| format!("add /{path}"))?;
-    }
-    for path in skyward_config::ramdisk::KPATCH_TOOLS {
-        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the patcher /{path}"))?;
-        carried.add(path, 0o755, data).with_context(|| format!("add /{path}"))?;
-    }
-    let carried = carried.encode_with(Compression::Gzip).context("pack the ramdisk carried anew")?;
-    let ramdisk_len = carried.len() as u64;
-    let mut ramdisk = std::io::Cursor::new(carried);
-    let mut donor_file = fs::File::open(&donor).with_context(|| format!("read {}", donor.display()))?;
-    let size = usize::try_from(skyward_block::size_bytes(&donor)?).context("find the size of the boot partition")?;
+    let ramdisk_len = ramdisk.len() as u64;
+    let mut ramdisk = std::io::Cursor::new(ramdisk);
+    let mut donor_file = fs::File::open(donor).with_context(|| format!("read {}", donor.display()))?;
+    let size = usize::try_from(skyward_block::size_bytes(donor)?).context("find the size of the boot partition")?;
     // Opened to read as well as write: the digest that goes into the vbmeta
     // image is taken by reading the image back out of the file just written,
     // and a file opened only to write cannot be read, which the read fails
@@ -241,14 +410,13 @@ fn build() -> Result<(), RefitError> {
         .write(true)
         .create(true)
         .truncate(true)
-        .open(SELF_IMG)
-        .with_context(|| format!("write {SELF_IMG}"))?;
-    let _ = skyward_sys::kmsg(&format!("the ramdisk of {ramdisk_len} bytes goes into an image of {size} bytes"));
+        .open(to)
+        .with_context(|| format!("write {to}"))?;
+    let _ = skyward_sys::kmsg(&format!("the ramdisk of {ramdisk_len} bytes goes into an image of {size} bytes at {to}"));
     skyward_bootimg::refit_into_with_kernel(&mut out, &mut donor_file, &kernel, &mut ramdisk, ramdisk_len, "boot", size)
         .context("rebuild the boot image around this recovery's ramdisk")?;
     out.sync_all().context("the boot image rebuilt does not reach the disk")?;
-    let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {SELF_IMG}"));
-    Ok(())
+    Ok(to.to_string())
 }
 
 #[cfg(test)]

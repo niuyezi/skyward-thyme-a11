@@ -358,7 +358,14 @@ impl App {
                 }
             }
             Event::Image { kind, size, partitions } => {
-                *install = Install::Choosing(Choice { kind, size, partitions, partition: 0, pick: Pick::Current })
+                // This recovery's own image goes to both slots where the
+                // other slot holds the same kernel: a phone that falls back
+                // to it, or an update that moves it over, still comes up in
+                // this recovery rather than in the system's own boot image.
+                // An image the user picked is theirs to place, so it stays
+                // on the slot the phone runs from.
+                let pick = if self.state.self_image && self.state.self_both_slots { Pick::Both } else { Pick::Current };
+                *install = Install::Choosing(Choice { kind, size, partitions, partition: 0, pick })
             }
             Event::Script => *install = Install::ConfirmingScript,
             Event::Running => {
@@ -515,6 +522,36 @@ mod tests {
         app.key(Key::Back, 2000);
         assert_eq!(app.screen(), Screen::Install);
         assert_eq!(app.state.install, Install::Idle);
+    }
+
+    #[test]
+    fn this_recoverys_own_image_goes_to_both_slots_where_the_other_holds_the_same_kernel() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Install, &f, &i);
+        app.state.self_image = true;
+        let kind = ImageKind::Boot { kernel: true, ramdisk: skyward_install::Ramdisk::Recovery };
+        let partitions = slotted(&["boot"]);
+        // The other slot holds the same kernel, so the image is as much its
+        // own as the slot it was built from: both are offered from the start.
+        app.set_self_both_slots(true);
+        app.install(Event::Image { kind, size: 201_326_592, partitions: partitions.clone() }, 0);
+        assert_eq!(picked(&app), Pick::Both, "the rebuilt image goes to both slots");
+        // The other slot holds another kernel, so a kernel written there
+        // would be one the phone's own modules refuse: the slot the phone
+        // runs from is offered alone.
+        let mut app = opened(Screen::Install, &f, &i);
+        app.state.self_image = true;
+        app.set_self_both_slots(false);
+        app.install(Event::Image { kind, size: 201_326_592, partitions }, 0);
+        assert_eq!(picked(&app), Pick::Current, "the rebuilt image goes to the running slot alone");
+    }
+
+    /// The slots picked on the page an image is being placed on.
+    fn picked(app: &App) -> Pick {
+        match &app.state.install {
+            Install::Choosing(choice) => choice.pick,
+            other => panic!("an image is being placed, not {other:?}"),
+        }
     }
 
     #[test]

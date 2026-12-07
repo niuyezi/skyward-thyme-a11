@@ -45,4 +45,5 @@ skyward-mtp = { path = "../skyward-mtp" }
 skyward-omapi = { path = "../skyward-omapi" }
 skyward-programs = { path = "../skyward-programs" }
 skyward-net = { path = "../skyward-net" }
+sha2 = "0.10.9"
 ureq = { version = "=3.5.0", default-features = false }
