@@ -10,6 +10,7 @@ pub mod commands;
 pub mod fuse;
 pub mod image;
 pub mod keep;
+pub mod keep_boot;
 pub mod ota;
 pub mod package;
 pub mod script;
@@ -65,6 +66,12 @@ pub struct Options {
     /// This recovery goes back into the recovery partitions an install
     /// writes over.
     pub keep: bool,
+    /// This recovery goes back into the boot partition of the slot that
+    /// starts next, where a package wrote its own boot image over the one
+    /// this recovery was in. A phone whose recovery lives in boot — no
+    /// recovery partition of its own — is left with the system's own boot
+    /// image and so with no recovery to reach, unless this is asked for.
+    pub keep_boot: bool,
     /// A zip with an install script runs only if it was signed with one of
     /// the keys the phone's updates are signed with.
     pub signed: bool,

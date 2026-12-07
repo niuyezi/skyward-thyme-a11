@@ -1095,7 +1095,7 @@ fn detach(services: Vec<Service>) -> Detach {
 /// on a phone that has them, and checks a zip's signature before its
 /// install script runs.
 fn install_options(app: &App) -> Options {
-    Options { keep: app.state.keep_recovery && app.state.recovery_partitions, signed: app.state.check_signature, agreed: false }
+    Options { keep: app.state.keep_recovery && app.state.recovery_partitions, keep_boot: app.state.keep_boot && app.state.self_image, signed: app.state.check_signature, agreed: false }
 }
 
 /// How often the WLAN page scans while it shows.

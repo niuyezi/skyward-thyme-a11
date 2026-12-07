@@ -528,6 +528,9 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
             if let Some(kept) = &kept {
                 reflash(ctx, kept, Ok(slot.other()));
             }
+            if ctx.options.keep_boot {
+                reflash_boot(ctx, Ok(slot.other()));
+            }
             Done::Decided(Outcome::Installed { slot: slot.other(), wipe })
         }
         code => Done::Engine(code),
@@ -567,6 +570,31 @@ fn reflash(ctx: &Context, kept: &Kept, next: Result<Slot>) {
     let _ = kmsg(&format!("install: this recovery written back to {slots:?}: {written:?}"));
     ctx.send(Event::Reflashed(match written {
         Ok(()) => Reflash::Written(slots),
+        Err(e) => Reflash::Failed(format!("{e:#}")),
+    }));
+}
+
+/// This recovery goes back into the boot partition of the slot that starts
+/// next, where a package wrote its own boot image over the one it was in.
+///
+/// The image written is not the one that was there before: a package that
+/// installs a system brings a kernel the phone's own modules were built
+/// for, and an older kernel written back over it is one those modules
+/// refuse with ENOEXEC, which leaves the phone with no WLAN and no exFAT
+/// and a system that is not the one that was installed. So the boot image
+/// the install left is the donor, and this recovery's ramdisk is rebuilt
+/// into it — the same rebuild a permanent install makes, on the image the
+/// package left rather than the one that was there before.
+fn reflash_boot(ctx: &Context, next: Result<Slot>) {
+    let slot = match next {
+        Ok(slot) => slot,
+        Err(e) => return ctx.send(Event::Reflashed(Reflash::Failed(format!("{e:#}")))),
+    };
+    ctx.send(Event::Progress(Stage::Reflashing { done: 0, total: 1 }));
+    let done = crate::keep_boot::rebuild(Path::new(skyward_block::BY_NAME), slot);
+    let _ = kmsg(&format!("install: this recovery rebuilt into the boot partition of {slot:?}: {done:?}"));
+    ctx.send(Event::Reflashed(match done {
+        Ok(()) => Reflash::Written(vec![slot]),
         Err(e) => Reflash::Failed(format!("{e:#}")),
     }));
 }
@@ -881,6 +909,9 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
     // installs to the other slot switches to.
     if let Some(kept) = &kept {
         reflash(ctx, kept, skyward_vab::boot::next_slot().context("ask which slot starts next"));
+    }
+    if ctx.options.keep_boot {
+        reflash_boot(ctx, skyward_vab::boot::next_slot().context("ask which slot starts next"));
     }
     let (code, wipe_cache) = ran?;
     Ok(Done::Script { code, wipe_cache })

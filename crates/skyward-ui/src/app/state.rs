@@ -68,6 +68,12 @@ pub struct State {
     /// Skyward goes back into the recovery partitions an install writes
     /// over.
     pub keep_recovery: bool,
+    /// Skyward goes back into the boot partition of the slot that starts
+    /// next, where a package wrote its own boot image over the one this
+    /// recovery was in. A phone whose recovery lives in boot has no
+    /// recovery partition to keep it in, so without this a package leaves
+    /// it with the system's own boot image and no recovery to reach.
+    pub keep_boot: bool,
     /// A system that installs is patched for root with the Magisk branch
     /// chosen once it is in.
     pub patch_after_install: bool,
@@ -249,6 +255,7 @@ impl Default for State {
             check_signature: false,
             recovery_partitions: false,
             keep_recovery: true,
+            keep_boot: true,
             patch_after_install: false,
             permanent: true,
             reflash: None,

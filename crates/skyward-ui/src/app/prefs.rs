@@ -28,6 +28,10 @@ pub enum Switch {
     /// Write Skyward back into the recovery partitions an install writes
     /// over.
     KeepRecovery,
+    /// Write Skyward back into the boot partition of the slot that starts
+    /// next, where a package wrote its own boot image over the one this
+    /// recovery was in.
+    KeepBoot,
     /// Patch a system that installs for root with the Magisk branch
     /// chosen once it is in.
     PatchAfterInstall,

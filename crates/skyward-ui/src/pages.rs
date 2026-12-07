@@ -832,6 +832,16 @@ pub fn install(cx: &Ctx) -> Frame {
         out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepRecovery)]));
         y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::FLASH_SKYWARD_AGAIN_NOTE));
     }
+    // A phone whose recovery lives in the boot partition has no recovery
+    // partition for the row above, and a package writes its own boot image
+    // over the one this recovery was in: without this the phone is left
+    // with no recovery to reach at all.
+    if cx.state.self_image {
+        let row = Row::new(l.pick(texts::install::FLASH_SKYWARD_BOOT)).trail(Trail::Switch(cx.state.keep_boot));
+        let options = widgets::list(&mut c, t, f, y + t.m.card_gap, &[row]);
+        out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepBoot)]));
+        y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::FLASH_SKYWARD_BOOT_NOTE));
+    }
     // The boot image is patched for root with one of the Magisk branches
     // the ramdisk carries, which the install engine runs as the zip it is:
     // Magisk's own script does the patching. A branch is picked here, and
