@@ -1080,7 +1080,7 @@ write = "Scrittura"
 execute = "Esecuzione"
 special = "Speciali"
 sticky = "Sticky"
-donor_skips = "Il kernel della partizione di avvio è stato compilato per saltare il suo ramdisk, quindi una recovery scritta accanto ad esso non si avvierebbe mai. Flasha prima l'immagine di avvio di fabbrica."
+donor_skips = "Il kernel della partizione di avvio contiene più volte il nome dell'opzione che salta il suo ramdisk, quindi non si può dire quale sia l'opzione e non è stato scritto nulla. Usa un'altra immagine di avvio."
 donor_never = "Il kernel della partizione di avvio è stato compilato senza l'opzione che legge il suo ramdisk, quindi una recovery scritta accanto ad esso non si avvierebbe mai. Flasha prima l'immagine di avvio di fabbrica."
 
 [files.clash]

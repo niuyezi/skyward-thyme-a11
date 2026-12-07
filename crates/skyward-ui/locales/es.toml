@@ -1080,7 +1080,7 @@ write = "Escritura"
 execute = "Ejecución"
 special = "Especiales"
 sticky = "Bit pegajoso"
-donor_skips = "El kernel de la partición de arranque se compiló para omitir su ramdisk, así que una recovery escrita junto a él nunca arrancaría. Flashea primero la imagen de arranque de fábrica."
+donor_skips = "El kernel de la partición de arranque contiene más de una vez el nombre del interruptor que omite su ramdisk, así que no se puede saber cuál es el interruptor y no se escribió nada. Usa otra imagen de arranque."
 donor_never = "El kernel de la partición de arranque se compiló sin el interruptor que lee su ramdisk, así que una recovery escrita junto a él nunca arrancaría. Flashea primero la imagen de arranque de fábrica."
 
 [files.clash]

@@ -1087,7 +1087,7 @@ write = "Zapis"
 execute = "Wykonywanie"
 special = "Specjalne"
 sticky = "Bit lepkości"
-donor_skips = "Jądro partycji rozruchowej zostało zbudowane tak, aby pomijać swój ramdisk, więc recovery zapisane obok niego nigdy się nie uruchomi. Najpierw wgraj fabryczny obraz rozruchowy."
+donor_skips = "Jądro partycji rozruchowej zawiera więcej niż raz nazwę przełącznika, który pomija jego ramdisk, więc nie da się ustalić, który z nich jest przełącznikiem, i nic nie zapisano. Użyj innego obrazu rozruchowego."
 donor_never = "Jądro partycji rozruchowej zostało zbudowane bez przełącznika czytającego swój ramdisk, więc recovery zapisane obok niego nigdy się nie uruchomi. Najpierw wgraj fabryczny obraz rozruchowy."
 
 [files.clash]

@@ -1073,7 +1073,7 @@ write = "Yazma"
 execute = "Çalıştırma"
 special = "Özel"
 sticky = "Yapışkan"
-donor_skips = "Önyükleme bölümünün çekirdeği ramdisk'ini atlayacak şekilde derlendi, bu yüzden yanına yazılan bir recovery hiç başlamaz. Önce stok önyükleme imajını yazın."
+donor_skips = "Önyükleme bölümünün çekirdeği, ramdisk'ini atlayan anahtar adını birden fazla kez içeriyor; hangisinin anahtar olduğu anlaşılamadığı için hiçbir şey yazılmadı. Başka bir önyükleme imajı kullanın."
 donor_never = "Önyükleme bölümünün çekirdeği ramdisk'ini okuyan anahtar olmadan derlendi, bu yüzden yanına yazılan bir recovery hiç başlamaz. Önce stok önyükleme imajını yazın."
 
 [files.clash]

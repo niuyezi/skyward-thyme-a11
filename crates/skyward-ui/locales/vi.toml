@@ -1073,7 +1073,7 @@ write = "Ghi"
 execute = "Thực thi"
 special = "Đặc biệt"
 sticky = "Bit dính"
-donor_skips = "Kernel của phân vùng khởi động được biên dịch để bỏ qua ramdisk của nó, nên recovery ghi bên cạnh sẽ không bao giờ khởi động. Hãy nạp image khởi động gốc trước."
+donor_skips = "Kernel của phân vùng khởi động chứa tên công tắc bỏ qua ramdisk của nó nhiều lần, nên không thể biết cái nào là công tắc và không có gì được ghi. Hãy dùng image khởi động khác."
 donor_never = "Kernel của phân vùng khởi động được biên dịch không có công tắc đọc ramdisk của nó, nên recovery ghi bên cạnh sẽ không bao giờ khởi động. Hãy nạp image khởi động gốc trước."
 
 [files.clash]

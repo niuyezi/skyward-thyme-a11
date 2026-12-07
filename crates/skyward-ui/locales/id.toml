@@ -1066,7 +1066,7 @@ write = "Tulis"
 execute = "Eksekusi"
 special = "Khusus"
 sticky = "Sticky"
-donor_skips = "Kernel partisi boot dibangun untuk melewati ramdisk-nya, sehingga recovery yang ditulis di sebelahnya tidak akan pernah mulai. Flash image boot stok terlebih dahulu."
+donor_skips = "Kernel partisi boot memuat nama sakelar yang melewati ramdisk-nya lebih dari sekali, sehingga sakelar mana yang sebenarnya tidak dapat diketahui dan tidak ada yang ditulis. Gunakan image boot lain."
 donor_never = "Kernel partisi boot dibangun tanpa sakelar yang membaca ramdisk-nya, sehingga recovery yang ditulis di sebelahnya tidak akan pernah mulai. Flash image boot stok terlebih dahulu."
 
 [files.clash]

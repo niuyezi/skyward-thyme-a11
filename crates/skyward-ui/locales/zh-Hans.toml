@@ -1066,7 +1066,7 @@ write = "写入"
 execute = "执行"
 special = "特殊权限"
 sticky = "粘滞位"
-donor_skips = "启动分区的内核在编译时设置为跳过 ramdisk，写在它旁边的 Recovery 永远不会启动。请先刷回原厂 boot 镜像。"
+donor_skips = "启动分区的内核里跳过 ramdisk 的开关名不止一处，分不清哪一个才是它，所以没有写入。请换一个 boot 镜像。"
 donor_never = "启动分区的内核在编译时没有包含读取 ramdisk 的开关，写在它旁边的 Recovery 永远不会启动。请先刷回原厂 boot 镜像。"
 
 [files.clash]

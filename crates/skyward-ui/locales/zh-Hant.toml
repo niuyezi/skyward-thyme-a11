@@ -1066,7 +1066,7 @@ write = "寫入"
 execute = "執行"
 special = "特殊權限"
 sticky = "黏滯位"
-donor_skips = "啟動分區的核心在編譯時設定為略過 ramdisk，寫在它旁邊的 Recovery 永遠不會啟動。請先刷回原廠 boot 映像。"
+donor_skips = "啟動分區的核心裡略過 ramdisk 的開關名不止一處，分不清哪一個才是它，所以沒有寫入。請換一個 boot 映像。"
 donor_never = "啟動分區的核心在編譯時沒有包含讀取 ramdisk 的開關，寫在它旁邊的 Recovery 永遠不會啟動。請先刷回原廠 boot 映像。"
 
 [files.clash]

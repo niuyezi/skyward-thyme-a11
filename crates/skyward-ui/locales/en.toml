@@ -1208,7 +1208,7 @@ write = "Write"
 execute = "Execute"
 special = "Special"
 sticky = "Sticky"
-donor_skips = "The boot partition's kernel was built to skip its ramdisk, so a recovery written beside it would never start. Flash the stock boot image first."
+donor_skips = "The boot partition's kernel holds the switch name that skips its ramdisk more than once, so which of them is the switch cannot be told and nothing was written. Use another boot image."
 donor_never = "The boot partition's kernel was built without the switch that reads its ramdisk, so a recovery written beside it would never start. Flash the stock boot image first."
 
 # The folder an entry goes to already holds its name.

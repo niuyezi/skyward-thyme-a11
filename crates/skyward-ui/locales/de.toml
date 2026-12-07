@@ -1073,7 +1073,7 @@ write = "Schreiben"
 execute = "Ausführen"
 special = "Spezial"
 sticky = "Sticky"
-donor_skips = "Der Kernel der Boot-Partition wurde so gebaut, dass er sein Ramdisk überspringt; eine daneben geschriebene Recovery würde nie starten. Flashe zuerst das Stock-Boot-Image."
+donor_skips = "Der Kernel der Boot-Partition enthält den Schalternamen, der sein Ramdisk überspringt, mehrfach; welcher davon der Schalter ist, lässt sich nicht sagen, daher wurde nichts geschrieben. Verwende ein anderes Boot-Image."
 donor_never = "Der Kernel der Boot-Partition wurde ohne den Schalter gebaut, der sein Ramdisk liest; eine daneben geschriebene Recovery würde nie starten. Flashe zuerst das Stock-Boot-Image."
 
 [files.clash]

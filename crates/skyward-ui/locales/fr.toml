@@ -1080,7 +1080,7 @@ write = "Écriture"
 execute = "Exécution"
 special = "Spécial"
 sticky = "Bit collant"
-donor_skips = "Le noyau de la partition de démarrage a été compilé pour ignorer son ramdisk : une recovery écrite à côté ne démarrerait jamais. Flashez d'abord l'image de démarrage d'origine."
+donor_skips = "Le noyau de la partition de démarrage contient plusieurs fois le nom de l'option qui ignore son ramdisk : impossible de savoir laquelle est l'option, rien n'a donc été écrit. Utilisez une autre image de démarrage."
 donor_never = "Le noyau de la partition de démarrage a été compilé sans l'option qui lit son ramdisk : une recovery écrite à côté ne démarrerait jamais. Flashez d'abord l'image de démarrage d'origine."
 
 [files.clash]

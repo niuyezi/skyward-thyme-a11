@@ -93,7 +93,49 @@ where
     D: Read + Seek,
     R: Read,
 {
-    let (mut header, kernel) = donor_head(donor)?;
+    let (header, kernel) = donor_head(donor)?;
+    write_refit(out, header, &kernel, ramdisk, ramdisk_len, partition, partition_size)
+}
+
+/// As [`refit_into`], with the kernel given rather than taken from the
+/// donor: the donor is read for its header alone, and `kernel` is written in
+/// the donor kernel's place beside `ramdisk`. This is what a rebuild writes
+/// where the donor's own kernel had to be made one that reads the ramdisk,
+/// which keeps the donor's header and the kernel's length.
+pub fn refit_into_with_kernel<O, D, R>(
+    out: &mut O,
+    donor: &mut D,
+    kernel: &[u8],
+    ramdisk: &mut R,
+    ramdisk_len: u64,
+    partition: &str,
+    partition_size: usize,
+) -> Result<()>
+where
+    O: Read + Write + Seek,
+    D: Read + Seek,
+    R: Read,
+{
+    let (header, _) = donor_head(donor)?;
+    write_refit(out, header, kernel, ramdisk, ramdisk_len, partition, partition_size)
+}
+
+/// The image `header` and `kernel` make with `ramdisk` written to `out`,
+/// filling a `partition_size`-byte partition named `partition` as [`refit`]
+/// fills one.
+fn write_refit<O, R>(
+    out: &mut O,
+    mut header: HeaderV3,
+    kernel: &[u8],
+    ramdisk: &mut R,
+    ramdisk_len: u64,
+    partition: &str,
+    partition_size: usize,
+) -> Result<()>
+where
+    O: Read + Write + Seek,
+    R: Read,
+{
     header.ramdisk_size = u32::try_from(ramdisk_len).context("ramdisk size")?;
     header.v4_signature_size = header.v4_signature_size.map(|_| 0);
     let mut head = Vec::new();
@@ -113,7 +155,7 @@ where
         // itself is never held whole.
         let mut writing = Hashing { sink: &mut *out, digest: &mut digest };
         writing.write_all(&head).context("write the header")?;
-        writing.write_all(&kernel).context("write the kernel")?;
+        writing.write_all(kernel).context("write the kernel")?;
         pad_to(&mut writing, head.len() + kernel.len(), kernel_end)?;
         let mut ramdisk = ramdisk.take(ramdisk_len);
         let copied = std::io::copy(&mut ramdisk, &mut writing).context("write the ramdisk")?;
@@ -429,6 +471,54 @@ mod tests {
     #[test]
     fn an_image_that_is_not_a_boot_image_is_refused() {
         assert!(refit(b"not a boot image", vec![0; 4096], "boot", 1024 * 1024).is_err());
+    }
+
+    #[test]
+    fn a_refit_with_a_kernel_given_writes_what_a_refit_of_that_donor_writes() {
+        // A rebuild hands the donor's kernel over made into one that reads
+        // the ramdisk, which is the donor's own kernel with four bytes of a
+        // name changed: the image must come out the same as the one a plain
+        // rebuild of a donor already holding that kernel leaves.
+        let kernel = vec![b'K'; 8192];
+        let donor = boot(&kernel, &vec![b'R'; 4096]);
+        let mut given = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor.clone());
+        let mut ramdisk = std::io::Cursor::new(vec![b'N'; 4096]);
+        refit_into_with_kernel(&mut given, &mut donor_read, &kernel, &mut ramdisk, 4096, "boot", 192 * 1024 * 1024).unwrap();
+
+        let mut plain = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor);
+        let mut ramdisk = std::io::Cursor::new(vec![b'N'; 4096]);
+        refit_into(&mut plain, &mut donor_read, &mut ramdisk, 4096, "boot", 192 * 1024 * 1024).unwrap();
+
+        assert_eq!(given.into_inner(), plain.into_inner(), "the kernel given stands in for the donor's own");
+    }
+
+    #[test]
+    fn a_refit_with_a_kernel_given_keeps_the_donors_header() {
+        // The donor's header is what the bootloader reads the ramdisk's
+        // place and the command line from, so it is kept whatever kernel is
+        // written beside it.
+        let mut donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let mut header = [0u8; 4096];
+        header[..11].copy_from_slice(b"ANDROID!\0\0\0");
+        donor[..11].copy_from_slice(b"ANDROID!\0\0\0");
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor);
+        let mut ramdisk = std::io::Cursor::new(vec![b'N'; 4096]);
+        refit_into_with_kernel(&mut out, &mut donor_read, &vec![b'P'; 8192], &mut ramdisk, 4096, "boot", 192 * 1024 * 1024).unwrap();
+        let image = BootImage::parse(&out.into_inner()).unwrap();
+        assert_eq!(image.kernel, vec![b'P'; 8192], "the kernel given is the one written");
+        assert_eq!(image.ramdisk, vec![b'N'; 4096], "the ramdisk given is the one written");
+    }
+
+    #[test]
+    fn a_refit_with_a_kernel_given_that_does_not_fit_is_refused() {
+        let donor = boot(&vec![b'K'; 8192], &vec![b'R'; 4096]);
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut donor_read = std::io::Cursor::new(donor);
+        let mut ramdisk = std::io::Cursor::new(vec![b'N'; 8192]);
+        assert!(refit_into_with_kernel(&mut out, &mut donor_read, &vec![b'P'; 8192], &mut ramdisk, 8192, "boot", 16384).is_err());
     }
 
     #[test]
