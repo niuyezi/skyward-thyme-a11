@@ -3388,6 +3388,36 @@ pub fn browser(cx: &Ctx) -> Frame {
             c.line(back(1.0).0, back(1.0).1, tip.0, tip.1, t, fg);
             c.line(back(-1.0).0, back(-1.0).1, tip.0, tip.1, t, fg);
         };
+        // A board of keys with a space bar along the bottom: the keyboard.
+        // The keys stand clear of the frame by the same gap they leave between
+        // one another, so they read as a grid and not as a texture. This is
+        // drawn rather than set in a character because the font this recovery
+        // carries has no keyboard sign to set.
+        let keys_of = |c: &mut Canvas, cx: f32, cy: f32, s: f32, fg: Rgba| {
+            // The frame: wider than it is tall, as a keyboard is.
+            let (hw, hh) = (s * 1.30, s * 0.85);
+            let t = (s * 0.17).max(1.5);
+            c.stroke_round_rect(cx - hw, cy - hh, hw * 2.0, hh * 2.0, s * 0.30, t, fg);
+            // The room the keys have, inside the frame's own width.
+            let pad = s * 0.13;
+            let (uw, uh) = (2.0 * (hw - t / 2.0 - pad), 2.0 * (hh - t / 2.0 - pad));
+            // Three rows of keys of one height, parted by one gap.
+            let g = s * 0.13;
+            let kh = (uh - 2.0 * g) / 3.0;
+            let top = cy - uh / 2.0;
+            let kr = (kh * 0.30).min(s * 0.10);
+            // The two rows of letter keys, four across each.
+            let kw = (uw - 3.0 * g) / 4.0;
+            for row in 0..2 {
+                for i in 0..4 {
+                    c.fill_round_rect(cx - uw / 2.0 + i as f32 * (kw + g), top + row as f32 * (kh + g), kw, kh, kr, fg);
+                }
+            }
+            // The space bar: two keys and the gap they leave, set in the
+            // middle of the last row.
+            let sw = kw * 2.0 + g;
+            c.fill_round_rect(cx - sw / 2.0, top + 2.0 * (kh + g), sw, kh, kr, fg);
+        };
 
         draw_btn(&mut c, exit_r, "×", false);
         draw_btn(&mut c, back_r, "<", false);
@@ -3398,7 +3428,7 @@ pub fn browser(cx: &Ctx) -> Frame {
             draw_icon(&mut c, reload_r, &round_again, false);
         }
         draw_icon(&mut c, dl_r, &into_tray, downloading);
-        draw_btn(&mut c, kb_r, "KB", b.web_keyboard);
+        draw_icon(&mut c, kb_r, &keys_of, b.web_keyboard);
 
         c.fill_round_rect(url_r.x, url_r.y, url_r.w, url_r.h, radius, t.pal.search);
         let url_text = if b.editing_url {

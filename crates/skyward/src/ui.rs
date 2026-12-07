@@ -1980,6 +1980,12 @@ impl<'a> Pages<'a> {
             || self.skyward_checker.is_some()
             || self.skyward_updater.is_some();
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
+        // Bringing the WLAN up takes the best part of a minute, and most of it
+        // is the chip's own cold start waiting on firmware that answers over
+        // QMI. A phone that sleeps through that runs it with every core idle
+        // and the modem's timers stopped, which is where a start that would
+        // take seconds takes tens of them. So the sleep waits for it.
+        let bringing_up = self.app.state.wlan.as_ref().is_some_and(|w| w.power == WlanPower::Starting);
         let running = match &self.shell {
             Some(sh) => !sh.waiting()?,
             None => false,
@@ -1990,6 +1996,7 @@ impl<'a> Pages<'a> {
             && !self.sideloading
             && self.leave_at.is_none()
             && !joining
+            && !bringing_up
             && !running
             && self.asked.is_none()
             && usb_link()? != UsbLink::Connected)

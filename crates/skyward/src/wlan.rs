@@ -627,8 +627,17 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // WLAN module takes the kernel down rather than failing to load, so
         // it is not loaded at all.
         ensure!(platform_ready(), "the phone has no WLAN platform device, so its module is not loaded");
+        // The partition the firmware files are read from is mounted once for
+        // the whole list rather than once for each file in it: mounting asks
+        // the table for the partition and then the kernel for every mount, so
+        // asking again for each of the thirty-odd files reads and parses the
+        // same two files thirty-odd times over for one answer.
+        let mounted = match cfg.firmware.iter().find_map(|f| f.partition.as_deref()) {
+            Some(partition) => Some((partition, skyward_block::fstab::mount(partition).with_context(|| format!("mount {partition} for the WLAN firmware"))?)),
+            None => None,
+        };
         for file in &cfg.firmware {
-            place(file)?;
+            place(file, mounted.as_ref())?;
         }
         // What a phone's own start does before it loads the driver, and what
         // the driver reads as it comes up: this phone's driver asks the IPA
@@ -646,7 +655,7 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
             ensure!(Instant::now() < until, "the driver made no {} in {} seconds", cfg.interface, INTERFACE_WAIT.as_secs());
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(20));
         }
     }
     iface::set_up(&cfg.interface, true)
@@ -680,26 +689,37 @@ fn platform_ready() -> bool {
 /// Put a file the driver asks for where the firmware loader looks. One the
 /// phone may be without is passed over where the phone has none, and the
 /// loader then tells the driver so, as it does in the phone's own system.
-fn place(file: &Firmware) -> Result<()> {
+///
+/// `mounted` is the partition the files are read from, mounted once for the
+/// whole list by the caller: a file's own `partition` is taken as given
+/// there, which is the one partition this phone's list names.
+fn place(file: &Firmware, mounted: Option<&(&str, PathBuf)>) -> Result<()> {
     let to = Path::new(FIRMWARE).join(&file.name);
     let dir = to.parent().expect("a firmware file is in a folder");
     fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+    // A file already in place is the one this wrote before, and the ramdisk
+    // it is in lives as long as this recovery does: a second start of the
+    // driver reads what is there rather than copying it all over again.
+    if to.is_file() {
+        return Ok(());
+    }
     let held = |path: &Path| match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if file.optional && e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     };
-    let bytes = match &file.partition {
-        None => held(Path::new(&file.path)).with_context(|| format!("read {}", file.path))?,
-        Some(partition) => {
+    let bytes = match (&file.partition, mounted) {
+        (None, _) => held(Path::new(&file.path)).with_context(|| format!("read {}", file.path))?,
+        (Some(partition), Some((named, at))) => {
             // As the phone's own table mounts it, which names the partition
             // of the slot the phone runs from, and says what it holds: the
             // modem partition is a DOS filesystem, which mount_ro does not
             // try. The recovery mounts it at startup for the secure world's
             // apps, and what shows there is taken as it is.
-            let at = skyward_block::fstab::mount(partition).with_context(|| format!("mount {partition} for {}", file.name))?;
+            ensure!(*named == partition.as_str(), "{partition} is not the {named} mounted for the WLAN firmware");
             held(&at.join(&file.path)).with_context(|| format!("read {} on {partition}", file.path))?
         }
+        (Some(partition), None) => bail!("{partition} is not mounted for {}", file.name),
     };
     match bytes {
         Some(bytes) => fs::write(&to, bytes).with_context(|| format!("write {}", to.display())),
@@ -747,7 +767,7 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<Child> {
             end(&mut child, None);
             bail!("wpa_supplicant opened no control socket in {} seconds", SOCKET_WAIT.as_secs());
         }
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(20));
     }
     Ok(child)
 }
