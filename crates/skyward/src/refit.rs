@@ -5,6 +5,7 @@
 //! screen frozen for as long as it runs.
 
 use anyhow::{anyhow, ensure, Context, Result};
+use sha2::{Digest, Sha256};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::RawFd;
@@ -266,10 +267,7 @@ fn keep_donor(donor: &Path) -> Result<()> {
         .truncate(true)
         .open(DONOR_KEPT)
         .with_context(|| format!("write {DONOR_KEPT}"))?;
-    let mut hasher = {
-        use sha2::{Digest, Sha256};
-        Sha256::new()
-    };
+    let mut hasher = Sha256::new();
     let mut held = vec![0u8; 1 << 20];
     let mut done = 0u64;
     while done < size {
@@ -281,18 +279,12 @@ fn keep_donor(donor: &Path) -> Result<()> {
         done += got as u64;
     }
     to.sync_all().with_context(|| format!("{DONOR_KEPT} does not reach the disk"))?;
-    let written: [u8; 32] = {
-        use sha2::Digest;
-        hasher.finalize().into()
-    };
+    let written: [u8; 32] = hasher.finalize().into();
     // Read back what was written, as the image written to a partition is
     // read back: a copy that differs from what was read is one that cannot
     // be flashed back with any confidence.
     let mut back = OpenOptions::new().read(true).open(DONOR_KEPT).with_context(|| format!("read {DONOR_KEPT} back"))?;
-    let mut read_back = {
-        use sha2::{Digest, Sha256};
-        Sha256::new()
-    };
+    let mut read_back = Sha256::new();
     let mut at = 0u64;
     loop {
         let got = back.read(&mut held).with_context(|| format!("read {DONOR_KEPT} back at {at}"))?;
@@ -302,10 +294,7 @@ fn keep_donor(donor: &Path) -> Result<()> {
         read_back.update(&held[..got]);
         at += got as u64;
     }
-    let read: [u8; 32] = {
-        use sha2::Digest;
-        read_back.finalize().into()
-    };
+    let read: [u8; 32] = read_back.finalize().into();
     ensure!(at == size, "{DONOR_KEPT} is {at} bytes where {size} were written");
     ensure!(read == written, "{DONOR_KEPT} is not what {} holds", donor.display());
     let _ = skyward_sys::kmsg(&format!("{DONOR_KEPT} keeps the {size} bytes of {}", donor.display()));
@@ -314,7 +303,6 @@ fn keep_donor(donor: &Path) -> Result<()> {
 
 /// The digest of `bytes`, as the kernel's own tooling takes it.
 fn sha256(bytes: &[u8]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hasher.finalize().into()
