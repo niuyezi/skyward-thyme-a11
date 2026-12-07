@@ -18,7 +18,7 @@
 
 use crate::image;
 use anyhow::{Context, Result};
-use skyward_bootimg::{Compression, Ramdisk};
+use skyward_bootimg::{Ramdisk, Wants};
 use skyward_config::ramdisk as paths;
 use skyward_sys::kmsg;
 use skyward_vab::Slot;
@@ -47,9 +47,10 @@ pub fn rebuild(dir: &Path, slot: Slot) -> Result<()> {
     // A kernel built to skip the ramdisk never unpacks what is written
     // beside it, so the phone would start with no recovery to reach and no
     // way back from the system but a flash from a computer.
-    let skipped = rewrite_switch(&mut kernel);
-    let _ = kmsg(&format!("install: {} holds a kernel of {} bytes, switch rewritten: {skipped}", device.display(), kernel.len()));
-    let ramdisk = own_ramdisk().context("pack this recovery's ramdisk")?;
+    let reads = skyward_bootimg::reads_ramdisk(&mut kernel)
+        .map_err(|why| anyhow::anyhow!("{} holds a kernel that would not read the ramdisk: {why:?}", device.display()))?;
+    let _ = kmsg(&format!("install: {} holds a kernel of {} bytes, reads the ramdisk: {reads:?}", device.display(), kernel.len()));
+    let ramdisk = carried_ramdisk(&device, &mut donor)?;
     let ramdisk_len = ramdisk.len() as u64;
     let size = usize::try_from(skyward_block::size_bytes(&device)?).context("find the size of the boot partition")?;
     // Written beside the partition rather than over it: an image that turns
@@ -94,35 +95,21 @@ fn ensure_whole(bytes: &[u8], size: usize) -> Result<()> {
     Ok(())
 }
 
-/// Make `kernel` one that reads the ramdisk written beside it, where it
-/// was built to skip it; whether it had to be.
-fn rewrite_switch(kernel: &mut [u8]) -> bool {
-    let places = |needle: &[u8]| -> Vec<usize> {
-        let mut found = Vec::new();
-        let mut at = 0;
-        while let Some(found_at) = kernel[at..].windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle)) {
-            let start = at + found_at;
-            found.push(start);
-            at = start + 1;
-        }
-        found
+/// The ramdisk the rebuilt image carries: the one the boot partition holds
+/// now, with this recovery's own files put into it and nothing else of it
+/// taken away, packed as the kernel reads it.
+fn carried_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
+    let mut carried = skyward_bootimg::donor_ramdisk(donor).with_context(|| format!("unpack the ramdisk {}", device.display()))?;
+    let _ = kmsg(&format!("{} holds a ramdisk of {} entries", device.display(), carried.entries.len()));
+    let own = Ramdisk::decode(&fs::read(Path::new("/").join(paths::FINAL_RAMDISK)).with_context(|| format!("read /{}", paths::FINAL_RAMDISK))?)
+        .with_context(|| format!("unpack /{}", paths::FINAL_RAMDISK))?;
+    let wants = Wants {
+        binary: paths::RECOVERY,
+        commands: &paths::COMMANDS,
+        installers: &paths::MAGISK,
+        tools: &paths::KPATCH_TOOLS,
     };
-    if !places(b"want_initramfs").is_empty() {
-        return false;
-    }
-    let skips = places(b"skip_initramfs");
-    let [at] = skips[..] else {
-        return false;
-    };
-    kernel[at..at + 4].copy_from_slice(b"want");
-    true
-}
-
-/// This recovery's own ramdisk, as the kernel reads it: what a flash of
-/// the boot partition leaves, taken from the image this recovery carries of
-/// itself and packed anew.
-fn own_ramdisk() -> Result<Vec<u8>> {
-    let carried = fs::read(paths::FINAL_RAMDISK).with_context(|| format!("read /{}", paths::FINAL_RAMDISK))?;
-    let ramdisk = Ramdisk::decode(&carried).with_context(|| format!("unpack /{}", paths::FINAL_RAMDISK))?;
-    ramdisk.encode_with(Compression::Gzip).context("pack the ramdisk anew")
+    let packed = skyward_bootimg::merge(&mut carried, &own, Path::new("/"), &wants)?;
+    let _ = kmsg(&format!("this recovery's own files go into a ramdisk of {} entries", carried.entries.len()));
+    Ok(packed)
 }

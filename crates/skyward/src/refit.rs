@@ -12,39 +12,27 @@ use std::os::fd::RawFd;
 use std::path::Path;
 
 use crate::ui::{FINAL_RAMDISK_GZ, SELF_IMG};
-use skyward_bootimg::{Compression, Ramdisk};
+use skyward_bootimg::{Ramdisk, Wants};
 
 /// Why the donor's kernel cannot be made to carry this recovery's ramdisk.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Donor {
-    /// The kernel holds the switch name that skips the ramdisk more than
-    /// once, so which of them is the switch cannot be told. A kernel that
-    /// holds it once is made to read the ramdisk instead, by that name.
-    SkipsRamdisk,
-    /// The kernel was built without the switch that reads the ramdisk at
-    /// all, so it unpacks none whatever it is handed.
-    NeverReadsRamdisk,
-}
+pub use skyward_bootimg::Refused as Donor;
+
+/// What a kernel needs before this recovery's ramdisk can be written beside
+/// it: the switch that reads a ramdisk in place of the one that never does.
+pub use skyward_bootimg::Reads;
+
+/// Make `kernel` one that reads the ramdisk written beside it, where it
+/// was built to skip it.
+pub use skyward_bootimg::reads_ramdisk;
 
 /// The two switch names `init/do_mounts.c` registers, which are separate
 /// `__setup()` handlers compiled into the kernel's string table. The one
 /// that reads a ramdisk is `want_initramfs`; the one that never reads one
 /// is `skip_initramfs`.
+#[cfg(test)]
 const WANT: &[u8] = b"want_initramfs";
+#[cfg(test)]
 const SKIP: &[u8] = b"skip_initramfs";
-
-/// Where a kernel's own switch names lie in it, by case as the kernel was
-/// built with them: the string table holds the spelling the build used.
-fn places(kernel: &[u8], needle: &[u8]) -> Vec<usize> {
-    let mut found = Vec::new();
-    let mut at = 0;
-    while let Some(found_at) = kernel[at..].windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle)) {
-        let start = at + found_at;
-        found.push(start);
-        at = start + 1;
-    }
-    found
-}
 
 impl Donor {
     /// What the kernel holds, by the two switch names `init/do_mounts.c`
@@ -53,59 +41,9 @@ impl Donor {
     /// neither the bootloader nor a boot image's command line overrides
     /// what the kernel was built with.
     pub fn of(kernel: &[u8]) -> Option<Donor> {
-        if !places(kernel, SKIP).is_empty() {
-            return Some(Donor::SkipsRamdisk);
-        }
-        if places(kernel, WANT).is_empty() {
-            return Some(Donor::NeverReadsRamdisk);
-        }
-        None
+        let mut kernel = kernel.to_vec();
+        reads_ramdisk(&mut kernel).err()
     }
-}
-
-/// What a kernel needs before this recovery's ramdisk can be written beside
-/// it: the switch that reads a ramdisk in place of the one that never does.
-pub enum Reads {
-    /// The kernel already reads a ramdisk, and is kept as it is.
-    Already,
-    /// The kernel was built to skip the ramdisk, and its one switch name is
-    /// rewritten to the one that reads it, at this offset. The two names are
-    /// the same length, so nothing else in the kernel moves.
-    Rewritten(usize),
-}
-
-/// Make `kernel` one that reads the ramdisk written beside it, where it was
-/// built to skip it.
-///
-/// A kernel built to skip the ramdisk holds `skip_initramfs` in its string
-/// table where a kernel that reads one holds `want_initramfs`; both are
-/// `__setup()` handlers of `init/do_mounts.c`, and the names are the same
-/// length, so a kernel of the one sort becomes a kernel of the other by the
-/// four bytes of that name alone. Nothing else in it changes: its code, its
-/// module interface and every offset into it stay as they were, so the
-/// modules the phone's vendor partition carries for it still load.
-///
-/// The phone's own boot images show both sorts: a package's untouched image
-/// is built to skip the ramdisk, and the same package's image patched for
-/// root holds the name that reads it, the two differing by those four bytes
-/// alone. A kernel that holds neither name was built without the switch at
-/// all and is refused, and so is one that holds the name to skip more than
-/// once, where which of them is the handler cannot be told.
-pub fn reads_ramdisk(kernel: &mut [u8]) -> Result<Reads, Donor> {
-    if !places(kernel, WANT).is_empty() {
-        return Ok(Reads::Already);
-    }
-    let skips = places(kernel, SKIP);
-    let [at] = skips[..] else {
-        // No name at all is a kernel built without the switch; more than
-        // one name to skip is one whose handler cannot be told from the
-        // rest of its strings.
-        return Err(if skips.is_empty() { Donor::NeverReadsRamdisk } else { Donor::SkipsRamdisk });
-    };
-    // The four bytes of the name, spelled as the kernel holds them, so the
-    // rest of the name stays as the build wrote it.
-    kernel[at..at + 4].copy_from_slice(b"want");
-    Ok(Reads::Rewritten(at))
 }
 
 /// What the thread tells once it is done.
@@ -355,51 +293,17 @@ fn carried_ramdisk(donor: &Path) -> Result<Vec<u8>> {
         checked += 1;
     }
     let _ = skyward_sys::kmsg(&format!("{checked} files of {FINAL_RAMDISK_GZ} are what this recovery runs from"));
-    // This recovery's own files go in over whatever the donor holds at the
-    // same name: its binary where the donor's own recovery binary is, and
-    // the links an install script looks for, which in a donor that is
-    // another recovery's are that recovery's own programs. A name the donor
-    // holds as something other than a regular file is dropped whole, for
-    // `replace` keeps the mode of what it writes over and has none to keep
-    // for a folder or a link.
-    let put = |carried: &mut Ramdisk, path: &str, mode: u32, data: Vec<u8>| -> Result<()> {
-        match carried.find(path) {
-            Some(e) if e.is_file() => carried.replace(path, data).with_context(|| format!("replace /{path}")),
-            Some(_) => {
-                carried.remove_tree(path).with_context(|| format!("drop /{path}"))?;
-                carried.add(path, mode, data).with_context(|| format!("add /{path}"))
-            }
-            None => carried.add(path, mode, data).with_context(|| format!("add /{path}")),
-        }
+    // What goes in is what this recovery needs to be itself, put into the
+    // donor's ramdisk by the rule both ways of making it permanent share.
+    let wants = Wants {
+        binary: skyward_config::ramdisk::RECOVERY,
+        commands: &skyward_config::ramdisk::COMMANDS,
+        installers: &skyward_config::ramdisk::MAGISK,
+        tools: &skyward_config::ramdisk::KPATCH_TOOLS,
     };
-    for entry in own.entries.iter().filter(|e| !e.is_dir() && e.name.starts_with("skyward/")) {
-        put(&mut carried, &entry.name, entry.mode, entry.data.clone())?;
-    }
-    let (_, recovery) = skyward_config::ramdisk::RECOVERY.rsplit_once('/').expect("the recovery binary is in a folder");
-    let binary = own.find(skyward_config::ramdisk::RECOVERY).context("this recovery's own ramdisk holds no recovery binary")?;
-    put(&mut carried, skyward_config::ramdisk::RECOVERY, 0o755, binary.data.clone())?;
-    for command in skyward_config::ramdisk::COMMANDS {
-        // A donor that is another recovery's holds its own program of the
-        // same name, as TWRP's does for avbctl: this recovery's binary is
-        // what these commands are, so a plain file there gives way to the
-        // link.
-        if carried.link(command, recovery).is_err() {
-            carried.remove_tree(command)?;
-            carried.link(command, recovery)?;
-        }
-    }
-    // The installers and the patch tools, which this recovery's own ramdisk
-    // is built without and the running recovery holds as files.
-    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()) {
-        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the installer /{path}"))?;
-        put(&mut carried, path, 0o644, data)?;
-    }
-    for path in skyward_config::ramdisk::KPATCH_TOOLS {
-        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the patcher /{path}"))?;
-        put(&mut carried, path, 0o755, data)?;
-    }
+    let packed = skyward_bootimg::merge(&mut carried, &own, Path::new("/"), &wants)?;
     let _ = skyward_sys::kmsg(&format!("this recovery's own files go into a ramdisk of {} entries", carried.entries.len()));
-    carried.encode_with(Compression::Gzip).context("pack the ramdisk carried anew")
+    Ok(packed)
 }
 
 /// The image `donor` makes with this recovery's `ramdisk`, at `to`: the
