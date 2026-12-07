@@ -138,6 +138,16 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
             None => carried.add(path, mode, data).with_context(|| format!("add /{path}")),
         }
     };
+    // Init reads this rule file from the ramdisk's own `/system/etc/init`
+    // folder, not from under `skyward/`. The donor has its own recovery's
+    // rules there, so this one has restated the MTP trigger specifically to
+    // go in beside them. It was left out when the merge took only the
+    // `skyward/` tree, which left a permanent install with no file transfer
+    // though the tempboot it came from served it.
+    let rules = own
+        .find("system/etc/init/skyward-mtp.rc")
+        .context("this recovery's own ramdisk holds no file transfer rules")?;
+    put(carried, "system/etc/init/skyward-mtp.rc", 0o644, rules.data.clone())?;
     for entry in own.entries.iter().filter(|e| !e.is_dir() && e.name.starts_with("skyward/")) {
         put(carried, &entry.name, entry.mode, entry.data.clone())?;
     }
@@ -165,4 +175,43 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
         put(carried, path, 0o755, data)?;
     }
     carried.encode_with(Compression::Gzip).context("pack the ramdisk carried anew")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Entry;
+
+    fn file(name: &str, data: &[u8]) -> Entry {
+        Entry {
+            name: name.to_string(),
+            mode: 0o100644,
+            uid: 0,
+            gid: 0,
+            mtime: 0,
+            nlink: 1,
+            dev: (0, 0),
+            rdev: (0, 0),
+            data: data.to_vec(),
+        }
+    }
+
+    #[test]
+    fn the_merge_brings_init_rules_and_leaves_the_system_first_stage_alone() {
+        let mut donor = Ramdisk { entries: vec![file("first_stage_ramdisk/system/bin/e2fsck", b"system"), file("prop.default", b"stock")] };
+        let own = Ramdisk {
+            entries: vec![
+                file("system/etc/init/skyward-mtp.rc", b"on fs\n"),
+                file("system/bin/recovery", b"skyward"),
+            ],
+        };
+        let empty: &[&str] = &[];
+        let wants = Wants { binary: "system/bin/recovery", commands: empty, installers: [empty, empty], tools: empty };
+        let root = tempfile::tempdir().unwrap();
+        let packed = merge(&mut donor, &own, root.path(), &wants).unwrap();
+        assert!(packed.starts_with(&[0x1f, 0x8b]));
+        assert_eq!(donor.find("system/etc/init/skyward-mtp.rc").unwrap().data, b"on fs\n");
+        assert_eq!(donor.find("first_stage_ramdisk/system/bin/e2fsck").unwrap().data, b"system");
+        assert_eq!(donor.find("prop.default").unwrap().data, b"stock");
+    }
 }
