@@ -106,7 +106,7 @@ fn carried_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
     let wants = Wants {
         binary: paths::RECOVERY,
         commands: &paths::COMMANDS,
-        installers: &paths::MAGISK,
+        installers: [&paths::MAGISK, &paths::KPATCH],
         tools: &paths::KPATCH_TOOLS,
     };
     let packed = skyward_bootimg::merge(&mut carried, &own, Path::new("/"), &wants)?;

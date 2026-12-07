@@ -34,16 +34,14 @@ const WANT: &[u8] = b"want_initramfs";
 #[cfg(test)]
 const SKIP: &[u8] = b"skip_initramfs";
 
-impl Donor {
-    /// What the kernel holds, by the two switch names `init/do_mounts.c`
-    /// registers: `want_initramfs` and `skip_initramfs` are separate
-    /// `__setup()` handlers compiled into the kernel's string table, so
-    /// neither the bootloader nor a boot image's command line overrides
-    /// what the kernel was built with.
-    pub fn of(kernel: &[u8]) -> Option<Donor> {
-        let mut kernel = kernel.to_vec();
-        reads_ramdisk(&mut kernel).err()
-    }
+/// What the kernel holds, by the two switch names `init/do_mounts.c`
+/// registers: `want_initramfs` and `skip_initramfs` are separate
+/// `__setup()` handlers compiled into the kernel's string table, so
+/// neither the bootloader nor a boot image's command line overrides what
+/// the kernel was built with.
+#[cfg(test)]
+fn refused_by(kernel: &[u8]) -> Option<Donor> {
+    reads_ramdisk(&mut kernel.to_vec()).err()
 }
 
 /// What the thread tells once it is done.
@@ -298,7 +296,7 @@ fn carried_ramdisk(donor: &Path) -> Result<Vec<u8>> {
     let wants = Wants {
         binary: skyward_config::ramdisk::RECOVERY,
         commands: &skyward_config::ramdisk::COMMANDS,
-        installers: &skyward_config::ramdisk::MAGISK,
+        installers: [&skyward_config::ramdisk::MAGISK, &skyward_config::ramdisk::KPATCH],
         tools: &skyward_config::ramdisk::KPATCH_TOOLS,
     };
     let packed = skyward_bootimg::merge(&mut carried, &own, Path::new("/"), &wants)?;
@@ -386,7 +384,7 @@ mod tests {
         let before = k.clone();
         assert_eq!(reads_ramdisk(&mut k), Ok(Reads::Already));
         assert_eq!(k, before, "nothing is written where nothing needs to be");
-        assert_eq!(Donor::of(&before), None);
+        assert_eq!(refused_by(&before), None);
     }
 
     #[test]
@@ -398,7 +396,7 @@ mod tests {
         assert_eq!(k.len(), len, "the kernel's length does not change");
         assert!(k.windows(WANT.len()).any(|w| w == WANT), "the name that reads it is in");
         assert!(!k.windows(SKIP.len()).any(|w| w == SKIP), "the name that skips it is gone");
-        assert_eq!(Donor::of(&k), None, "the kernel made over is one that reads a ramdisk");
+        assert_eq!(refused_by(&k), None, "the kernel made over is one that reads a ramdisk");
     }
 
     #[test]
@@ -419,7 +417,7 @@ mod tests {
         let before = k.clone();
         assert_eq!(reads_ramdisk(&mut k), Err(Donor::NeverReadsRamdisk));
         assert_eq!(k, before, "nothing is written to a kernel that cannot be made over");
-        assert_eq!(Donor::of(&before), Some(Donor::NeverReadsRamdisk));
+        assert_eq!(refused_by(&before), Some(Donor::NeverReadsRamdisk));
     }
 
     #[test]
@@ -428,7 +426,7 @@ mod tests {
         let before = k.clone();
         assert_eq!(reads_ramdisk(&mut k), Err(Donor::SkipsRamdisk));
         assert_eq!(k, before, "nothing is written where the switch cannot be told");
-        assert_eq!(Donor::of(&before), Some(Donor::SkipsRamdisk));
+        assert_eq!(refused_by(&before), Some(Donor::SkipsRamdisk));
     }
 
     #[test]
@@ -444,7 +442,7 @@ mod tests {
         // The string table holds the spelling the build used, which is not
         // always the lower case this code writes.
         let mut k = kernel(&[b"SKIP_INITRAMFS"]);
-        assert_eq!(Donor::of(&k), Some(Donor::SkipsRamdisk), "the name is found whatever its case");
+        assert_eq!(refused_by(&k), Some(Donor::SkipsRamdisk), "the name is found whatever its case");
         reads_ramdisk(&mut k).unwrap();
         assert!(k.windows(WANT.len()).any(|w| w.eq_ignore_ascii_case(WANT)), "and written in the kernel's own case");
         assert_eq!(&k[k.len() - b"\0after=\0".len() - SKIP.len()..][..4], b"want", "the four bytes are the lower case this writes");

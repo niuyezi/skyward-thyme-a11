@@ -107,8 +107,9 @@ pub struct Wants<'a> {
     pub binary: &'a str,
     /// The commands an install script looks for, each a link to the binary.
     pub commands: &'a [&'a str],
-    /// The installers it carries, which go in as files.
-    pub installers: &'a [&'a str],
+    /// The installers it carries, which go in as files: the Magisk branches
+    /// and the kernel patchers, which are kept apart for who reads them.
+    pub installers: [&'a [&'a str]; 2],
     /// The patch tools it carries, which go in as programs.
     pub tools: &'a [&'a str],
 }
@@ -155,7 +156,7 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
     }
     // The installers and the patch tools, which this recovery's own ramdisk
     // is built without and the running recovery holds as files.
-    for path in wants.installers {
+    for path in wants.installers.iter().flat_map(|set| set.iter()) {
         let data = std::fs::read(root.join(path)).with_context(|| format!("read /{path}"))?;
         put(carried, path, 0o644, data)?;
     }
