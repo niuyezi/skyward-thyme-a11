@@ -229,9 +229,9 @@ fn build() -> Result<bool, RefitError> {
     };
     let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {first}"));
     if same_kernel {
-        let _ = skyward_sys::kmsg(&format!("{other_donor} holds the same kernel, so the image goes to both slots"));
+        let _ = skyward_sys::kmsg(&format!("{} holds the same kernel, so the image goes to both slots", other_donor.display()));
     } else {
-        let _ = skyward_sys::kmsg(&format!("{other_donor} holds another kernel, so the image goes to the slot the phone runs from alone"));
+        let _ = skyward_sys::kmsg(&format!("{} holds another kernel, so the image goes to the slot the phone runs from alone", other_donor.display()));
     }
     Ok(same_kernel)
 }
@@ -277,14 +277,14 @@ fn keep_donor(donor: &Path) -> Result<()> {
         let got = from.read(&mut held[..want]).with_context(|| format!("read {} at {done}", donor.display()))?;
         ensure!(got > 0, "{} ended {got} bytes short of {size}", donor.display());
         to.write_all(&held[..got]).with_context(|| format!("write {DONOR_KEPT} at {done}"))?;
-        {
-            use sha2::Digest;
-            hasher.update(&held[..got]);
-        }
+        hasher.update(&held[..got]);
         done += got as u64;
     }
     to.sync_all().with_context(|| format!("{DONOR_KEPT} does not reach the disk"))?;
-    let written: [u8; 32] = hasher.finalize().into();
+    let written: [u8; 32] = {
+        use sha2::Digest;
+        hasher.finalize().into()
+    };
     // Read back what was written, as the image written to a partition is
     // read back: a copy that differs from what was read is one that cannot
     // be flashed back with any confidence.
@@ -299,13 +299,13 @@ fn keep_donor(donor: &Path) -> Result<()> {
         if got == 0 {
             break;
         }
-        {
-            use sha2::Digest;
-            read_back.update(&held[..got]);
-        }
+        read_back.update(&held[..got]);
         at += got as u64;
     }
-    let read: [u8; 32] = read_back.finalize().into();
+    let read: [u8; 32] = {
+        use sha2::Digest;
+        read_back.finalize().into()
+    };
     ensure!(at == size, "{DONOR_KEPT} is {at} bytes where {size} were written");
     ensure!(read == written, "{DONOR_KEPT} is not what {} holds", donor.display());
     let _ = skyward_sys::kmsg(&format!("{DONOR_KEPT} keeps the {size} bytes of {}", donor.display()));
@@ -335,7 +335,7 @@ fn carried_ramdisk() -> Result<Vec<u8>> {
     // itself. Each is checked by its digest, which is what a file of the same
     // name and length cannot be told apart by.
     let mut checked = 0;
-    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()).chain(skyward_config::ramdisk::KPATCH_TOOLS) {
+    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()).chain(skyward_config::ramdisk::KPATCH_TOOLS.iter()) {
         let Some(entry) = carried.entries.iter().find(|e| e.name == *path) else {
             // The carried ramdisk is built without the installers and the
             // patch tools, so these are put in from the running recovery's
