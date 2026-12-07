@@ -5,7 +5,7 @@
 //! result is what a flash of the recovery's own image from a computer would
 //! leave, made from inside instead.
 
-use crate::BootImage;
+use crate::{BootImage, Ramdisk};
 use abootimg_oxide::binrw::io::Cursor;
 use abootimg_oxide::{Header, HeaderV3};
 use anyhow::{bail, ensure, Context, Result};
@@ -70,6 +70,30 @@ pub fn donor_head<D: Read + Seek>(donor: &mut D) -> Result<(HeaderV3, Vec<u8>)> 
     donor.seek(SeekFrom::Start(kernel_at as u64)).context("reach the kernel")?;
     donor.read_exact(&mut kernel).context("read the kernel")?;
     Ok((header, kernel))
+}
+
+/// The ramdisk the image `donor` holds, read from a partition whole and
+/// unpacked: what the phone starts from now, kept as it stands so that a
+/// rebuild can change one part of it and leave the rest alone. A kernel
+/// patcher's work lives in the ramdisk's early files as much as in the
+/// kernel, so a rebuild that swapped the whole ramdisk for another would
+/// take it with it.
+pub fn donor_ramdisk<D: Read + Seek>(donor: &mut D) -> Result<Ramdisk> {
+    donor.rewind().context("rewind the boot partition")?;
+    let mut head = vec![0u8; 1 << 20];
+    let read = donor.read(&mut head).context("read the boot image's header")?;
+    head.truncate(read);
+    ensure!(head.starts_with(b"ANDROID!"), "the image the phone's boot partition holds is not a boot image");
+    let header = match Header::parse(&mut Cursor::new(&head)).context("header")? {
+        Header::V3(h) => h,
+        Header::V0(h) => bail!("header version {} predates the ramdisk-only layout", h.header_version()),
+    };
+    let len = header.ramdisk_size as usize;
+    let at = header.ramdisk_position();
+    let mut packed = vec![0u8; len];
+    donor.seek(SeekFrom::Start(at as u64)).context("reach the ramdisk")?;
+    donor.read_exact(&mut packed).context("read the ramdisk")?;
+    Ramdisk::decode(&packed).context("unpack the ramdisk the phone's boot partition holds")
 }
 
 /// The image the donor's header and kernel make with `ramdisk` written to

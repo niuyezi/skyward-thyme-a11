@@ -65,6 +65,13 @@ impl Entry {
     pub fn is_dir(&self) -> bool {
         self.mode & S_IFMT == S_IFDIR
     }
+
+    /// A regular file, which is what [`Ramdisk::replace`] writes over: the
+    /// mode of what it replaces is kept, and a folder or a link has none to
+    /// keep.
+    pub fn is_file(&self) -> bool {
+        self.mode & S_IFMT == S_IFREG
+    }
 }
 
 /// An initramfs held in memory, so entries keep their owners, modes and

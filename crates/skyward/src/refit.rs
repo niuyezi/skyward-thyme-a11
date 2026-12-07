@@ -204,7 +204,7 @@ fn build() -> Result<bool, RefitError> {
     // recovery holds and the one a permanent install leaves behind share
     // one copy of each: they are put in from this running recovery's own
     // files, and the archive is made anew, gzipped as the kernel reads it.
-    let carried = carried_ramdisk()?;
+    let carried = carried_ramdisk(&donor)?;
     let first = image_for(&donor, &carried, SELF_IMG)?;
     // The other slot's own kernel decides whether one image can go to both:
     // the two slots need not hold the same kernel — an update or a patch can
@@ -308,26 +308,43 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// The ramdisk a permanent install leaves in the boot partition: this
-/// recovery's own, with the installers and the patch tools put back in from
-/// the files the running recovery holds, packed anew as the kernel reads it.
-fn carried_ramdisk() -> Result<Vec<u8>> {
-    let mut carried = Ramdisk::decode(&fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?)
+/// The ramdisk a permanent install leaves in the boot partition: the one the
+/// phone's boot partition holds now, with this recovery's own files put into
+/// it and nothing else of it taken away.
+///
+/// The donor's ramdisk is the base, not this recovery's own: a kernel
+/// patcher's work lives in the ramdisk's early files as much as in the
+/// kernel — the `init` that runs before the recovery does, the contexts it
+/// is read under, the rules that set the port up — and a rebuild that put
+/// another ramdisk in its place leaves the phone starting from a kernel
+/// whose patch expects files that are not there. A third-party recovery's
+/// own files stay where they are too: the phone came up on them before this
+/// rebuild, and what else they carry is not this recovery's to take away.
+///
+/// What goes in is what this recovery needs to be itself: its binary, the
+/// commands an install script looks for that are links to it, its config and
+/// fonts, and the installers and patch tools it carries.
+fn carried_ramdisk(donor: &Path) -> Result<Vec<u8>> {
+    let mut carried = {
+        let mut file = fs::File::open(donor).with_context(|| format!("read {}", donor.display()))?;
+        skyward_bootimg::donor_ramdisk(&mut file).with_context(|| format!("unpack the ramdisk {}", donor.display()))?
+    };
+    let before = carried.entries.len();
+    let _ = skyward_sys::kmsg(&format!("{} holds a ramdisk of {before} entries", donor.display()));
+    // The files this recovery runs from are checked against what its own
+    // ramdisk carries for them before anything is written: a file that has
+    // gone from the running recovery — an install script that removed what
+    // it needed, a program that was replaced — would leave a recovery
+    // missing a part of itself. Each is checked by its digest, which is what
+    // a file of the same name and length cannot be told apart by.
+    let own = Ramdisk::decode(&fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?)
         .with_context(|| format!("unpack {FINAL_RAMDISK_GZ}"))?;
-    // The files this recovery runs from are checked against what the carried
-    // ramdisk holds for them before anything is packed: the ramdisk carried is
-    // the one this recovery started from, and a file that has gone from it —
-    // an install script that removed what it needed, a program that was
-    // replaced — would be written into the boot partition as it stands, and
-    // the recovery the phone then starts from would be one missing a part of
-    // itself. Each is checked by its digest, which is what a file of the same
-    // name and length cannot be told apart by.
     let mut checked = 0;
     for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()).chain(skyward_config::ramdisk::KPATCH_TOOLS.iter()) {
-        let Some(entry) = carried.entries.iter().find(|e| e.name == *path) else {
-            // The carried ramdisk is built without the installers and the
-            // patch tools, so these are put in from the running recovery's
-            // own files and need no checking against it.
+        let Some(entry) = own.entries.iter().find(|e| e.name == *path) else {
+            // This recovery's own ramdisk is built without the installers and
+            // the patch tools, so these are put in from its files as they
+            // stand and need no checking against it.
             continue;
         };
         let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read /{path}"))?;
@@ -338,14 +355,50 @@ fn carried_ramdisk() -> Result<Vec<u8>> {
         checked += 1;
     }
     let _ = skyward_sys::kmsg(&format!("{checked} files of {FINAL_RAMDISK_GZ} are what this recovery runs from"));
+    // This recovery's own files go in over whatever the donor holds at the
+    // same name: its binary where the donor's own recovery binary is, and
+    // the links an install script looks for, which in a donor that is
+    // another recovery's are that recovery's own programs. A name the donor
+    // holds as something other than a regular file is dropped whole, for
+    // `replace` keeps the mode of what it writes over and has none to keep
+    // for a folder or a link.
+    let put = |carried: &mut Ramdisk, path: &str, mode: u32, data: Vec<u8>| -> Result<()> {
+        match carried.find(path) {
+            Some(e) if e.is_file() => carried.replace(path, data).with_context(|| format!("replace /{path}")),
+            Some(_) => {
+                carried.remove_tree(path).with_context(|| format!("drop /{path}"))?;
+                carried.add(path, mode, data).with_context(|| format!("add /{path}"))
+            }
+            None => carried.add(path, mode, data).with_context(|| format!("add /{path}")),
+        }
+    };
+    for entry in own.entries.iter().filter(|e| !e.is_dir() && e.name.starts_with("skyward/")) {
+        put(&mut carried, &entry.name, entry.mode, entry.data.clone())?;
+    }
+    let (_, recovery) = skyward_config::ramdisk::RECOVERY.rsplit_once('/').expect("the recovery binary is in a folder");
+    let binary = own.find(skyward_config::ramdisk::RECOVERY).context("this recovery's own ramdisk holds no recovery binary")?;
+    put(&mut carried, skyward_config::ramdisk::RECOVERY, 0o755, binary.data.clone())?;
+    for command in skyward_config::ramdisk::COMMANDS {
+        // A donor that is another recovery's holds its own program of the
+        // same name, as TWRP's does for avbctl: this recovery's binary is
+        // what these commands are, so a plain file there gives way to the
+        // link.
+        if carried.link(command, recovery).is_err() {
+            carried.remove_tree(command)?;
+            carried.link(command, recovery)?;
+        }
+    }
+    // The installers and the patch tools, which this recovery's own ramdisk
+    // is built without and the running recovery holds as files.
     for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()) {
         let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the installer /{path}"))?;
-        carried.add(path, 0o644, data).with_context(|| format!("add /{path}"))?;
+        put(&mut carried, path, 0o644, data)?;
     }
     for path in skyward_config::ramdisk::KPATCH_TOOLS {
         let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read the patcher /{path}"))?;
-        carried.add(path, 0o755, data).with_context(|| format!("add /{path}"))?;
+        put(&mut carried, path, 0o755, data)?;
     }
+    let _ = skyward_sys::kmsg(&format!("this recovery's own files go into a ramdisk of {} entries", carried.entries.len()));
     carried.encode_with(Compression::Gzip).context("pack the ramdisk carried anew")
 }
 
