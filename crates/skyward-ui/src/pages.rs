@@ -3329,12 +3329,75 @@ pub fn browser(cx: &Ctx) -> Frame {
             c.fill_round_rect(r.x, r.y, r.w, r.h, radius, bg);
             c.text_center_in(&f.label, txt, r.x + r.w / 2.0, r.y + r.h / 2.0, label_px, fg, r.w - m.dp(4.0));
         };
+        // The buttons whose meaning a pair of letters leaves to be guessed
+        // are drawn instead: the typeface has no arrow that points down
+        // into a tray and no arrow that runs back round a ring, so each
+        // is put together here from the strokes the canvas has.
+        let draw_icon = |c: &mut Canvas, r: Rect, glyph: &dyn Fn(&mut Canvas, f32, f32, f32, Rgba), active: bool| {
+            let bg = if active { t.pal.accent } else { t.pal.card };
+            let fg = if active { Rgba::rgb(255, 255, 255) } else { t.pal.text };
+            c.fill_round_rect(r.x, r.y, r.w, r.h, radius, bg);
+            glyph(c, r.x + r.w / 2.0, r.y + r.h / 2.0, m.dp(7.0), fg);
+        };
+        // A solid arrow pointing down into a tray: the downloads. The
+        // head is a triangle filled row by row, narrowing to its tip,
+        // over a bar for the shaft.
+        let into_tray = |c: &mut Canvas, cx: f32, cy: f32, s: f32, fg: Rgba| {
+            let bar_w = (s * 0.42).max(2.0);
+            let head_w = s * 1.25;
+            let head_h = s * 0.72;
+            let top = cy - s;
+            let head_top = cy + s * 0.02;
+            // The shaft, from the top down into the head.
+            c.fill_rect(cx - bar_w / 2.0, top, bar_w, head_top - top + 1.0, fg);
+            // The head, one row at a time so it narrows to the tip.
+            let rows = head_h.ceil().max(1.0);
+            for i in 0..rows as u32 {
+                let at = i as f32 + 0.5;
+                let w = head_w * (1.0 - at / rows);
+                if w > 0.5 {
+                    c.fill_rect(cx - w / 2.0, head_top + i as f32, w, 1.0, fg);
+                }
+            }
+            // The tray it falls into, open at the top.
+            let t = (s * 0.24).max(1.5);
+            c.line(cx - s * 0.85, cy + s * 0.45, cx - s * 0.85, cy + s * 0.85, t, fg);
+            c.line(cx - s * 0.85, cy + s * 0.85, cx + s * 0.85, cy + s * 0.85, t, fg);
+            c.line(cx + s * 0.85, cy + s * 0.85, cx + s * 0.85, cy + s * 0.45, t, fg);
+        };
+        // A ring that runs round and ends in an arrowhead: the reload. The
+        // ring leaves a gap where the head stands, so the head is read on
+        // its own and never lies across the ring.
+        let round_again = |c: &mut Canvas, cx: f32, cy: f32, s: f32, fg: Rgba| {
+            let t = (s * 0.26).max(1.5);
+            let r = s * 0.72;
+            // From just past the head, clockwise all the way round to it,
+            // leaving a gap of a sixth of a turn for the head.
+            let start = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU / 6.0;
+            let sweep = std::f32::consts::TAU * 5.0 / 6.0;
+            c.stroke_arc(cx, cy, r, start, sweep, t, fg);
+            // The head, at the end of the ring: a tip leading along the way
+            // the ring runs, and two wings trailing back from it, kept
+            // inside the ring's own width so none of it lies over the ring.
+            let end = start + sweep;
+            let (ex, ey) = (cx + r * end.cos(), cy + r * end.sin());
+            let (tx, ty) = (-end.sin(), end.cos());
+            let (nx, ny) = (end.cos(), end.sin());
+            let tip = (ex + tx * s * 0.34, ey + ty * s * 0.34);
+            let back = |side: f32| (ex - tx * s * 0.10 + nx * s * 0.30 * side, ey - ty * s * 0.10 + ny * s * 0.30 * side);
+            c.line(back(1.0).0, back(1.0).1, tip.0, tip.1, t, fg);
+            c.line(back(-1.0).0, back(-1.0).1, tip.0, tip.1, t, fg);
+        };
 
         draw_btn(&mut c, exit_r, "×", false);
         draw_btn(&mut c, back_r, "<", false);
         draw_btn(&mut c, fwd_r, ">", false);
-        draw_btn(&mut c, reload_r, if loading { "■" } else { "R" }, false);
-        draw_btn(&mut c, dl_r, "DL", downloading);
+        if loading {
+            draw_btn(&mut c, reload_r, "■", false);
+        } else {
+            draw_icon(&mut c, reload_r, &round_again, false);
+        }
+        draw_icon(&mut c, dl_r, &into_tray, downloading);
         draw_btn(&mut c, kb_r, "KB", b.web_keyboard);
 
         c.fill_round_rect(url_r.x, url_r.y, url_r.w, url_r.h, radius, t.pal.search);
