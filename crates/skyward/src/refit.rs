@@ -47,9 +47,8 @@ fn refused_by(kernel: &[u8]) -> Option<Donor> {
 /// What the thread tells once it is done.
 pub enum Event {
     /// The image is at `SELF_IMG`, ready for the installer to write into the
-    /// boot partition. The other slot holds the very same kernel, so the one
-    /// image goes to both.
-    Built { both_slots: bool },
+    /// boot partition of the slot the phone runs from.
+    Built,
     /// The image could not be built, and why.
     Failed(String),
     /// The phone's own boot image holds a kernel that would not read the
@@ -68,7 +67,7 @@ impl Worker {
     pub fn start() -> Result<Worker> {
         let worker = skyward_sys::worker::Worker::start("refit", move |teller| {
             let told = match build() {
-                Ok(both_slots) => Event::Built { both_slots },
+                Ok(()) => Event::Built,
                 Err(RefitError::Donor(which)) => Event::Donor(which),
                 Err(RefitError::Other(e)) => Event::Failed(format!("{e:#}")),
             };
@@ -108,7 +107,7 @@ impl From<anyhow::Error> for RefitError {
 /// ramdisk; the phone's own boot image is the donor whose kernel and header
 /// are kept, so the result is what a flash of the boot partition from a
 /// computer would leave, and the tempboot carries no second kernel.
-fn build() -> Result<bool, RefitError> {
+fn build() -> Result<(), RefitError> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
     if !donor.exists() {
@@ -121,19 +120,6 @@ fn build() -> Result<bool, RefitError> {
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
-    // The boot partition as it stands is kept before anything is rebuilt from
-    // it: it is the only copy of what the phone starts from now, and a
-    // rebuild that goes wrong — a kernel that turns out not to read the
-    // ramdisk written beside it, a write that is cut short — leaves the phone
-    // with no way to start that a computer could not put back. The copy is
-    // the image a flash from a computer would write, whole and at its own
-    // size, so that it is enough on its own.
-    if let Err(e) = keep_donor(&donor) {
-        // A copy that cannot be made is said and gone on with: the rebuild
-        // itself is no less sound for it, and refusing it would leave the
-        // user with no way to make the recovery permanent at all.
-        let _ = skyward_sys::kmsg(&format!("{} is not kept: {e:#}", donor.display()));
-    }
     // The carried ramdisk is the boot image's ramdisk already, gzipped as
     // the kernel reads it; it is what a flash of the boot partition leaves.
     // Pack leaves the installers out of it, so the ramdisk the running
@@ -142,98 +128,14 @@ fn build() -> Result<bool, RefitError> {
     // files, and the archive is made anew, gzipped as the kernel reads it.
     let carried = carried_ramdisk(&donor)?;
     let first = image_for(&donor, &carried, SELF_IMG)?;
-    // The other slot's own kernel decides whether one image can go to both:
-    // the two slots need not hold the same kernel — an update or a patch can
+    // The image goes to the slot the phone runs from and to no other: the
+    // two slots need not hold the same kernel — an update or a patch can
     // have left them a build apart — and a kernel written into the slot it
     // was not built for is one the phone's own modules refuse with ENOEXEC,
-    // which leaves that slot with no recovery and no way to start. Where the
-    // other slot holds the very same kernel, the image built here is as much
-    // its own as the slot it was built from, and the page writes both.
-    let other = slot.other();
-    let other_donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", other.suffix()));
-    let same_kernel = if other_donor.exists() {
-        match same_kernel(&donor, &other_donor) {
-            Ok(same) => same,
-            // A slot that cannot be read is one this cannot vouch for, and
-            // the slot the phone runs from is written either way.
-            Err(e) => {
-                let _ = skyward_sys::kmsg(&format!("{} is not compared with {}: {e:#}", other_donor.display(), donor.display()));
-                false
-            }
-        }
-    } else {
-        false
-    };
+    // which leaves that slot with no recovery and no way to start. The
+    // backup page is where the phone's own boot images are kept, so this
+    // reads no copy of the other slot's and writes nothing to it.
     let _ = skyward_sys::kmsg(&format!("the boot image rebuilt from this recovery's ramdisk is at {first}"));
-    if same_kernel {
-        let _ = skyward_sys::kmsg(&format!("{} holds the same kernel, so the image goes to both slots", other_donor.display()));
-    } else {
-        let _ = skyward_sys::kmsg(&format!("{} holds another kernel, so the image goes to the slot the phone runs from alone", other_donor.display()));
-    }
-    Ok(same_kernel)
-}
-
-/// Whether the two boot partitions hold the same kernel, by the digest of
-/// what each holds in the place a boot image's kernel lies.
-fn same_kernel(one: &Path, another: &Path) -> Result<bool> {
-    let digest = |from: &Path| -> Result<[u8; 32]> {
-        let mut head = fs::File::open(from).with_context(|| format!("read {}", from.display()))?;
-        let (_, kernel) = skyward_bootimg::donor_head(&mut head).with_context(|| format!("read the kernel in {}", from.display()))?;
-        Ok(sha256(&kernel))
-    };
-    Ok(digest(one)? == digest(another)?)
-}
-
-/// Where the boot partition is kept before it is rebuilt from, beside the
-/// image the rebuild writes: the two are read together, and the one to flash
-/// back is the one that was there.
-const DONOR_KEPT: &str = "/skyward/run/donor.img";
-
-/// Keep the boot partition `donor` as it stands, whole, so that a rebuild
-/// that goes wrong can be put back from a computer. Written to a file of its
-/// own beside the rebuilt image, then read back and compared by digest: a
-/// copy that is short of what it should be is no copy to leave behind.
-fn keep_donor(donor: &Path) -> Result<()> {
-    let size = skyward_block::size_bytes(donor).with_context(|| format!("find the size of {}", donor.display()))?;
-    let mut from = fs::File::open(donor).with_context(|| format!("read {}", donor.display()))?;
-    let mut to = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(DONOR_KEPT)
-        .with_context(|| format!("write {DONOR_KEPT}"))?;
-    let mut hasher = Sha256::new();
-    let mut held = vec![0u8; 1 << 20];
-    let mut done = 0u64;
-    while done < size {
-        let want = ((size - done) as usize).min(held.len());
-        let got = from.read(&mut held[..want]).with_context(|| format!("read {} at {done}", donor.display()))?;
-        ensure!(got > 0, "{} ended {got} bytes short of {size}", donor.display());
-        to.write_all(&held[..got]).with_context(|| format!("write {DONOR_KEPT} at {done}"))?;
-        hasher.update(&held[..got]);
-        done += got as u64;
-    }
-    to.sync_all().with_context(|| format!("{DONOR_KEPT} does not reach the disk"))?;
-    let written: [u8; 32] = hasher.finalize().into();
-    // Read back what was written, as the image written to a partition is
-    // read back: a copy that differs from what was read is one that cannot
-    // be flashed back with any confidence.
-    let mut back = OpenOptions::new().read(true).open(DONOR_KEPT).with_context(|| format!("read {DONOR_KEPT} back"))?;
-    let mut read_back = Sha256::new();
-    let mut at = 0u64;
-    loop {
-        let got = back.read(&mut held).with_context(|| format!("read {DONOR_KEPT} back at {at}"))?;
-        if got == 0 {
-            break;
-        }
-        read_back.update(&held[..got]);
-        at += got as u64;
-    }
-    let read: [u8; 32] = read_back.finalize().into();
-    ensure!(at == size, "{DONOR_KEPT} is {at} bytes where {size} were written");
-    ensure!(read == written, "{DONOR_KEPT} is not what {} holds", donor.display());
-    let _ = skyward_sys::kmsg(&format!("{DONOR_KEPT} keeps the {size} bytes of {}", donor.display()));
     Ok(())
 }
 

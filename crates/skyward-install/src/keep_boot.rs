@@ -74,24 +74,27 @@ pub fn rebuild(dir: &Path, slot: Slot) -> Result<()> {
     }
     out.sync_all().context("the boot image rebuilt does not reach the disk")?;
     drop(out);
-    // Read back and compare before the partition is written over: the image
-    // staged is the one that goes in, and a staged image that is not whole
-    // is one to leave the partition alone for.
-    let mut staged_bytes = Vec::new();
-    fs::File::open(&staged).with_context(|| format!("read {}", staged.display()))?.read_to_end(&mut staged_bytes)?;
-    ensure_whole(&staged_bytes, size)?;
+    // The image staged is checked before the partition is written over, and
+    // then written from the same handle: an image that is not whole is one
+    // to leave the partition alone for. Its length is asked of the file
+    // rather than read into memory, which the image itself never needs.
     let mut from = OpenOptions::new().read(true).open(&staged).with_context(|| format!("read {}", staged.display()))?;
-    image::flash(&mut from, staged_bytes.len() as u64, &[device.clone()], &mut |_, _| {})
+    let len = from.metadata().with_context(|| format!("find the size of {}", staged.display()))?.len();
+    ensure_whole(&mut from, len, size)?;
+    image::flash(&mut from, len, &[device.clone()], &mut |_, _| {})
         .with_context(|| format!("write {} back", device.display()))?;
-    let _ = kmsg(&format!("install: {} holds this recovery again, {} bytes written", device.display(), staged_bytes.len()));
+    let _ = kmsg(&format!("install: {} holds this recovery again, {len} bytes written", device.display()));
     Ok(())
 }
 
-/// Whether the image staged is whole: it starts as a boot image and holds
-/// what its header says it does, up to the partition's size.
-fn ensure_whole(bytes: &[u8], size: usize) -> Result<()> {
-    anyhow::ensure!(bytes.starts_with(b"ANDROID!"), "the image staged is not a boot image");
-    anyhow::ensure!(bytes.len() <= size, "the image staged is {} bytes, over the partition's {size}", bytes.len());
+/// Whether the image staged is whole: it starts as a boot image and is not
+/// longer than the partition it goes into. `image` is left where it was
+/// found, at the image's start.
+fn ensure_whole(image: &mut fs::File, len: u64, size: usize) -> Result<()> {
+    anyhow::ensure!(usize::try_from(len).is_ok_and(|len| len <= size), "the image staged is {len} bytes, over the partition's {size}");
+    let mut magic = [0u8; 8];
+    image.read_exact(&mut magic).with_context(|| format!("read the first bytes of the image staged"))?;
+    anyhow::ensure!(magic.starts_with(b"ANDROID!"), "the image staged is not a boot image");
     Ok(())
 }
 

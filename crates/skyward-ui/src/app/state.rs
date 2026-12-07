@@ -88,12 +88,6 @@ pub struct State {
     /// skyward-pack with `--embed`, so that a start from memory can be
     /// written into the boot partition from inside.
     pub self_image: bool,
-    /// The other slot holds the same kernel as the one this recovery's own
-    /// image was rebuilt from, so that image can go to both slots. A slot
-    /// whose kernel differs cannot take it: the phone's own modules are
-    /// built for the kernel in their own slot, and one built for another
-    /// refuses them with ENOEXEC.
-    pub self_both_slots: bool,
     /// The mount page's partitions, as the runtime last read them, or why
     /// it could not.
     pub mounts: Result<Vec<MountRow>, String>,
@@ -260,7 +254,6 @@ impl Default for State {
             permanent: true,
             reflash: None,
             self_image: false,
-            self_both_slots: false,
             mounts: Ok(Vec::new()),
             mount_failure: None,
             backup: [true, true, false, false, true],

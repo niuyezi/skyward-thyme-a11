@@ -2403,13 +2403,8 @@ impl Pages<'_> {
         let mut refused = None;
         for ev in told {
             match ev {
-                refit::Event::Built { both_slots } => {
+                refit::Event::Built => {
                     built = true;
-                    // The other slot holds the same kernel, so the image is
-                    // as much its own as the slot it was built from: the page
-                    // offers both, and a phone that falls back to the other
-                    // slot still comes up in this recovery.
-                    self.app.set_self_both_slots(both_slots);
                 }
                 refit::Event::Failed(why) => failed = Some(why),
                 refit::Event::Donor(which) => refused = Some(which),
@@ -2722,16 +2717,20 @@ fn boot_partition(by_name: &Path, suffix: &str) -> PathBuf {
 fn boot_patch_family() -> Result<Option<PatchFamily>> {
     let suffix = skyward_vab::current_slot()?.map(|s| s.suffix().to_string()).unwrap_or_default();
     let path = boot_partition(Path::new(skyward_block::BY_NAME), &suffix);
-    let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-    let image = skyward_bootimg::BootImage::parse(&bytes).with_context(|| format!("read the boot image in {}", path.display()))?;
-    let ramdisk = skyward_bootimg::Ramdisk::decode(&image.ramdisk).with_context(|| format!("unpack the ramdisk in {}", path.display()))?;
+    // Read as the image lays its parts out, not as one file of 192 MiB: the
+    // kernel and the ramdisk are all this looks at, and the rest of the
+    // partition is not read at all. This runs on the page's own turn, where
+    // reading the partition whole is a wait the screen shows.
+    let mut file = fs::File::open(&path).with_context(|| format!("read {}", path.display()))?;
+    let ramdisk = skyward_bootimg::donor_ramdisk(&mut file).with_context(|| format!("unpack the ramdisk in {}", path.display()))?;
     let magisk = ramdisk.entries.iter().any(|e| {
         e.name == "magiskinit" || e.name == "overlay.d" || e.name == ".backup" || e.name.starts_with("magisk/")
     });
     if magisk {
         return Ok(Some(PatchFamily::Magisk));
     }
-    let holds = |needle: &[u8]| image.kernel.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle));
+    let (_, kernel) = skyward_bootimg::donor_head(&mut file).with_context(|| format!("read the kernel in {}", path.display()))?;
+    let holds = |needle: &[u8]| kernel.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle));
     let patched = holds(b"kpatch") || holds(b"KernelPatch") || holds(b"KPATCH") || holds(b"KP1158");
     Ok(patched.then_some(PatchFamily::KernelPatch))
 }
