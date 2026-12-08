@@ -151,6 +151,22 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
     for entry in own.entries.iter().filter(|e| !e.is_dir() && e.name.starts_with("skyward/")) {
         put(carried, &entry.name, entry.mode, entry.data.clone())?;
     }
+    // The donor's stock init reads the stock sepolicy and starts the stock
+    // recovery, which this recovery's own files are not built for. The init
+    // and sepolicy the running recovery boots under replace them, so a
+    // permanent install starts this recovery in the same environment the
+    // tempboot does. The first-stage files the system boots from stay as
+    // they are: the init reads them before it takes its own root, so the
+    // system still starts from this image.
+    for (name, mode) in [("system/bin/init", 0o755), ("sepolicy", 0o644), ("file_contexts", 0o644), ("file_contexts.bin", 0o644)] {
+        let path = root.join(name);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let data = std::fs::read(&path).with_context(|| format!("read /{name}"))?;
+        put(carried, name, mode, data)?;
+    }
     // The recovery environment this recovery runs in: its own ramdisk is
     // built on a complete recovery base (TWRP's), but the donor's ramdisk is
     // the phone's stock one, which lacks the services, libraries and tools
@@ -166,8 +182,6 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
         "init.recovery.service.rc",
         "init.recovery.usb.rc",
         "init.recovery.hlthchrg.rc",
-        "file_contexts",
-        "file_contexts.bin",
     ];
     const ENVIRONMENT_DIRS: &[&str] = &[
         "system/etc/init",
