@@ -1378,3 +1378,7 @@ none = "Hier gibt es nichts zu installieren"
 no_usb_drive = "Kein USB-Stick"
 connect_usb_drive = "Schließe einen USB-Stick über OTG an, um seine Dateien hier zu sehen."
 usb_drive_format = "Nutze einen USB-Stick, der mit FAT32 oder exFAT formatiert ist. {why}"
+
+[lock]
+hint = "Zum Entsperren wischen"
+slide = "Wischen"

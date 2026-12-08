@@ -8,6 +8,14 @@ impl App {
         self.display_on
     }
 
+    /// Whether the lock screen stands on the panel now: the panel lit with
+    /// the lock armed, and has had the moment it takes to come up since.
+    /// Until it has, the page shows as it lights, and nothing a finger
+    /// does counts.
+    pub fn lock_shown(&self, now: u64) -> bool {
+        self.locked && self.locked_at.is_some_and(|at| now.saturating_sub(at) >= LOCK_DELAY_MS)
+    }
+
     /// The backlight at `now`: off, or this share of the brightness at the
     /// slider's top, which holds as the content goes dark after the panel
     /// is told to go off.
@@ -31,6 +39,11 @@ impl App {
     pub(super) fn wake(&mut self, now: u64) {
         if !self.display_on {
             self.display_on = true;
+            // Lit for the user to read what happened, the page shows at
+            // once; only the power key lighting a dark panel comes up on
+            // the lock screen, which it arms as the panel goes dark.
+            self.locked = false;
+            self.locked_at = None;
             self.dirty = true;
             self.darkening = None;
             self.curtain.set(true, now);
@@ -94,6 +107,15 @@ impl App {
     /// now, then the panel goes off. A finger on the glass lets go of what
     /// it held, and the page stops where it is.
     pub(super) fn sleep(&mut self, now: u64) {
+        // However it is lit again, it comes up on the lock screen: a finger
+        // reaching for the phone after the panel went dark presses nothing
+        // under it. One the recovery lights for the user to read what
+        // happened comes up on the page, without it. The lock screen shows
+        // nothing while the panel goes dark, nor until it has come up
+        // again, which is when the power key lighting it says so.
+        self.locked = true;
+        self.locked_at = None;
+        self.unlock = 0.0;
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
         self.display_on = false;
@@ -102,6 +124,10 @@ impl App {
             Drag::Confirm { .. } => {
                 self.state.confirm = 0.0;
                 self.refresh();
+            }
+            Drag::Unlock { .. } => {
+                self.unlock = 0.0;
+                self.dirty = true;
             }
             Drag::Pattern => {
                 self.state.pattern.clear();
@@ -311,7 +337,18 @@ mod tests {
         assert_eq!(app.top().1, 0.0, "nor scrolled the page");
         press(&mut app, Key::Power, 200);
         assert!(app.display_on());
+        // The power key lighting a dark panel brings the lock screen up,
+        // once the panel has had its moment: a tap before it shows, and a
+        // tap on it, both press nothing of the page underneath.
         tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 700);
+        assert_eq!(app.screen(), Screen::Home, "the lock screen keeps the page's controls from a tap");
+        let track = crate::lock::track(&app.theme().m);
+        let y = track.y + track.h / 2.0;
+        app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 700 + LOCK_DELAY_MS);
+        app.touch(Touch::Move(track.x + track.w - track.h / 2.0, y), &f, 720 + LOCK_DELAY_MS);
+        app.touch(Touch::Up, &f, 740 + LOCK_DELAY_MS);
+        assert!(!app.locked, "a slide along the track opens the recovery");
+        tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 1000);
         assert_eq!(app.screen(), Screen::Settings, "a tap on the lit panel does");
     }
 

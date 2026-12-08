@@ -1385,3 +1385,7 @@ none = "Nada para instalar aqui"
 no_usb_drive = "Nenhum drive USB"
 connect_usb_drive = "Conecte um drive USB por OTG para ver os arquivos dele aqui."
 usb_drive_format = "Use um drive USB formatado em FAT32 ou exFAT. {why}"
+
+[lock]
+hint = "Deslize para desbloquear"
+slide = "Deslize"

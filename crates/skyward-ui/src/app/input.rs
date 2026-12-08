@@ -10,6 +10,19 @@ impl App {
         if !self.display_on {
             return Vec::new();
         }
+        // The lock screen takes the finger itself: only its knob, slid to
+        // the end of its track, takes it away, and nothing under it is
+        // pressed meanwhile. While it waits for the panel to come up it
+        // is not there yet, and a finger that lands then only keeps the
+        // panel awake.
+        if self.lock_shown(now) {
+            return self.touch_locked(ev, now);
+        }
+        if self.locked {
+            self.stir(now);
+            self.drag = Drag::Waking;
+            return Vec::new();
+        }
         // A finger on the charging screen sends it away for the page, and
         // does nothing else until it lifts.
         if self.charge_shown() {
@@ -228,7 +241,7 @@ impl App {
                     self.drag = self.scroll_history(last, y, carry, pitch);
                 }
                 Drag::Waking => self.drag = Drag::Waking,
-                Drag::Held => self.drag = Drag::Held,
+                Drag::Held | Drag::Unlock { .. } => self.drag = Drag::Held,
                 Drag::Idle => {}
             },
             Touch::Up => match std::mem::replace(&mut self.drag, Drag::Idle) {
@@ -318,6 +331,47 @@ impl App {
         fx
     }
 
+    /// A finger on the lock screen: on its knob, which it slides along the
+    /// track, or anywhere else, where nothing it does counts until it
+    /// lifts.
+    fn touch_locked(&mut self, ev: Touch, now: u64) -> Vec<Effect> {
+        // A finger on the glass puts an end to whatever a key held down was
+        // doing, as it does on a page.
+        if matches!(ev, Touch::Down(..)) {
+            self.drop_button();
+        }
+        self.stir(now);
+        let t = self.theme();
+        let track = crate::lock::track(&t.m);
+        let travel = (track.w - track.h).max(1.0);
+        let knob_x = track.x + travel * self.unlock;
+        let reach = t.m.dp(8.0);
+        match ev {
+            Touch::Down(x, y) => {
+                let on_knob = y >= track.y - reach && y <= track.y + track.h + reach && x >= knob_x - reach && x <= knob_x + track.h + reach;
+                self.drag = if on_knob { Drag::Unlock { grab: x - knob_x } } else { Drag::Held };
+            }
+            Touch::Move(x, _) => {
+                if let Drag::Unlock { grab } = std::mem::replace(&mut self.drag, Drag::Idle) {
+                    self.unlock = ((x - grab - track.x) / travel).clamp(0.0, 1.0);
+                    self.drag = Drag::Unlock { grab };
+                    self.dirty = true;
+                }
+            }
+            Touch::Up => {
+                if matches!(self.drag, Drag::Unlock { .. }) {
+                    let done = self.unlock > SLID;
+                    self.unlock = 0.0;
+                    self.dirty = true;
+                    if done {
+                        self.locked = false;
+                    }
+                }
+            }
+        }
+        Vec::new()
+    }
+
     /// The button a finger holds down, which shows held at once: `<`, the
     /// search page's round button, or the home page's search bar.
     pub(super) fn pressing(&self) -> Option<Action> {
@@ -359,6 +413,7 @@ impl App {
         }
         self.end_turn();
         if let Some((first, at)) = self.chord
+            && !self.locked
             && matches!((first, key), (Key::Power, Key::VolumeDown) | (Key::VolumeDown, Key::Power))
             && now < at + CHORD_MS
         {
@@ -370,8 +425,33 @@ impl App {
             // the phone's own system; the other keys leave it dark.
             if key == Key::Power {
                 self.wake(now);
+                // The panel went dark and the power key lit it: the lock
+                // screen stands over the page until its knob is slid away,
+                // once the panel has had its moment to come up.
+                self.locked = true;
+                self.locked_at = Some(now);
+                self.unlock = 0.0;
             }
             self.button = Some((key, Press::Spent));
+            return fx;
+        }
+        // While the lock stands, no key works the page under it. The power
+        // key turns the panel off as ever, and a volume key held slides
+        // the lock's knob along, for a phone whose glass answers nothing.
+        if self.lock_shown(now) {
+            self.stir(now);
+            self.dirty = true;
+            match key {
+                Key::Power if !self.just_woke(now) => self.chord = Some((key, now)),
+                Key::VolumeUp | Key::VolumeDown => {
+                    fx.extend(self.let_chord_go(now));
+                    self.button = Some((key, Press::Unlock { at: now }));
+                }
+                _ => {
+                    fx.extend(self.let_chord_go(now));
+                    self.button = Some((key, Press::Spent));
+                }
+            }
             return fx;
         }
         // A key other than power sends the charging screen away for the
@@ -434,6 +514,13 @@ impl App {
                 self.button = Some((key, Press::Volume { down, next: at + REPEAT_DELAY_MS }));
                 self.volume(down, at)
             }
+            // With the lock standing, the power key turns the panel off
+            // and works no control of the page under it.
+            Key::Power if self.lock_shown(now) => {
+                self.button = Some((key, Press::Spent));
+                self.sleep(now);
+                vec![Effect::Ticks]
+            }
             // A press before the page it lands on is drawn is lost, rather
             // than taken for one on nothing.
             Key::Power if self.keys && self.pane_frame(self.focus_pane()).is_none() => {
@@ -488,6 +575,14 @@ impl App {
                     self.say(self.state.lang.pick(texts::toast::HOLD_POWER), now);
                 }
             }
+            Press::Unlock { .. } => {
+                let done = self.unlock > SLID;
+                self.unlock = 0.0;
+                self.dirty = true;
+                if done {
+                    self.locked = false;
+                }
+            }
             Press::Volume { .. } | Press::Spent => {}
         }
         fx
@@ -497,8 +592,13 @@ impl App {
     /// let go: a knob it slid goes back.
     pub(super) fn drop_button(&mut self) {
         let Some((key, press)) = self.button else { return };
-        if let Press::Slide { which, track, .. } = press {
-            self.let_knob_go(which, track);
+        match press {
+            Press::Slide { which, track, .. } => self.let_knob_go(which, track),
+            Press::Unlock { .. } => {
+                self.unlock = 0.0;
+                self.dirty = true;
+            }
+            _ => {}
         }
         self.button = Some((key, Press::Spent));
     }
