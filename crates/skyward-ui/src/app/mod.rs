@@ -137,10 +137,6 @@ pub enum Screen {
     /// Verified boot's checks, as the advanced page offers them: whether
     /// each is on, and a swipe to turn both on or off.
     Avb,
-    /// The users beside the owner, whose own files the recovery does not
-    /// open: the page says so, as the WLAN page does where the WLAN is
-    /// disabled.
-    Users,
     /// The partitions whose filesystems can be repaired or made afresh as
     /// another.
     Filesystems,
@@ -1130,6 +1126,9 @@ fn keyboard_strip(t: &Theme, frame: &Frame) -> (Canvas, i32) {
 
 pub struct App {
     pub state: State,
+    /// The recovery opened on the decrypt page: a screen lock is answered
+    /// before any of the pages behind it can be used.
+    unlock_at_start: bool,
     /// The pages open, the one shown last: each with how far it is
     /// scrolled and where the keys are on it.
     stack: Vec<(Screen, f32, Focus)>,
@@ -1293,6 +1292,7 @@ impl App {
     pub fn new(start: Screen, w: u32, h: u32, px_per_dp: f32) -> Self {
         App {
             state: State::default(),
+            unlock_at_start: start == Screen::Decrypt,
             stack: vec![(start, 0.0, Focus::Unset)],
             frame: None,
             spots: None,

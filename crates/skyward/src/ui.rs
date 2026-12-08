@@ -1287,10 +1287,7 @@ struct Pages<'a> {
     /// Opening the data partition, or a user's own files in it, under way,
     /// and the users whose own files are still closed once it is open.
     decryptor: Option<Decryptor>,
-    /// Whether the opening going on was asked for as the recovery started,
-    /// rather than from a page: only that one brings the decrypt page up by
-    /// itself when a screen lock is found waiting.
-    opening_at_start: bool,
+    /// The users whose own files are still closed once the partition is open.
     closed: Vec<Closed>,
     /// Work on whole partitions under way.
     part_worker: Option<partwork::Worker>,
@@ -1541,7 +1538,6 @@ impl<'a> Pages<'a> {
             rescue_erasing: false,
             patch_after_install: None,
             decryptor: None,
-            opening_at_start: false,
             closed: Vec::new(),
             part_worker: None,
             worker: None,
@@ -1669,23 +1665,10 @@ impl<'a> Pages<'a> {
         }
         self.scanned_at = Instant::now();
         self.app.state.update_server = cfg.update.is_some();
-        // The data partition is opened as the recovery starts, as far as it
-        // opens with nothing a user knows: what the phone keeps there is
-        // needed by most of what the pages do, and a recovery that waits for
-        // the user to find the decrypt page is one that looks broken on
-        // every page that needs storage. Where the partition will not open
-        // without a screen lock the decrypt page is brought up to ask for it,
-        // and can be left by its own button for the pages to be used.
-        let now = monotonic_ms();
-        // An opening the request itself asked for is already under way, and
-        // is that request's to show; only one asked for here brings the
-        // decrypt page up by itself.
-        let opening_here = self.decryptor.is_none();
-        let mut queue = VecDeque::from(self.app.open_data_at_start());
-        self.opening_at_start = opening_here && self.decryptor.is_some();
-        while let Some(fx) = queue.pop_front() {
-            queue.extend(self.effect(fx, now)?);
-        }
+        // An interactive recovery starts on the decrypt page. Its arrival
+        // opens the data partition; a screen lock is answered before the
+        // pages behind it are used. A system request that needs the data
+        // partition has already started its own opening above.
         self.drive_at = Instant::now();
         Ok(())
     }
@@ -2582,7 +2565,6 @@ impl Pages<'_> {
     fn decrypt_told(&mut self, now: u64) -> Result<()> {
         let Some(ended) = self.decryptor.as_ref().and_then(Decryptor::ended) else { return Ok(()) };
         self.decryptor = None;
-        self.opening_at_start = false;
         match ended {
             decrypt::Ended::Opened(Ok(opening)) => {
                 if let Some(mounted) = &opening.mounted {
@@ -2590,12 +2572,8 @@ impl Pages<'_> {
                 }
                 self.closed = opening.closed;
                 show_closed(&mut self.app, &self.closed)?;
-                // The partition was opened as the recovery started, so the
-                // screen lock it waits on is asked for where the user is,
-                // without them having to find the page that asks.
-                if self.opening_at_start {
-                    self.app.ask_for_lock_at_start();
-                }
+                // The opening decrypt page is already showing, and holds
+                // the other pages until a screen lock has been answered.
                 follow_system_zone(&mut self.app, kept_time_zone()?.as_deref(), &self.info)?;
             }
             decrypt::Ended::Opened(Err(why)) => {

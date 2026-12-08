@@ -218,8 +218,7 @@ locked = "Les données ne sont pas déchiffrées pour {who}\u00A0; rien n’a é
 [users]
 owner = "le propriétaire"
 user = "l’utilisateur {u}"
-what = "Les fichiers du propriétaire s'ouvrent avec son verrouillage. Les fichiers propres d'un autre utilisateur restent fermés."
-note = "Ouvrir les fichiers propres d'un autre utilisateur n'est pas encore disponible dans cette recovery."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Effacement en cours"
@@ -598,7 +597,6 @@ mount = "Montage"
 wipe = "Effacer les données"
 relabel = "Corriger les contextes SELinux"
 avb = "Verified boot"
-users = "Utilisateurs"
 filesystems = "Systèmes de fichiers"
 
 browser = "Navigateur"
@@ -907,7 +905,6 @@ files = "fichiers gestionnaire dossier"
 terminal = "console commande"
 relabel = "contexte corriger etiquette"
 avb = "avb verity verification"
-users = "utilisateurs multiutilisateur second espace"
 filesystems = "systeme fichiers reparer formater"
 logs = "journaux journal exporter"
 update = "maj mise jour fusion telechargement"

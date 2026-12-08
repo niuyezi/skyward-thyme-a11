@@ -218,8 +218,7 @@ locked = "Dữ liệu của {who} chưa được giải mã nên chưa xóa gì.
 [users]
 owner = "chủ sở hữu"
 user = "người dùng {u}"
-what = "Tệp của chủ máy mở bằng khóa màn hình của họ. Tệp riêng của người dùng khác vẫn bị khóa."
-note = "Mở tệp riêng của người dùng khác chưa khả dụng trong recovery này."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Đang xóa"
@@ -593,7 +592,6 @@ mount = "Gắn kết"
 wipe = "Xóa dữ liệu"
 relabel = "Sửa ngữ cảnh SELinux"
 avb = "Verified boot"
-users = "Người dùng"
 filesystems = "Hệ thống tệp"
 
 browser = "Trình duyệt"
@@ -901,7 +899,6 @@ files = "quanlytep tep taptin quan ly"
 terminal = "donglenh dong lenh"
 relabel = "ngucanh ngu canh sua"
 avb = "avb verity verification"
-users = "nguoidung daunguoidung khonggian2"
 filesystems = "hethongtep he thong tep"
 logs = "nhatky nhat ky xuat"
 update = "capnhat cap nhat hopnhat taixuong"

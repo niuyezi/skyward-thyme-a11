@@ -218,8 +218,7 @@ locked = "Há dados ainda não descriptografados ({who}), então nada foi limpo.
 [users]
 owner = "proprietário"
 user = "usuário {u}"
-what = "Os arquivos do proprietário abrem com o bloqueio de tela dele. Os arquivos de outro usuário permanecem fechados."
-note = "Abrir os arquivos de outro usuário ainda não está disponível neste recovery."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Limpando"
@@ -598,7 +597,6 @@ mount = "Montar"
 wipe = "Limpar dados"
 relabel = "Corrigir contextos SELinux"
 avb = "Verified boot"
-users = "Usuários"
 filesystems = "Sistemas de arquivos"
 
 browser = "Navegador"
@@ -907,7 +905,6 @@ files = "arquivos gerenciador pastas"
 terminal = "comandos console"
 relabel = "contexto corrigir rotulos"
 avb = "avb verity verification"
-users = "usuarios multiusuario segundo espaco"
 filesystems = "sistema arquivos reparar formatar"
 logs = "registros exportar"
 update = "atualizacao atualizar mesclar baixar"

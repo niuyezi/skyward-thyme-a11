@@ -80,6 +80,9 @@ impl App {
     /// and in a place, until it reaches the place's top.
     pub(super) fn back(&mut self, now: u64) -> Vec<Effect> {
         let (l, mut fx) = (self.state.lang, Vec::new());
+        if self.unlock_at_start && matches!(self.state.data, Data::Opening | Data::Locked { .. }) {
+            return fx;
+        }
         if self.stack.len() <= 1 {
             return fx;
         }

@@ -218,8 +218,7 @@ locked = "Siguen sin descifrar los datos de estos usuarios: {who}. No se borró 
 [users]
 owner = "propietario"
 user = "usuario {u}"
-what = "Los archivos del propietario se abren con su bloqueo de pantalla. Los archivos propios de otro usuario permanecen cerrados."
-note = "Abrir los archivos propios de otro usuario aún no está disponible en este recovery."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Borrando"
@@ -598,7 +597,6 @@ mount = "Montar"
 wipe = "Borrar datos"
 relabel = "Corregir contextos SELinux"
 avb = "Verified boot"
-users = "Usuarios"
 filesystems = "Sistemas de archivos"
 
 browser = "Navegador"
@@ -907,7 +905,6 @@ files = "archivos gestor administrador ficheros carpetas"
 terminal = "consola comandos"
 relabel = "contextos corregir reparar etiquetas"
 avb = "avb verity verification"
-users = "usuarios multiusuario segundo espacio"
 filesystems = "sistema archivos reparar formato"
 logs = "registros registro exportar"
 update = "actualizacion actualizar sistema fusionar descargar"

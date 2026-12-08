@@ -218,8 +218,7 @@ locked = "{who}のデータが復号されていないため、何も消去さ�
 [users]
 owner = "所有者"
 user = "ユーザー {u}"
-what = "所有者のファイルはロック画面で開きます。他のユーザーのファイルは閉じたままです。"
-note = "他のユーザーのファイルを開くことは、このリカバリーではまだ利用できません。"
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "消去中"
@@ -588,7 +587,6 @@ mount = "マウント"
 wipe = "データを消去"
 relabel = "SELinux コンテキストを修復"
 avb = "Verified boot"
-users = "ユーザー"
 filesystems = "ファイルシステム"
 
 browser = "ブラウザー"
@@ -895,7 +893,6 @@ files = "fairumaneja fairu kanri"
 terminal = "taminaru sheru"
 relabel = "kontekisuto shuufuku raberu"
 avb = "avb verity verification"
-users = "yuzha yuza maruchiuser sekondo"
 filesystems = "fairushisutemu shuufuku henkou"
 logs = "rogu ekusupoto roguekusupoto"
 update = "shisutemuappudeto appudeto koushin maji daunrodo"

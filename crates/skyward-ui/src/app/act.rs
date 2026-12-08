@@ -6,6 +6,12 @@ impl App {
     /// Carry out a tapped control.
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
         let l = self.state.lang;
+        if self.unlock_at_start && matches!(self.state.data, Data::Opening | Data::Locked { .. }) {
+            match action {
+                Action::OpenData | Action::Type(_) | Action::Pattern => {}
+                _ => return Vec::new(),
+            }
+        }
         match action {
             Action::Open(s) => {
                 if s == Screen::Search && self.screen() == Screen::Home {

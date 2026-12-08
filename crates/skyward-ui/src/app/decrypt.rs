@@ -45,6 +45,15 @@ pub enum Data {
     Erased,
 }
 
+impl App {
+    /// The partition opened and, if it asked for a screen lock, that lock
+    /// was answered. The recovery starts on this page, so this is also when
+    /// its other pages become usable.
+    pub fn opened(&self) -> bool {
+        !self.unlock_at_start || matches!(self.state.data, Data::Open | Data::Erased | Data::Failed(_))
+    }
+}
+
 impl Data {
     /// Whether the owner's internal storage can be read: the partition is
     /// open, and so are the owner's own files.
@@ -63,12 +72,26 @@ impl App {
             None => Data::Open,
         };
         self.state.code.clear();
+        self.release_start();
         self.refresh();
+    }
+
+    /// Let the pages behind the opening decrypt page be used when no screen
+    /// lock is left to answer, or the partition cannot be opened and its
+    /// failure and retry control must remain reachable.
+    fn release_start(&mut self) {
+        if self.unlock_at_start && !matches!(self.state.data, Data::Opening | Data::Locked { .. }) {
+            self.unlock_at_start = false;
+            if self.stack.len() > 1 {
+                self.stack.drain(..self.stack.len() - 1);
+            }
+        }
     }
 
     /// The data partition did not open, and why.
     pub fn data_failed(&mut self, why: String) {
         self.state.data = Data::Failed(why);
+        self.release_start();
         self.refresh();
     }
 
@@ -89,39 +112,8 @@ impl App {
         vec![Effect::OpenData]
     }
 
-    /// Open the data partition as the recovery starts, without leaving the
-    /// page it starts on: the work goes on in the background, and the page
-    /// shows it only if the partition will not open without a screen lock,
-    /// which is asked for on the decrypt page as it is whenever the user
-    /// opens it. A recovery that waits for the user to find the decrypt page
-    /// is one whose every other page looks broken, so this is done for them.
-    ///
-    /// Nothing is asked for where the partition is open already, or being
-    /// opened: a recovery started on the decrypt page opens it itself.
-    pub fn open_data_at_start(&mut self) -> Vec<Effect> {
-        if matches!(self.state.data, Data::Closed | Data::Failed(_)) {
-            self.open_data()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// The partition opened as the recovery started, and the owner's own
-    /// files wait on their screen lock: bring the decrypt page up over
-    /// whatever page stands, unless it is that page already. The page can be
-    /// left by its own button for the other pages to be used, and the home
-    /// page's own decrypt row brings it back for another try.
-    ///
-    /// Only the opening asked for at the start does this. A partition opened
-    /// from the page itself is already on the page, and one opened while
-    /// something else was being done — an update the system asked for — has
-    /// its own page to say what it waits for.
-    pub fn ask_for_lock_at_start(&mut self) {
-        if matches!(self.state.data, Data::Locked { .. }) && self.screen() != Screen::Decrypt {
-            self.open(Screen::Decrypt);
-            self.refresh();
-        }
-    }
+    /// The opening decrypt page asks for the partition as it first shows.
+    /// A lock it finds is answered before the pages behind it can be used.
 
     /// Send what was entered at the screen lock of the user whose own
     /// files wait. It is taken as it is sent, so the dots clear while it is
@@ -205,34 +197,32 @@ mod tests {
     }
 
     #[test]
-    fn the_partition_is_opened_as_the_recovery_starts_and_the_page_comes_up_for_a_lock() {
+    fn a_recovery_starting_on_decrypt_asks_for_a_lock_before_its_other_pages() {
         let (f, i) = (fonts(), info());
-        // Started on the home page, the partition is opened without the
-        // decrypt page being opened: nothing changes page for it.
-        let mut app = App::new(Screen::Home, W, H, PPD);
-        assert_eq!(app.open_data_at_start(), vec![Effect::OpenData], "the recovery opens the partition as it starts");
-        assert_eq!((app.screen(), app.state.data.clone()), (Screen::Home, Data::Opening));
-        assert!(app.open_data_at_start().is_empty(), "asked for again while it is being opened, nothing is asked for twice");
-        // It opens with nothing to answer, and the home page stays as it is.
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        assert_eq!(app.arrive(), vec![Effect::OpenData], "the partition opens as the first page shows");
+        assert!(!app.opened());
+        app.data_waiting(Some((0, Keys::Digits)));
+        assert!(!app.opened());
+        assert!(app.frame(&f, &i).hits.iter().all(|h| h.action != Action::Skip), "there is no way to leave the lock unanswered");
+        assert!(app.act(Action::Skip, 0).is_empty(), "nor does a synthetic skip get around it");
+        app.key(Key::Back, 0);
+        assert_eq!(app.screen(), Screen::Decrypt, "nor does back");
+        assert!(app.act(Action::Open(Screen::Home), 0).is_empty(), "the pages behind it cannot be opened");
         app.data_waiting(None);
-        app.ask_for_lock_at_start();
-        assert_eq!(app.screen(), Screen::Home, "no lock to answer, so no page comes up for one");
-        // A screen lock waiting brings the decrypt page up over the home
-        // page, where it can be left by its own button.
-        let mut locked = App::new(Screen::Home, W, H, PPD);
-        locked.open_data_at_start();
-        locked.data_waiting(Some((0, Keys::Digits)));
-        assert_eq!(locked.screen(), Screen::Home, "opened at the start, the page is not opened behind the user's back");
-        locked.ask_for_lock_at_start();
-        assert_eq!(locked.screen(), Screen::Decrypt, "the lock waiting is asked for where the user is");
-        assert!(keys_shown(&mut locked, &f, &i), "and the keypad is there to answer it with");
-        tap(&mut locked, &f, &i, Action::Skip);
-        assert_eq!(locked.screen(), Screen::Home, "left by its own button, the home page is there to be used");
-        // A recovery started on the decrypt page opens the partition itself,
-        // and is not asked for a second time.
-        let mut first = App::new(Screen::Decrypt, W, H, PPD);
-        first.arrive();
-        assert!(first.open_data_at_start().is_empty(), "the page it starts on has opened it already");
+        assert!(app.opened(), "the right credential opens every other page");
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Skip));
+        tap(&mut app, &f, &i, Action::Skip);
+        assert_eq!(app.screen(), Screen::Home);
+        let mut unprotected = App::new(Screen::Decrypt, W, H, PPD);
+        unprotected.arrive();
+        unprotected.data_waiting(None);
+        assert!(unprotected.opened(), "no screen lock means nothing to answer");
+        let mut failed = App::new(Screen::Decrypt, W, H, PPD);
+        failed.arrive();
+        failed.data_failed("the key service is not running".into());
+        assert!(failed.opened(), "a failure keeps retry and leaving reachable rather than trapping the user");
+        assert_eq!(tap(&mut failed, &f, &i, Action::OpenData), vec![Effect::OpenData]);
     }
 
     #[test]
@@ -243,6 +233,7 @@ mod tests {
         assert_eq!((app.screen(), app.stack.len()), (Screen::Home, 1), "back on the home page, with no other behind it");
         let mut first = App::new(Screen::Decrypt, W, H, PPD);
         first.arrive();
+        first.data_waiting(None);
         tap(&mut first, &f, &i, Action::Skip);
         assert_eq!((first.screen(), first.stack.len()), (Screen::Home, 1), "a recovery that started on the page goes on to the home page");
     }

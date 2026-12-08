@@ -233,9 +233,6 @@ enum Cmd {
         /// The terminal's monospaced typeface.
         #[arg(long, default_value = "/skyward/KirkMono-Regular.ttf")]
         mono: std::path::PathBuf,
-        /// Open on the unlock page instead of the home page.
-        #[arg(long)]
-        unlock: bool,
         /// After each frame, also write it as raw RGBA to this file.
         #[arg(long)]
         dump: Option<std::path::PathBuf>,
@@ -496,9 +493,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Ui { config, font, mono, unlock, dump } => {
+        Cmd::Ui { config, font, mono, dump } => {
             let cfg = DeviceConfig::load(&config)?;
-            let start = if unlock { skyward_ui::app::Screen::Decrypt } else { skyward_ui::app::Screen::Home };
+            // An interactive recovery opens on its decrypt page, which is
+            // also where a screen lock is answered before the other pages.
+            // Fastboot, updates and rescue still choose their own page.
+            let start = skyward_ui::app::Screen::Decrypt;
             // The programs the recovery service started for the phone's
             // keys are read from the partitions again, as it read them;
             // where they do not show, it started none.
@@ -966,7 +966,10 @@ fn recovery() -> Result<()> {
                 programs.extend(prepare(&cfg, booted_slot()?)?);
             }
             let root = Path::new("/");
-            ui::run(&cfg, &programs, &root.join(ramdisk::FONT), &root.join(ramdisk::MONO), request, Screen::Home, None)
+            // A normal recovery start opens its data partition on the decrypt
+            // page; a screen lock is answered before the other pages are used.
+            // Work requested through misc can still put its own page in front.
+            ui::run(&cfg, &programs, &root.join(ramdisk::FONT), &root.join(ramdisk::MONO), request, Screen::Decrypt, None)
         }
         #[cfg(not(target_os = "android"))]
         {

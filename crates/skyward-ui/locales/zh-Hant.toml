@@ -218,8 +218,7 @@ locked = "{who}的資料尚未解密，未清除任何內容。請先在「解�
 [users]
 owner = "擁有者"
 user = "使用者 {u}"
-what = "機主的檔案用機主的螢幕鎖定打開，其他使用者的檔案保持關閉。"
-note = "解密其他使用者的檔案在目前版本暫不可用。"
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "正在清除"
@@ -588,7 +587,6 @@ mount = "掛載"
 wipe = "清除資料"
 relabel = "修復 SELinux 上下文"
 avb = "AVB2.0 驗證"
-users = "多使用者"
 filesystems = "檔案系統"
 
 browser = "瀏覽器"
@@ -895,7 +893,6 @@ files = "wenjianguanli wjgl"
 terminal = "zhongduan zd"
 relabel = "xiufuselinuxshangxiawen xfsxw xiufu xf shangxiawen"
 avb = "avb yanzheng verity verification"
-users = "duoshiyongzhe dsyz di'erkongjian"
 filesystems = "wenjianxitong wjxt genghuan gh"
 logs = "daochurizhi dcrz rizhi rz"
 update = "xitonggengxin xtgx hebing hb xiazai xz wanzhenggengxinbao wzgxb"

@@ -218,8 +218,7 @@ locked = "Данные не расшифрованы: {who}. Ничего не �
 [users]
 owner = "владелец"
 user = "пользователь {u}"
-what = "Файлы владельца открываются его блокировкой экрана. Собственные файлы другого пользователя остаются закрытыми."
-note = "Открытие собственных файлов другого пользователя пока недоступно в этом recovery."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Очистка"
@@ -603,7 +602,6 @@ mount = "Монтирование"
 wipe = "Очистка данных"
 relabel = "Исправить контексты SELinux"
 avb = "Verified boot"
-users = "Пользователи"
 filesystems = "Файловые системы"
 
 browser = "Браузер"
@@ -913,7 +911,6 @@ files = "provodnik fayly fayl"
 terminal = "konsol obolochka komanda"
 relabel = "kontekst ispravit metki"
 avb = "avb verity verification"
-users = "polzovateli mnogopolzovateli vtoroj prostor"
 filesystems = "faylovaya sistema fs ispravlenie"
 logs = "zhurnal zhurnaly logi eksport"
 update = "obnovlenie sliyanie skachat paket"

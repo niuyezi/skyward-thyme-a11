@@ -218,8 +218,7 @@ locked = "I dati {who} non sono decriptati, quindi non è stato cancellato nulla
 [users]
 owner = "del proprietario"
 user = "dell'utente {u}"
-what = "I file del proprietario si aprono con il suo blocco schermo. I file personali di un altro utente restano chiusi."
-note = "Aprire i file personali di un altro utente non è ancora disponibile in questa recovery."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Cancellazione in corso"
@@ -598,7 +597,6 @@ mount = "Monta"
 wipe = "Cancella dati"
 relabel = "Correggi contesti SELinux"
 avb = "Verified boot"
-users = "Utenti"
 filesystems = "File system"
 
 browser = "Browser"
@@ -907,7 +905,6 @@ files = "gestione cartelle esplora"
 terminal = "terminale comandi riga"
 relabel = "correggi contesti etichette"
 avb = "avb verity verification"
-users = "utenti multiutente secondo spazio"
 filesystems = "ripara riparazione formatta cambia"
 logs = "esporta log registri kernel"
 update = "aggiornamento sistema unione scarica"

@@ -218,8 +218,7 @@ locked = "Dane {who} nie są odszyfrowane, więc niczego nie wyczyszczono. Podaj
 [users]
 owner = "właściciela"
 user = "użytkownika {u}"
-what = "Pliki właściciela otwierają się jego blokadą ekranu. Pliki innego użytkownika pozostają zamknięte."
-note = "Otwieranie plików innego użytkownika nie jest jeszcze dostępne w tym recovery."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Czyszczenie"
@@ -603,7 +602,6 @@ mount = "Montowanie"
 wipe = "Czyszczenie danych"
 relabel = "Konteksty SELinux"
 avb = "Verified boot"
-users = "Użytkownicy"
 filesystems = "Systemy plików"
 
 browser = "Przeglądarka"
@@ -913,7 +911,6 @@ files = "menedzer plikow pliki"
 terminal = "konsola powloka polecenia"
 relabel = "naprawa konteksty kontekstow"
 avb = "avb verity verification"
-users = "uzytkownicy wielu druga przestrzen"
 filesystems = "systemy plikow naprawa formatowanie"
 logs = "eksport logi logow dzienniki"
 update = "aktualizacja systemu scalanie pobieranie"

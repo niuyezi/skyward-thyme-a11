@@ -296,14 +296,30 @@ impl Station {
 
     fn start(&self) -> Result<Running> {
         bring_up(&self.cfg, &self.modules)?;
-        let mut child = start_supplicant(&self.cfg, self.libraries.as_deref())?;
-        let socket = Path::new(HOME).join("sockets").join(&self.cfg.interface);
+        let (mut child, socket) = start_supplicant(&self.cfg, self.libraries.as_deref())?;
+        // The socket's directory entry can appear before the supplicant has
+        // bound it. Connecting at that instant fails even though the radio
+        // is coming up normally, so wait for the control interface itself.
         let connected = (|| -> Result<(Control, Control)> {
-            let control = Control::open(&socket)?;
-            ensure!(control.ask("PING")?.trim_end() == "PONG", "wpa_supplicant does not answer PING");
-            let monitor = Control::open(&socket)?;
-            monitor.attach()?;
-            Ok((control, monitor))
+            let until = Instant::now() + SOCKET_WAIT;
+            loop {
+                if let Some(status) = child.try_wait().context("look at wpa_supplicant")? {
+                    bail!("wpa_supplicant ended as it started: {status}");
+                }
+                match Control::open(&socket) {
+                    Ok(control) => {
+                        ensure!(control.ask("PING")?.trim_end() == "PONG", "wpa_supplicant does not answer PING");
+                        let monitor = Control::open(&socket)?;
+                        monitor.attach()?;
+                        return Ok((control, monitor));
+                    }
+                    Err(e) if Instant::now() < until => {
+                        let _ = e;
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
         })();
         let (control, monitor) = match connected {
             Ok(both) => both,
@@ -728,7 +744,7 @@ fn place(file: &Firmware, mounted: Option<&(&str, PathBuf)>) -> Result<()> {
 }
 
 /// Start the supplicant on the interface, and wait for its control socket.
-fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<Child> {
+fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<(Child, PathBuf)> {
     let home = Path::new(HOME);
     let sockets = home.join("sockets");
     fs::create_dir_all(&sockets).with_context(|| format!("make {}", sockets.display()))?;
@@ -769,7 +785,7 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<Child> {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    Ok(child)
+    Ok((child, socket))
 }
 
 /// End the supplicant: asked to, where it can be, and killed after a while.

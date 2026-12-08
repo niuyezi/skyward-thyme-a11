@@ -218,8 +218,7 @@ locked = "Verilerinin şifresi çözülmemiş kullanıcılar var ({who}); bu ned
 [users]
 owner = "cihaz sahibi"
 user = "kullanıcı {u}"
-what = "Sahibin dosyaları ekran kilidiyle açılır. Başka bir kullanıcının dosyaları kapalı kalır."
-note = "Başka bir kullanıcının dosyalarını açmak bu recovery'de henüz kullanılamıyor."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Temizleniyor"
@@ -593,7 +592,6 @@ mount = "Bağla"
 wipe = "Verileri temizle"
 relabel = "SELinux bağlamlarını düzelt"
 avb = "Verified boot"
-users = "Kullanıcılar"
 filesystems = "Dosya sistemleri"
 
 browser = "Tarayıcı"
@@ -901,7 +899,6 @@ files = "dosya yoneticisi klasor"
 terminal = "komut kabuk konsol"
 relabel = "baglam duzelt onar etiket"
 avb = "avb verity verification"
-users = "kullanicilar coklu ikinci alan"
 filesystems = "dosya sistemi onar degistir"
 logs = "gunluk kayit disa aktar"
 update = "guncelleme guncelle birlestir indir"

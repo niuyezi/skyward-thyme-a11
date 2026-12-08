@@ -262,8 +262,7 @@ locked = "The data of {who} isn't decrypted, so nothing was wiped. Enter the scr
 [users]
 owner = "the owner"
 user = "user {u}"
-what = "The owner's own files open with their screen lock. Another user's own files stay closed."
-note = "Opening another user's own files is not available in this recovery yet."
+# Only the names used by wipe protection remain here.
 
 # Work on whole partitions: wiping them.
 [parts.wipe]
@@ -674,7 +673,6 @@ mount = "Mount"
 wipe = "Wipe data"
 relabel = "Fix SELinux contexts"
 avb = "Verified boot"
-users = "Users"
 filesystems = "Filesystems"
 
 browser = "Browser"
@@ -1020,7 +1018,6 @@ files = "files file"
 terminal = "terminal shell"
 relabel = "context restorecon label"
 avb = "avb verity verification"
-users = "users multiuser second space"
 filesystems = "fsck filesystem f2fs ext4"
 logs = "logs dmesg"
 update = "update ota merge snapshot download"

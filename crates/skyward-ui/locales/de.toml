@@ -218,8 +218,7 @@ locked = "Die Daten {who} sind nicht entschlüsselt, deshalb wurde nichts gelös
 [users]
 owner = "des Eigentümers"
 user = "des Nutzers {u}"
-what = "Die Dateien des Eigentümers öffnen sich mit ihrer Bildsperre. Die eigenen Dateien anderer Nutzer bleiben geschlossen."
-note = "Das Öffnen der eigenen Dateien anderer Nutzer ist in dieser Recovery noch nicht verfügbar."
+# Only the names used by wipe protection remain here.
 
 [parts.wipe]
 going = "Wird gelöscht"
@@ -593,7 +592,6 @@ mount = "Einhängen"
 wipe = "Daten löschen"
 relabel = "SELinux-Kontexte reparieren"
 avb = "Verified boot"
-users = "Nutzer"
 filesystems = "Dateisysteme"
 
 browser = "Browser"
@@ -901,7 +899,6 @@ files = "dateien dateimanager ordner"
 terminal = "konsole befehl kommandozeile"
 relabel = "kontext kontexte reparieren"
 avb = "avb verity verification"
-users = "nutzer mehrbenutzer zweiter raum"
 filesystems = "dateisystem dateisysteme reparieren aendern"
 logs = "protokoll protokolle exportieren"
 update = "systemupdate aktualisierung aktualisieren herunterladen mergen"
