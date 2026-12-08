@@ -15,6 +15,12 @@ pub mod ramdisk {
     /// The monospaced typeface's licence, which travels with every copy of
     /// it.
     pub const MONO_LICENSE: &str = "skyward/KirkMono-OFL.txt";
+    /// The files this recovery needs to be itself, beyond its program: its
+    /// configuration and its typefaces. A permanent install reads them from
+    /// the running recovery's own tree — `/skyward` is the ramdisk's own,
+    /// no partition is ever mounted over it — so they are not carried in
+    /// the environment difference as well.
+    pub const OWN: [&str; 4] = [CONFIG, FONT, MONO, MONO_LICENSE];
     /// The recovery service binary init starts.
     pub const RECOVERY: &str = "system/bin/recovery";
     /// The first program of a system installed beside the installed one,

@@ -162,6 +162,7 @@ fn carried_ramdisk(donor: &Path) -> Result<Vec<u8>> {
     let _ = skyward_sys::kmsg(&format!("{} holds a ramdisk of {} entries", donor.display(), carried.entries.len()));
     let wants = Wants {
         environment: skyward_config::ramdisk::ENV_RAMDISK,
+        own: &skyward_config::ramdisk::OWN,
         installers: [&skyward_config::ramdisk::MAGISK, &skyward_config::ramdisk::KPATCH],
         tools: &skyward_config::ramdisk::KPATCH_TOOLS,
     };

@@ -109,6 +109,13 @@ pub struct Wants<'a> {
     /// start in the recovery needs, gzipped and carried in this recovery's
     /// own ramdisk.
     pub environment: &'a str,
+    /// The files this recovery needs to be itself beyond its program — its
+    /// configuration and its typefaces — which go in as files at the modes
+    /// the running recovery holds them at. They are read from the running
+    /// recovery's own tree, which no partition is mounted over, and are
+    /// left out of the environment difference so they are not carried
+    /// twice.
+    pub own: &'a [&'a str],
     /// The installers it carries, which go in as files: the Magisk branches
     /// and the kernel patchers, which are kept apart for who reads them.
     pub installers: [&'a [&'a str]; 2],
@@ -151,6 +158,10 @@ pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Ve
         .with_context(|| format!("unpack /{}", wants.environment))?;
     for entry in environment.entries.iter().filter(|e| !e.is_dir()) {
         put(carried, &entry.name, entry.mode & 0o777, entry.data.clone())?;
+    }
+    for path in wants.own {
+        let data = std::fs::read(root.join(path)).with_context(|| format!("read /{path}"))?;
+        put(carried, path, 0o644, data)?;
     }
     for path in wants.installers.iter().flat_map(|set| set.iter()) {
         let data = std::fs::read(root.join(path)).with_context(|| format!("read /{path}"))?;
@@ -206,12 +217,15 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("skyward")).unwrap();
         std::fs::write(root.path().join("skyward/env-ramdisk.cpio.gz"), environment.encode_with(Compression::Gzip).unwrap()).unwrap();
+        std::fs::write(root.path().join("skyward/device.toml"), b"config").unwrap();
+        std::fs::write(root.path().join("skyward/MiSansVF.ttf"), b"font").unwrap();
         std::fs::create_dir_all(root.path().join("skyward/magisk")).unwrap();
         std::fs::write(root.path().join("skyward/magisk/Magisk.apk"), b"magisk").unwrap();
         std::fs::create_dir_all(root.path().join("skyward/kpatch")).unwrap();
         std::fs::write(root.path().join("skyward/kpatch/kptools"), b"kptools").unwrap();
         let wants = Wants {
             environment: "skyward/env-ramdisk.cpio.gz",
+            own: &["skyward/device.toml", "skyward/MiSansVF.ttf"],
             installers: [&["skyward/magisk/Magisk.apk"], &[]],
             tools: &["skyward/kpatch/kptools"],
         };
@@ -222,6 +236,9 @@ mod tests {
         assert_eq!(donor.find("system/bin/init").unwrap().data, b"recovery-init");
         assert_eq!(donor.find("system/lib64/libc.so").unwrap().data, b"recovery-libc");
         assert_eq!(donor.find("system/etc/init/skyward-mtp.rc").unwrap().data, b"on fs\n");
+        // This recovery's own files go in from the running recovery's tree.
+        assert_eq!(donor.find("skyward/device.toml").unwrap().data, b"config");
+        assert_eq!(donor.find("skyward/MiSansVF.ttf").unwrap().data, b"font");
         // The installers go in from the running recovery's files.
         assert_eq!(donor.find("skyward/magisk/Magisk.apk").unwrap().data, b"magisk");
         assert_eq!(donor.find("skyward/kpatch/kptools").unwrap().data, b"kptools");

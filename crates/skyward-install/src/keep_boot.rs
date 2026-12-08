@@ -107,6 +107,7 @@ fn carried_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
     let _ = kmsg(&format!("{} holds a ramdisk of {} entries", device.display(), carried.entries.len()));
     let wants = Wants {
         environment: paths::ENV_RAMDISK,
+        own: &paths::OWN,
         installers: [&paths::MAGISK, &paths::KPATCH],
         tools: &paths::KPATCH_TOOLS,
     };
