@@ -517,6 +517,15 @@ mod tests {
         app.install(Event::Finished(Outcome::Flashed { partition: "boot".into(), slots: vec![Slot::A, Slot::B] }), 1000);
         assert!(matches!(app.state.install, Install::Finished { damage: None, .. }), "a flash that worked broke nothing");
         assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::System), 2000), vec![Effect::Reboot(Target::System)]);
+        let frame = app.frame(&f, &i);
+        for target in TARGETS {
+            assert!(frame.hits.iter().any(|h| h.action == Action::RebootTo(target)), "a boot flash offers {target:?}");
+        }
+        assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Recovery), 2000), vec![Effect::Reboot(Target::Recovery)]);
+        assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Fastboot), 2000), vec![Effect::Reboot(Target::Fastboot)]);
+        assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Bootloader), 2000), vec![Effect::Reboot(Target::Bootloader)]);
+        assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Edl), 2000), vec![Effect::Reboot(Target::Edl)]);
+        assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::PowerOff), 2000), vec![Effect::Reboot(Target::PowerOff)]);
         app.key(Key::Back, 2000);
         assert_eq!(app.screen(), Screen::Install);
         assert_eq!(app.state.install, Install::Idle);

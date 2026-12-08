@@ -721,7 +721,7 @@ system_update = "Cài bản cập nhật hệ thống"
 security_update = "Cài bản cập nhật bảo mật"
 rescue = "Chế độ cứu hộ"
 self_image = "Cài Skyward vào phân vùng boot"
-magisk = "Patch boot (Magisk)"
+magisk = "Vá image boot"
 [place]
 storage = "Bộ nhớ trong"
 usb_drive = "Ổ USB"

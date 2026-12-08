@@ -721,7 +721,7 @@ system_update = "Sistem güncellemesi yükle"
 security_update = "Güvenlik güncellemesi yükle"
 rescue = "Rescue modu"
 self_image = "Skyward'ı boot bölümüne kur"
-magisk = "Patch boot (Magisk)"
+magisk = "Boot imajına yama uygula"
 [place]
 storage = "Dahili depolama"
 usb_drive = "USB bellek"

@@ -716,7 +716,7 @@ system_update = "Instal update sistem"
 security_update = "Instal update keamanan"
 rescue = "Mode rescue"
 self_image = "Pasang Skyward ke partisi boot"
-magisk = "Patch boot (Magisk)"
+magisk = "Patch image boot"
 [place]
 storage = "Penyimpanan internal"
 usb_drive = "Drive USB"

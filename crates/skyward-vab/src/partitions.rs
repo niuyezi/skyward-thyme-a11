@@ -503,8 +503,10 @@ pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
         if busy.contains(&m.mount_point) {
             mount::umount_detach_over(&m.mount_point)?;
         } else {
-            mount::umount_over(&m.mount_point)?;
-            snapshots::unmap_snapshot(&m.partition)?;
+            // Use the one partition-removal path here too: it retries a
+            // busy mount with MNT_DETACH, including on shared mount trees,
+            // instead of stopping before a boot-only install script runs.
+            unmap(&m.partition, &m.mount_point)?;
         }
     }
     Ok(())

@@ -731,7 +731,7 @@ system_update = "Aktualizacja systemu"
 security_update = "Aktualizacja zabezpieczeń"
 rescue = "Tryb ratunkowy"
 self_image = "Zainstaluj Skyward w partycji boot"
-magisk = "Patch boot (Magisk)"
+magisk = "Patch obrazu boot"
 [place]
 storage = "Pamięć wewnętrzna"
 usb_drive = "Dysk USB"

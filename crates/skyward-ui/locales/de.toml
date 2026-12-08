@@ -721,7 +721,7 @@ system_update = "Systemupdate installieren"
 security_update = "Sicherheitsupdate installieren"
 rescue = "Rettungsmodus"
 self_image = "Skyward einbinden"
-magisk = "Patch boot (Magisk)"
+magisk = "Boot-Image patchen"
 [place]
 storage = "Interner Speicher"
 usb_drive = "USB-Stick"

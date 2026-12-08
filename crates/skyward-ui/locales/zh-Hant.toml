@@ -716,7 +716,7 @@ system_update = "安裝系統更新"
 security_update = "安裝安全性更新"
 rescue = "救援模式"
 self_image = "固化 Skyward 到 boot 分區"
-magisk = "面具修補 Boot"
+magisk = "修補 Boot 鏡像"
 [place]
 storage = "內部儲存空間"
 usb_drive = "USB 隨身碟"

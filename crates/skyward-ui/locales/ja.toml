@@ -716,7 +716,7 @@ system_update = "システムアップデートをインストール"
 security_update = "セキュリティアップデートをインストール"
 rescue = "レスキューモード"
 self_image = "Skywardをbootパーティションに書き込む"
-magisk = "Patch boot (Magisk)"
+magisk = "Boot イメージにパッチを適用"
 [place]
 storage = "内部ストレージ"
 usb_drive = "USB ドライブ"

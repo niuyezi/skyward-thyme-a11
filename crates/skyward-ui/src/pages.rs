@@ -1261,6 +1261,17 @@ fn finished(
         Source::SelfImage | Source::Magisk(_) => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Open(Screen::Install)),
     };
     let restart = Row::new(l.pick(installed::REBOOT_TO_SYSTEM)).icon(ORANGE, Icon::Power);
+    // Boot writes need the same destinations as the home page's reboot
+    // page. These rows only invoke its existing actions; its own labels
+    // make the six entries read as "重启到系统" and so on.
+    let boot_restarts: Vec<Row> = REBOOT_TARGETS.iter().map(|(label, note)| {
+        let row = Row::new(l.pick(*label)).icon(ORANGE, Icon::Power);
+        match note {
+            Some(note) => row.trail(Trail::Value(l.pick(*note))),
+            None => row,
+        }
+    }).collect();
+    let boot_actions: Vec<Action> = TARGETS.iter().map(|t| Action::RebootTo(*t)).collect();
     let done = l.pick(installed::INSTALLED);
     let nothing_written = l.pick(installed::NOTHING_WRITTEN);
     match outcome {
@@ -1280,12 +1291,17 @@ fn finished(
                 other => unreachable!("a phone has two slots, and the image went to {other:?}"),
             };
             let y = widgets::list(c, t, f, top, &[standing(l.pick(installed::FLASHED), GREEN, Icon::Install, &detail)]).bottom;
-            let mut rows = vec![restart];
-            let mut acts = vec![Action::RebootTo(Target::System)];
-            if *partition == "recovery" {
-                rows.push(Row::new(l.pick(installed::REBOOT_TO_RECOVERY)).icon(ORANGE, Icon::Power));
-                acts.push(Action::RebootTo(Target::Recovery));
-            }
+            let (mut rows, mut acts) = if *partition == "boot" {
+                (boot_restarts, boot_actions)
+            } else {
+                let mut rows = vec![restart];
+                let mut acts = vec![Action::RebootTo(Target::System)];
+                if *partition == "recovery" {
+                    rows.push(Row::new(l.pick(installed::REBOOT_TO_RECOVERY)).icon(ORANGE, Icon::Power));
+                    acts.push(Action::RebootTo(Target::Recovery));
+                }
+                (rows, acts)
+            };
             rows.push(again);
             acts.push(another);
             let next = widgets::list(c, t, f, y + gap, &rows);

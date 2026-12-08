@@ -814,7 +814,7 @@ system_update = "Install a system update"
 security_update = "Install a security update"
 rescue = "Rescue mode"
 self_image = "Install Skyward to the boot partition"
-magisk = "Patch boot (Magisk)"
+magisk = "Patch boot image"
 # What a place is called at the top of its folders.
 [place]
 storage = "Internal storage"

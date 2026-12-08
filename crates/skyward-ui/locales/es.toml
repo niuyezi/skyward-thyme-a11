@@ -726,7 +726,7 @@ system_update = "Instalar actualización del sistema"
 security_update = "Instalar actualización de seguridad"
 rescue = "Modo de rescate"
 self_image = "Instalar Skyward en la partición boot"
-magisk = "Patch boot (Magisk)"
+magisk = "Parchear imagen boot"
 [place]
 storage = "Almacenamiento interno"
 usb_drive = "Unidad USB"
