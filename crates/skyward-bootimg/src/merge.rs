@@ -100,13 +100,15 @@ pub fn reads_ramdisk(kernel: &mut [u8]) -> std::result::Result<Reads, Refused> {
     Ok(Reads::Rewritten(at))
 }
 
-/// What this recovery puts into a rebuilt ramdisk.
+/// What this recovery puts into the ramdisk a permanent install rebuilds
+/// the boot partition around.
 pub struct Wants<'a> {
-    /// The binary init starts, which goes where a donor's own recovery
-    /// binary is.
-    pub binary: &'a str,
-    /// The commands an install script looks for, each a link to the binary.
-    pub commands: &'a [&'a str],
+    /// The recovery environment the running recovery boots under, as the
+    /// difference to the stock ramdisk: the `init` that reads the start for
+    /// itself, the policy it runs under, and the services and libraries a
+    /// start in the recovery needs, gzipped and carried in this recovery's
+    /// own ramdisk.
+    pub environment: &'a str,
     /// The installers it carries, which go in as files: the Magisk branches
     /// and the kernel patchers, which are kept apart for who reads them.
     pub installers: [&'a [&'a str]; 2],
@@ -114,20 +116,27 @@ pub struct Wants<'a> {
     pub tools: &'a [&'a str],
 }
 
-/// Merge what this recovery needs into `carried`, the donor's ramdisk as it
-/// stands, and pack the result as the kernel reads it.
+/// Put the recovery environment this recovery boots under into `carried`,
+/// the ramdisk the phone's boot partition holds, with the installers and
+/// the patch tools this recovery carries, and pack the result as the kernel
+/// reads it.
 ///
-/// `own` is this recovery's own ramdisk, unpacked: its files under
-/// `skyward/` and its binary come from it. `root` is where the installers
-/// and the patch tools are read from, which its ramdisk is built without
-/// and the running recovery holds as files.
+/// The environment is the difference to the stock ramdisk, carried gzipped
+/// at `wants.environment` in the running recovery's own ramdisk: the `init`
+/// that reads the start for itself, the policy it runs under, and the
+/// services and libraries a start in the recovery needs. It is read from
+/// that file and not from the running root: by the time an install runs,
+/// the phone's own partitions are mounted over `/system` and `/vendor`, so
+/// what is there is the installed system's files, not the ramdisk's — a
+/// rebuild that read them there would take in the whole of them and the
+/// image would no longer fit the partition.
 ///
-/// The donor's entries stay, in the order it held them, except where this
-/// recovery's own file goes over one of the same name: a name the donor
-/// holds as something other than a regular file is dropped whole, for a
-/// replace keeps the mode of what it writes over and has none to keep for a
-/// folder or a link.
-pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Vec<u8>> {
+/// The donor's entries stay, in the order it held them, except where an
+/// environment file goes over one of the same name: a name the donor holds
+/// as something other than a regular file is dropped whole, for a replace
+/// keeps the mode of what it writes over and has none to keep for a folder
+/// or a link.
+pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Vec<u8>> {
     let put = |carried: &mut Ramdisk, path: &str, mode: u32, data: Vec<u8>| -> Result<()> {
         match carried.find(path) {
             Some(e) if e.is_file() => carried.replace(path, data).with_context(|| format!("replace /{path}")),
@@ -138,113 +147,11 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
             None => carried.add(path, mode, data).with_context(|| format!("add /{path}")),
         }
     };
-    // Init reads this rule file from the ramdisk's own `/system/etc/init`
-    // folder, not from under `skyward/`. The donor has its own recovery's
-    // rules there, so this one has restated the MTP trigger specifically to
-    // go in beside them. It was left out when the merge took only the
-    // `skyward/` tree, which left a permanent install with no file transfer
-    // though the tempboot it came from served it.
-    let rules = own
-        .find("system/etc/init/skyward-mtp.rc")
-        .context("this recovery's own ramdisk holds no file transfer rules")?;
-    put(carried, "system/etc/init/skyward-mtp.rc", 0o644, rules.data.clone())?;
-    for entry in own.entries.iter().filter(|e| !e.is_dir() && e.name.starts_with("skyward/")) {
-        put(carried, &entry.name, entry.mode, entry.data.clone())?;
+    let environment = Ramdisk::decode(&std::fs::read(root.join(wants.environment)).with_context(|| format!("read /{}", wants.environment))?)
+        .with_context(|| format!("unpack /{}", wants.environment))?;
+    for entry in environment.entries.iter().filter(|e| !e.is_dir()) {
+        put(carried, &entry.name, entry.mode & 0o777, entry.data.clone())?;
     }
-    // The donor's stock init reads the stock sepolicy and starts the stock
-    // recovery, which this recovery's own files are not built for. The init
-    // and sepolicy the running recovery boots under replace them, so a
-    // permanent install starts this recovery in the same environment the
-    // tempboot does. The first-stage files the system boots from stay as
-    // they are: the init reads them before it takes its own root, so the
-    // system still starts from this image.
-    for (name, mode) in [("system/bin/init", 0o755), ("sepolicy", 0o644), ("file_contexts", 0o644), ("file_contexts.bin", 0o644)] {
-        let path = root.join(name);
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        let data = std::fs::read(&path).with_context(|| format!("read /{name}"))?;
-        put(carried, name, mode, data)?;
-    }
-    // The recovery environment this recovery runs in: its own ramdisk is
-    // built on a complete recovery base (TWRP's), but the donor's ramdisk is
-    // the phone's stock one, which lacks the services, libraries and tools
-    // the recovery needs to start. The running recovery's root filesystem
-    // holds them, so the permanent install carries the same environment the
-    // tempboot does. Only files the donor does not already hold are added,
-    // so the stock first-stage files and the stock SELinux policy stay.
-    const ENVIRONMENT: &[&str] = &[
-        "init.recovery.qcom.rc",
-        "init.recovery.hardware.rc",
-        "init.recovery.ldconfig.rc",
-        "init.recovery.logd.rc",
-        "init.recovery.service.rc",
-        "init.recovery.usb.rc",
-        "init.recovery.hlthchrg.rc",
-    ];
-    const ENVIRONMENT_DIRS: &[&str] = &[
-        "system/etc/init",
-        "system/etc/selinux",
-        "system/lib64",
-        "system/bin",
-        "vendor/lib64",
-        "vendor/bin",
-        "vendor/etc/selinux",
-        "magiskpatch",
-        "sbin",
-    ];
-    for name in ENVIRONMENT {
-        if carried.entries.iter().any(|d| d.name == *name) {
-            continue;
-        }
-        let path = root.join(name);
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777;
-        let data = std::fs::read(&path).with_context(|| format!("read /{name}"))?;
-        put(carried, name, 0o100000 | mode, data)?;
-    }
-    for dir in ENVIRONMENT_DIRS {
-        let path = root.join(dir);
-        let Ok(entries) = std::fs::read_dir(&path) else { continue };
-        for entry in entries.flatten() {
-            let Some(basename) = entry.file_name().to_str().map(|s| s.to_string()) else { continue };
-            let name = format!("{dir}/{basename}");
-            if carried.entries.iter().any(|d| d.name == name) {
-                continue;
-            }
-            // The recovery binary itself is put in below from `own`, so the
-            // running copy is not read here.
-            if name == wants.binary {
-                continue;
-            }
-            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
-            if !meta.is_file() {
-                continue;
-            }
-            let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777;
-            let data = std::fs::read(entry.path()).with_context(|| format!("read /{name}"))?;
-            put(carried, &name, 0o100000 | mode, data)?;
-        }
-    }
-    let (_, recovery) = wants.binary.rsplit_once('/').expect("the recovery binary is in a folder");
-    let binary = own.find(wants.binary).context("this recovery's own ramdisk holds no recovery binary")?;
-    put(carried, wants.binary, 0o755, binary.data.clone())?;
-    for command in wants.commands {
-        // A donor that is another recovery's holds its own program of the
-        // same name, as TWRP's does for avbctl: this recovery's binary is
-        // what these commands are, so a plain file there gives way to the
-        // link.
-        if carried.link(command, recovery).is_err() {
-            carried.remove_tree(command)?;
-            carried.link(command, recovery)?;
-        }
-    }
-    // The installers and the patch tools, which this recovery's own ramdisk
-    // is built without and the running recovery holds as files.
     for path in wants.installers.iter().flat_map(|set| set.iter()) {
         let data = std::fs::read(root.join(path)).with_context(|| format!("read /{path}"))?;
         put(carried, path, 0o644, data)?;
@@ -276,62 +183,51 @@ mod tests {
     }
 
     #[test]
-    fn the_merge_brings_init_rules_and_leaves_the_system_first_stage_alone() {
-        let mut donor = Ramdisk { entries: vec![file("first_stage_ramdisk/system/bin/e2fsck", b"system"), file("prop.default", b"stock")] };
-        let own = Ramdisk {
-            entries: vec![
-                file("system/etc/init/skyward-mtp.rc", b"on fs\n"),
-                file("system/bin/recovery", b"skyward"),
-            ],
-        };
-        let empty: &[&str] = &[];
-        let wants = Wants { binary: "system/bin/recovery", commands: empty, installers: [empty, empty], tools: empty };
-        let root = tempfile::tempdir().unwrap();
-        let packed = merge(&mut donor, &own, root.path(), &wants).unwrap();
-        assert!(packed.starts_with(&[0x1f, 0x8b]));
-        assert_eq!(donor.find("system/etc/init/skyward-mtp.rc").unwrap().data, b"on fs\n");
-        assert_eq!(donor.find("first_stage_ramdisk/system/bin/e2fsck").unwrap().data, b"system");
-        assert_eq!(donor.find("prop.default").unwrap().data, b"stock");
-    }
-
-    #[test]
-    fn the_merge_brings_the_recovery_environment_from_the_running_root() {
+    fn the_merge_puts_the_environment_into_the_donor_ramdisk() {
+        // The donor is the phone's own ramdisk: it carries the stock init
+        // and the stock libc, and the system's first stage.
         let mut donor = Ramdisk {
             entries: vec![
                 file("first_stage_ramdisk/system/bin/e2fsck", b"system"),
-                file("system/lib64/libc.so", b"donor-libc"),
-                file("system/etc/init/hw/init.rc", b"donor-init"),
+                file("system/bin/init", b"stock-init"),
+                file("system/lib64/libc.so", b"stock-libc"),
+                file("prop.default", b"stock"),
             ],
         };
-        let own = Ramdisk {
+        // The carried environment is the difference to it: the third-party
+        // base's init, its libc, and a service the stock ramdisk lacks.
+        let environment = Ramdisk {
             entries: vec![
+                file("system/bin/init", b"recovery-init"),
+                file("system/lib64/libc.so", b"recovery-libc"),
                 file("system/etc/init/skyward-mtp.rc", b"on fs\n"),
-                file("system/bin/recovery", b"skyward"),
             ],
         };
-        let empty: &[&str] = &[];
-        let wants = Wants { binary: "system/bin/recovery", commands: empty, installers: [empty, empty], tools: empty };
         let root = tempfile::tempdir().unwrap();
-        // The running recovery's root filesystem holds the recovery
-        // environment. The donor's libc is kept, the missing binder is added.
-        std::fs::create_dir_all(root.path().join("system/lib64")).unwrap();
-        std::fs::write(root.path().join("system/lib64/libc.so"), b"running-libc").unwrap();
-        std::fs::write(root.path().join("system/lib64/libbinder.so"), b"running-binder").unwrap();
-        std::fs::create_dir_all(root.path().join("system/etc/init")).unwrap();
-        std::fs::write(root.path().join("system/etc/init/init.recovery.rc"), b"recovery-rules").unwrap();
-        std::fs::create_dir_all(root.path().join("sbin")).unwrap();
-        std::fs::write(root.path().join("sbin/sh"), b"shell").unwrap();
-        let packed = merge(&mut donor, &own, root.path(), &wants).unwrap();
+        std::fs::create_dir_all(root.path().join("skyward")).unwrap();
+        std::fs::write(root.path().join("skyward/env-ramdisk.cpio.gz"), environment.encode_with(Compression::Gzip).unwrap()).unwrap();
+        std::fs::create_dir_all(root.path().join("skyward/magisk")).unwrap();
+        std::fs::write(root.path().join("skyward/magisk/Magisk.apk"), b"magisk").unwrap();
+        std::fs::create_dir_all(root.path().join("skyward/kpatch")).unwrap();
+        std::fs::write(root.path().join("skyward/kpatch/kptools"), b"kptools").unwrap();
+        let wants = Wants {
+            environment: "skyward/env-ramdisk.cpio.gz",
+            installers: [&["skyward/magisk/Magisk.apk"], &[]],
+            tools: &["skyward/kpatch/kptools"],
+        };
+        let packed = merge(&mut donor, root.path(), &wants).unwrap();
         assert!(packed.starts_with(&[0x1f, 0x8b]));
-        // Recovery environment files that were missing are added from the
-        // running root.
-        assert_eq!(donor.find("system/lib64/libbinder.so").unwrap().data, b"running-binder");
-        assert_eq!(donor.find("system/etc/init/init.recovery.rc").unwrap().data, b"recovery-rules");
-        assert_eq!(donor.find("sbin/sh").unwrap().data, b"shell");
-        // Donor files that already exist are kept, not overwritten.
-        assert_eq!(donor.find("system/lib64/libc.so").unwrap().data, b"donor-libc");
-        assert_eq!(donor.find("system/etc/init/hw/init.rc").unwrap().data, b"donor-init");
-        // System first stage is left alone.
+        // The environment goes over what the donor holds, and what it lacks
+        // is added.
+        assert_eq!(donor.find("system/bin/init").unwrap().data, b"recovery-init");
+        assert_eq!(donor.find("system/lib64/libc.so").unwrap().data, b"recovery-libc");
+        assert_eq!(donor.find("system/etc/init/skyward-mtp.rc").unwrap().data, b"on fs\n");
+        // The installers go in from the running recovery's files.
+        assert_eq!(donor.find("skyward/magisk/Magisk.apk").unwrap().data, b"magisk");
+        assert_eq!(donor.find("skyward/kpatch/kptools").unwrap().data, b"kptools");
+        // What is not in the environment is the donor's own still: the
+        // system's first stage and the stock properties stay as they were.
         assert_eq!(donor.find("first_stage_ramdisk/system/bin/e2fsck").unwrap().data, b"system");
+        assert_eq!(donor.find("prop.default").unwrap().data, b"stock");
     }
 }

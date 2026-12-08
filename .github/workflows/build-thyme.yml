@@ -152,23 +152,18 @@ jobs:
             fi
           }
           version="${GITHUB_SHA::7}"
-          mkdir -p out work
-          # The image a flash of the boot partition leaves: built on the stock
-          # boot image, keeping the stock first stage so a normal start goes
-          # on into the system, while a start asked for the recovery comes up
-          # in Skyward. It is not published; it is only built so the tempboot
-          # that follows can carry its ramdisk to make itself permanent from
-          # inside, and it is kept out of out/ so only one file ships.
-          say tools/skyward-pack recovery             --stock stock/boot.img             --binary tools/skyward             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg             --partition boot             --tight             --out "work/boot.img"
+          mkdir -p out
           # The one image a user runs: a start from memory on the third-party
           # base whose init brings it up in the recovery from `fastboot boot`
-          # with no key held and no misc write. It carries the ramdisk the
-          # boot image leaves, so from inside it can rebuild the phone's own
-          # boot image around that ramdisk, foot it again and write it back:
-          # a start from memory made permanent with no second kernel, no
-          # computer and no second file to choose between.
+          # with no key held and no misc write. It carries the recovery
+          # environment — the difference between its own ramdisk and the
+          # stock one — so from inside it can put that into the ramdisk the
+          # phone's boot partition holds, rebuild the image around it, foot
+          # it again and write it back: a start from memory made permanent
+          # with no second kernel, no computer and no second file to choose
+          # between.
           image="skyward-$version-thyme"
-          say tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg             --partition boot             --embed "work/boot.img"             --out "out/$image.img"
+          say tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg             --partition boot             --embed "stock/boot.img"             --out "out/$image.img"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Check the image can be read back
@@ -181,8 +176,8 @@ jobs:
           tail -c 64 "out/$IMAGE.img" | head -c 4; echo
           echo "--- Skyward replaced the recovery program ---"
           tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml'
-          echo "--- carries the boot partition's own ramdisk? (1 = yes) ---"
-          tools/skyward-pack list "out/$IMAGE.img" | grep -c final-ramdisk.cpio.gz || true
+          echo "--- carries the recovery environment? (1 = yes) ---"
+          tools/skyward-pack list "out/$IMAGE.img" | grep -c env-ramdisk.cpio.gz || true
           ls -l "out/$IMAGE.img"
 
       - name: Record the image's SHA-256

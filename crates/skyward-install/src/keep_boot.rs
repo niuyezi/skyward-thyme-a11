@@ -99,20 +99,18 @@ fn ensure_whole(image: &mut fs::File, len: u64, size: usize) -> Result<()> {
 }
 
 /// The ramdisk the rebuilt image carries: the one the boot partition holds
-/// now, with this recovery's own files put into it and nothing else of it
-/// taken away, packed as the kernel reads it.
+/// now, with the recovery environment and this recovery's own files put
+/// into it and nothing else of it taken away, packed as the kernel reads
+/// it.
 fn carried_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
     let mut carried = skyward_bootimg::donor_ramdisk(donor).with_context(|| format!("unpack the ramdisk {}", device.display()))?;
     let _ = kmsg(&format!("{} holds a ramdisk of {} entries", device.display(), carried.entries.len()));
-    let own = Ramdisk::decode(&fs::read(Path::new("/").join(paths::FINAL_RAMDISK)).with_context(|| format!("read /{}", paths::FINAL_RAMDISK))?)
-        .with_context(|| format!("unpack /{}", paths::FINAL_RAMDISK))?;
     let wants = Wants {
-        binary: paths::RECOVERY,
-        commands: &paths::COMMANDS,
+        environment: paths::ENV_RAMDISK,
         installers: [&paths::MAGISK, &paths::KPATCH],
         tools: &paths::KPATCH_TOOLS,
     };
-    let packed = skyward_bootimg::merge(&mut carried, &own, Path::new("/"), &wants)?;
-    let _ = kmsg(&format!("this recovery's own files go into a ramdisk of {} entries", carried.entries.len()));
+    let packed = skyward_bootimg::merge(&mut carried, Path::new("/"), &wants)?;
+    let _ = kmsg(&format!("the recovery environment goes into a ramdisk of {} entries", carried.entries.len()));
     Ok(packed)
 }

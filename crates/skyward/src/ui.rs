@@ -91,11 +91,12 @@ const REST: Duration = Duration::from_secs(5);
 const TMP_LOGS: &str = "/skyward/run/logs";
 const STORAGE_LOGS: &str = "Skyward/logs";
 
-/// This recovery's own ramdisk carried in its ramdisk, packed by
-/// skyward-pack with `--embed`: the ramdisk a flash of the boot partition
-/// leaves. From a start in memory it rebuilds the phone's own boot image
-/// around this ramdisk, so the phone is left as a flash would leave it.
-pub(crate) const FINAL_RAMDISK_GZ: &str = "/skyward/final-ramdisk.cpio.gz";
+/// The recovery environment the running recovery boots under, packed by
+/// skyward-pack with `--embed` as the difference to the stock ramdisk. From
+/// a start in memory it is put into the ramdisk the phone's boot partition
+/// holds, which is rebuilt and written back, so the phone comes up in the
+/// recovery from a start the bootloader hands to the system.
+pub(crate) const ENV_RAMDISK_GZ: &str = "/skyward/env-ramdisk.cpio.gz";
 /// Where the boot image rebuilt from it waits for the installer to write
 /// into the boot partition.
 pub(crate) const SELF_IMG: &str = "/skyward/run/self.img";
@@ -1477,7 +1478,7 @@ impl<'a> Pages<'a> {
         // its ramdisk (by skyward-pack with `--embed`) offers to rebuild the
         // phone's boot image around that ramdisk and write it back, which is
         // how a start from memory is made permanent.
-        app.state.self_image = Path::new(FINAL_RAMDISK_GZ).exists();
+        app.state.self_image = Path::new(ENV_RAMDISK_GZ).exists();
         // Skyward lives in a recovery partition of each slot where the phone
         // has them, and the install page then offers to keep it there.
         let by_name = Path::new(skyward_block::BY_NAME);

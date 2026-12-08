@@ -4,14 +4,13 @@
 //! and writing it back takes long enough that doing it in the loop leaves the
 //! screen frozen for as long as it runs.
 
-use anyhow::{anyhow, ensure, Context, Result};
-use sha2::{Digest, Sha256};
+use anyhow::{anyhow, Context, Result};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::RawFd;
 use std::path::Path;
 
-use crate::ui::{FINAL_RAMDISK_GZ, SELF_IMG};
+use crate::ui::SELF_IMG;
 use skyward_bootimg::{Ramdisk, Wants};
 
 /// Why the donor's kernel cannot be made to carry this recovery's ramdisk.
@@ -116,7 +115,7 @@ fn build() -> Result<(), RefitError> {
     // Each step is said as it is reached: the rebuild runs on a thread of
     // its own and its failure only reaches the screen, which cannot be read
     // from a computer, so what it got through is the kernel log's to keep.
-    let _ = skyward_sys::kmsg(&format!("rebuilding {} around {FINAL_RAMDISK_GZ} into {SELF_IMG}", donor.display()));
+    let _ = skyward_sys::kmsg(&format!("rebuilding {} with the recovery environment into {SELF_IMG}", donor.display()));
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
@@ -139,70 +138,35 @@ fn build() -> Result<(), RefitError> {
     Ok(())
 }
 
-/// The digest of `bytes`, as the kernel's own tooling takes it.
-fn sha256(bytes: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hasher.finalize().into()
-}
-
-/// The ramdisk a permanent install leaves in the boot partition: the one the
-/// phone's boot partition holds now, with this recovery's own files put into
-/// it and nothing else of it taken away.
+/// The ramdisk a permanent install leaves in the boot partition: the one
+/// the phone's boot partition holds now, with the recovery environment and
+/// this recovery's own files put into it.
 ///
-/// The donor's ramdisk is the base, not this recovery's own: a kernel
-/// patcher's work lives in the ramdisk's early files as much as in the
-/// kernel — the `init` that runs before the recovery does, the contexts it
-/// is read under, the rules that set the port up — and a rebuild that put
-/// another ramdisk in its place leaves the phone starting from a kernel
-/// whose patch expects files that are not there. A third-party recovery's
-/// own files stay where they are too: the phone came up on them before this
-/// rebuild, and what else they carry is not this recovery's to take away.
+/// The donor's ramdisk is the base: the installed system still starts from
+/// it, first stage and all. What goes over it is the environment the
+/// running recovery boots under, carried as the difference to the stock
+/// ramdisk: a phone whose bootloader hands every start to the installed
+/// system — Xiaomi's does on thyme, with `androidboot.force_normal_boot=1`
+/// on every start, a recovery start included — can only come up in the
+/// recovery from the third-party base's `init`, which reads the start for
+/// itself. The stock `init` the donor carries reads the bootloader's flag
+/// and goes on into the system whatever was asked for.
 ///
-/// What goes in is what this recovery needs to be itself: its binary, the
-/// commands an install script looks for that are links to it, its config and
-/// fonts, and the installers and patch tools it carries.
+/// The installers go in from the running recovery's own files: pack leaves
+/// them out of the carried difference, so they are not carried twice.
 fn carried_ramdisk(donor: &Path) -> Result<Vec<u8>> {
     let mut carried = {
         let mut file = fs::File::open(donor).with_context(|| format!("read {}", donor.display()))?;
         skyward_bootimg::donor_ramdisk(&mut file).with_context(|| format!("unpack the ramdisk {}", donor.display()))?
     };
-    let before = carried.entries.len();
-    let _ = skyward_sys::kmsg(&format!("{} holds a ramdisk of {before} entries", donor.display()));
-    // The files this recovery runs from are checked against what its own
-    // ramdisk carries for them before anything is written: a file that has
-    // gone from the running recovery — an install script that removed what
-    // it needed, a program that was replaced — would leave a recovery
-    // missing a part of itself. Each is checked by its digest, which is what
-    // a file of the same name and length cannot be told apart by.
-    let own = Ramdisk::decode(&fs::read(FINAL_RAMDISK_GZ).with_context(|| format!("read {FINAL_RAMDISK_GZ}"))?)
-        .with_context(|| format!("unpack {FINAL_RAMDISK_GZ}"))?;
-    let mut checked = 0;
-    for path in skyward_config::ramdisk::MAGISK.iter().chain(skyward_config::ramdisk::KPATCH.iter()).chain(skyward_config::ramdisk::KPATCH_TOOLS.iter()) {
-        let Some(entry) = own.entries.iter().find(|e| e.name == *path) else {
-            // This recovery's own ramdisk is built without the installers and
-            // the patch tools, so these are put in from its files as they
-            // stand and need no checking against it.
-            continue;
-        };
-        let data = fs::read(Path::new("/").join(path)).with_context(|| format!("read /{path}"))?;
-        ensure!(
-            sha256(&data) == sha256(&entry.data),
-            "/{path} is not what {FINAL_RAMDISK_GZ} carries for it, so the rebuild would write a recovery missing it"
-        );
-        checked += 1;
-    }
-    let _ = skyward_sys::kmsg(&format!("{checked} files of {FINAL_RAMDISK_GZ} are what this recovery runs from"));
-    // What goes in is what this recovery needs to be itself, put into the
-    // donor's ramdisk by the rule both ways of making it permanent share.
+    let _ = skyward_sys::kmsg(&format!("{} holds a ramdisk of {} entries", donor.display(), carried.entries.len()));
     let wants = Wants {
-        binary: skyward_config::ramdisk::RECOVERY,
-        commands: &skyward_config::ramdisk::COMMANDS,
+        environment: skyward_config::ramdisk::ENV_RAMDISK,
         installers: [&skyward_config::ramdisk::MAGISK, &skyward_config::ramdisk::KPATCH],
         tools: &skyward_config::ramdisk::KPATCH_TOOLS,
     };
-    let packed = skyward_bootimg::merge(&mut carried, &own, Path::new("/"), &wants)?;
-    let _ = skyward_sys::kmsg(&format!("this recovery's own files go into a ramdisk of {} entries", carried.entries.len()));
+    let packed = skyward_bootimg::merge(&mut carried, Path::new("/"), &wants)?;
+    let _ = skyward_sys::kmsg(&format!("the recovery environment goes into a ramdisk of {} entries", carried.entries.len()));
     Ok(packed)
 }
 

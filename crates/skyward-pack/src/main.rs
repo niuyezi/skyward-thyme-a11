@@ -114,9 +114,10 @@ enum Cmd {
         /// ramdisk in place of the one it holds, feet it again and writes it
         /// back, so the result is what a flash of the boot partition from a
         /// computer would leave, and the tempboot carries no second kernel.
-        /// The ramdisk carried is the one of the image named here — a boot
-        /// image built with `--stock` for a flash of the boot partition —
-        /// not the tempboot's own.
+        /// The ramdisk carried is the difference between this recovery's
+        /// own and the stock boot image's: the environment the recovery
+        /// boots under, which the permanent install puts into the ramdisk
+        /// the phone's boot partition holds.
         #[arg(long)]
         embed: Option<PathBuf>,
         /// Write the vbmeta image and footer right behind the image rather
@@ -389,17 +390,41 @@ fn main() -> Result<()> {
                 .with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display()))?;
             let footed_tight = |bytes: &[u8]| avb::footed_tight(bytes, &partition, size, &Sha256::digest(bytes), rollback_index);
             let footed = |bytes: &[u8]| avb::footed(bytes, &partition, size, &Sha256::digest(bytes), rollback_index);
-            if let Some(boot) = &embed {
-                let boot = BootImage::read(boot).with_context(|| format!("read the boot image {} whose ramdisk is carried", boot.display()))?;
-                // The boot image's ramdisk is already gzipped as the kernel
-                // reads it; it is what a flash of the boot partition leaves,
-                // so it goes in as it is.
-                let packed = boot.ramdisk;
-                anyhow::ensure!(
-                    packed.starts_with(&[0x1f, 0x8b]),
-                    "the boot image's ramdisk is not gzipped, so it is not the one a flash of the boot partition leaves"
-                );
-                rd.add(paths::FINAL_RAMDISK, 0o644, packed)?;
+            if embed.is_some() {
+                // What the running recovery has that the phone's own ramdisk
+                // does not is carried, gzipped as the kernel reads it, so a
+                // permanent install can put it into the ramdisk the phone's
+                // boot partition holds. The stock ramdisk carries the stock
+                // init, which reads the flag a bootloader like Xiaomi's adds
+                // to every start and goes on into the system whatever was
+                // asked for; the init and the environment the recovery boots
+                // under are only in the ramdisk built here, and a rebuild
+                // that read them from the running root would take in the
+                // whole of the installed system's `/system` and `/vendor`,
+                // which are mounted over the ramdisk's own by the time an
+                // install runs — the image would no longer fit the
+                // partition. What is carried is therefore only the
+                // difference: the files of this ramdisk that the stock one
+                // does not hold, or holds with other contents, the
+                // installers and this recovery's own tree left out — they
+                // are already in the running recovery, and the recovery
+                // doing the rebuilding puts them in from its files.
+                let stock_ramdisk = BootImage::read(&stock)?.ramdisk;
+                anyhow::ensure!(stock_ramdisk.starts_with(&[0x1f, 0x8b]), "the stock boot image's ramdisk is not gzipped, so its entries cannot be told apart");
+                let stock_entries = Ramdisk::decode(&stock_ramdisk)?;
+                let mut difference = Ramdisk { entries: Vec::new() };
+                for entry in rd.entries.iter() {
+                    if entry.name.starts_with("skyward/") || entry.name.starts_with("magiskpatch/") {
+                        continue;
+                    }
+                    match stock_entries.entries.iter().find(|e| e.name == entry.name) {
+                        Some(stock) if stock.mode == entry.mode && stock.data == entry.data => {}
+                        _ => difference.entries.push(entry.clone()),
+                    }
+                }
+                let packed = difference.encode_with(compression)?;
+                println!("carry {} entries that differ from the stock ramdisk", difference.entries.len());
+                rd.add(paths::ENV_RAMDISK, 0o644, packed)?;
                 img.ramdisk = rd.encode_with(compression)?;
                 let bytes = img.to_bytes()?;
                 write(&out, &img, &footed_tight(&bytes)?)

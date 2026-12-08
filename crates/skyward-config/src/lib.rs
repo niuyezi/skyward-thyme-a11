@@ -37,11 +37,28 @@ pub mod ramdisk {
     /// that a start from memory can write it into the boot partition: a
     /// gzip file, which the recovery unpacks before it is installed.
     pub const SELF_IMAGE: &str = "skyward/self.img.gz";
-    /// This recovery's own ramdisk, as the image a flash of the boot
-    /// partition leaves. The tempboot carries it, gzipped; rebuilding the
-    /// phone's own boot image around it, from inside, is what makes a start
-    /// from memory permanent without a second image or a computer.
-    pub const FINAL_RAMDISK: &str = "skyward/final-ramdisk.cpio.gz";
+    /// The recovery environment the running recovery boots under, gzipped:
+    /// the files of the third-party base's ramdisk that the phone's stock
+    /// ramdisk does not hold, or holds with other contents — the `init`
+    /// that reads the start for itself, the policy it runs under, and the
+    /// services and libraries a start in the recovery needs. This
+    /// recovery's own tree and the installers are left out, and are put in
+    /// from the running recovery's files.
+    ///
+    /// A permanent install puts these into the ramdisk the phone's boot
+    /// partition holds. A phone whose bootloader hands every start to the
+    /// installed system — Xiaomi's does on thyme, with
+    /// `androidboot.force_normal_boot=1` on every start, a recovery start
+    /// included — can only come up in the recovery from an `init` that
+    /// reads the start for itself, and that `init` is only in the
+    /// third-party base's ramdisk.
+    ///
+    /// The environment is not read from the running root instead: by the
+    /// time an install runs, the phone's own partitions are mounted over
+    /// `/system` and `/vendor`, so what is there is the installed system's
+    /// files, not the ramdisk's — the rebuild would take in the whole of
+    /// them and the image would no longer fit the partition.
+    pub const ENV_RAMDISK: &str = "skyward/env-ramdisk.cpio.gz";
     /// The Magisk installers this recovery carries, each a zip an install
     /// runs the script of: the branches its advanced page offers to patch
     /// a boot image with, and to install after a system. Each is carried
