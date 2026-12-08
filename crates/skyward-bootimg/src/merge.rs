@@ -154,30 +154,67 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
     // The recovery environment this recovery runs in: its own ramdisk is
     // built on a complete recovery base (TWRP's), but the donor's ramdisk is
     // the phone's stock one, which lacks the services, libraries and tools
-    // the recovery needs to start. These are the files the running recovery
-    // has and the donor does not, so the permanent install carries the same
-    // environment the tempboot does.
-    let environment: Vec<_> = own
-        .entries
-        .iter()
-        .filter(|e| {
-            !e.is_dir()
-                && (e.name.starts_with("init.recovery.")
-                    || e.name.starts_with("file_contexts")
-                    || e.name.starts_with("system/etc/init/")
-                    || e.name.starts_with("system/etc/selinux/")
-                    || e.name.starts_with("system/lib64/")
-                    || e.name.starts_with("system/bin/")
-                    || e.name.starts_with("vendor/lib64/")
-                    || e.name.starts_with("vendor/bin/")
-                    || e.name.starts_with("magiskpatch/")
-                    || e.name.starts_with("sbin/"))
-        })
-        .filter(|e| !carried.entries.iter().any(|d| d.name == e.name))
-        .map(|e| (e.name.clone(), e.mode, e.data.clone()))
-        .collect();
-    for (name, mode, data) in environment {
-        put(carried, &name, mode, data)?;
+    // the recovery needs to start. The running recovery's root filesystem
+    // holds them, so the permanent install carries the same environment the
+    // tempboot does. Only files the donor does not already hold are added,
+    // so the stock first-stage files and the stock SELinux policy stay.
+    const ENVIRONMENT: &[&str] = &[
+        "init.recovery.qcom.rc",
+        "init.recovery.hardware.rc",
+        "init.recovery.ldconfig.rc",
+        "init.recovery.logd.rc",
+        "init.recovery.service.rc",
+        "init.recovery.usb.rc",
+        "init.recovery.hlthchrg.rc",
+        "file_contexts",
+        "file_contexts.bin",
+    ];
+    const ENVIRONMENT_DIRS: &[&str] = &[
+        "system/etc/init",
+        "system/etc/selinux",
+        "system/lib64",
+        "system/bin",
+        "vendor/lib64",
+        "vendor/bin",
+        "vendor/etc/selinux",
+        "magiskpatch",
+        "sbin",
+    ];
+    for name in ENVIRONMENT {
+        if carried.entries.iter().any(|d| d.name == *name) {
+            continue;
+        }
+        let path = root.join(name);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777;
+        let data = std::fs::read(&path).with_context(|| format!("read /{name}"))?;
+        put(carried, name, 0o100000 | mode, data)?;
+    }
+    for dir in ENVIRONMENT_DIRS {
+        let path = root.join(dir);
+        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        for entry in entries.flatten() {
+            let Some(basename) = entry.file_name().to_str().map(|s| s.to_string()) else { continue };
+            let name = format!("{dir}/{basename}");
+            if carried.entries.iter().any(|d| d.name == name) {
+                continue;
+            }
+            // The recovery binary itself is put in below from `own`, so the
+            // running copy is not read here.
+            if name == wants.binary {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+            if !meta.is_file() {
+                continue;
+            }
+            let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777;
+            let data = std::fs::read(entry.path()).with_context(|| format!("read /{name}"))?;
+            put(carried, &name, 0o100000 | mode, data)?;
+        }
     }
     let (_, recovery) = wants.binary.rsplit_once('/').expect("the recovery binary is in a folder");
     let binary = own.find(wants.binary).context("this recovery's own ramdisk holds no recovery binary")?;
@@ -244,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn the_merge_brings_the_recovery_environment_but_does_not_overwrite_donor_files() {
+    fn the_merge_brings_the_recovery_environment_from_the_running_root() {
         let mut donor = Ramdisk {
             entries: vec![
                 file("first_stage_ramdisk/system/bin/e2fsck", b"system"),
@@ -256,23 +293,27 @@ mod tests {
             entries: vec![
                 file("system/etc/init/skyward-mtp.rc", b"on fs\n"),
                 file("system/bin/recovery", b"skyward"),
-                file("system/lib64/libc.so", b"twrp-libc"),
-                file("system/lib64/libbinder.so", b"twrp-binder"),
-                file("system/etc/init/init.recovery.rc", b"recovery-rules"),
-                file("sbin/sh", b"shell"),
-                file("magiskpatch/magiskboot", b"magiskboot"),
             ],
         };
         let empty: &[&str] = &[];
         let wants = Wants { binary: "system/bin/recovery", commands: empty, installers: [empty, empty], tools: empty };
         let root = tempfile::tempdir().unwrap();
+        // The running recovery's root filesystem holds the recovery
+        // environment. The donor's libc is kept, the missing binder is added.
+        std::fs::create_dir_all(root.path().join("system/lib64")).unwrap();
+        std::fs::write(root.path().join("system/lib64/libc.so"), b"running-libc").unwrap();
+        std::fs::write(root.path().join("system/lib64/libbinder.so"), b"running-binder").unwrap();
+        std::fs::create_dir_all(root.path().join("system/etc/init")).unwrap();
+        std::fs::write(root.path().join("system/etc/init/init.recovery.rc"), b"recovery-rules").unwrap();
+        std::fs::create_dir_all(root.path().join("sbin")).unwrap();
+        std::fs::write(root.path().join("sbin/sh"), b"shell").unwrap();
         let packed = merge(&mut donor, &own, root.path(), &wants).unwrap();
         assert!(packed.starts_with(&[0x1f, 0x8b]));
-        // Recovery environment files that were missing are added.
-        assert_eq!(donor.find("system/lib64/libbinder.so").unwrap().data, b"twrp-binder");
+        // Recovery environment files that were missing are added from the
+        // running root.
+        assert_eq!(donor.find("system/lib64/libbinder.so").unwrap().data, b"running-binder");
         assert_eq!(donor.find("system/etc/init/init.recovery.rc").unwrap().data, b"recovery-rules");
         assert_eq!(donor.find("sbin/sh").unwrap().data, b"shell");
-        assert_eq!(donor.find("magiskpatch/magiskboot").unwrap().data, b"magiskboot");
         // Donor files that already exist are kept, not overwritten.
         assert_eq!(donor.find("system/lib64/libc.so").unwrap().data, b"donor-libc");
         assert_eq!(donor.find("system/etc/init/hw/init.rc").unwrap().data, b"donor-init");
