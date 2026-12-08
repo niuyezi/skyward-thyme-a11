@@ -513,7 +513,7 @@ impl App {
             Key::Power if self.lock_shown(now) => {
                 self.button = Some((key, Press::Spent));
                 self.sleep(now);
-                return vec![Effect::Ticks];
+                vec![Effect::Ticks]
             }
             // A press before the page it lands on is drawn is lost, rather
             // than taken for one on nothing.

@@ -80,7 +80,11 @@ impl App {
     /// and in a place, until it reaches the place's top.
     pub(super) fn back(&mut self, now: u64) -> Vec<Effect> {
         let (l, mut fx) = (self.state.lang, Vec::new());
-        if self.unlock_at_start && matches!(self.state.data, Data::Opening | Data::Locked { .. }) {
+        // The recovery starts on the decrypt page. Back is its other way to
+        // the home page, just as Not now is: a user who does not decrypt can
+        // still use what does not need the data partition.
+        if self.stack.len() <= 1 && self.screen() == Screen::Decrypt {
+            self.skip_decrypt();
             return fx;
         }
         if self.stack.len() <= 1 {

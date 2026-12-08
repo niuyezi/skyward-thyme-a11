@@ -6,12 +6,6 @@ impl App {
     /// Carry out a tapped control.
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
         let l = self.state.lang;
-        if self.unlock_at_start && matches!(self.state.data, Data::Opening | Data::Locked { .. }) {
-            match action {
-                Action::OpenData | Action::Type(_) | Action::Pattern => {}
-                _ => return Vec::new(),
-            }
-        }
         match action {
             Action::Open(s) => {
                 if s == Screen::Search && self.screen() == Screen::Home {
@@ -28,16 +22,7 @@ impl App {
                 return self.arrive_at(s);
             }
             Action::OpenData => return self.open_data(),
-            Action::Skip => {
-                self.leave(true);
-                if self.stack.len() > 1 {
-                    self.stack.pop();
-                } else {
-                    *self.top_mut() = (Screen::Home, 0.0, Focus::Unset);
-                }
-                self.settle_page();
-                self.refresh();
-            }
+            Action::Skip => self.skip_decrypt(),
             Action::Back | Action::CloseSearch => return self.back(now),
             Action::Theme { dark } => {
                 if self.state.dark != dark {

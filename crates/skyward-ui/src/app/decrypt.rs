@@ -46,11 +46,28 @@ pub enum Data {
 }
 
 impl App {
-    /// The partition opened and, if it asked for a screen lock, that lock
-    /// was answered. The recovery starts on this page, so this is also when
-    /// its other pages become usable.
+    /// Whether the opening decrypt page leaves by itself: nothing is asked
+    /// for, or the partition cannot be opened. A screen lock can instead be
+    /// left unanswered with Not now or Back, so it never traps the user on
+    /// this page.
     pub fn opened(&self) -> bool {
         !self.unlock_at_start || matches!(self.state.data, Data::Open | Data::Erased | Data::Failed(_))
+    }
+
+    /// Leave the decrypt page for the recovery's other pages, with the data
+    /// partition still locked if the user chose not to answer a screen lock.
+    /// Work which needs internal storage asks for decryption again; USB
+    /// installs, mounts, the terminal and the other pages do not.
+    pub(super) fn skip_decrypt(&mut self) {
+        self.unlock_at_start = false;
+        self.leave(true);
+        if self.stack.len() > 1 {
+            self.stack.pop();
+        } else {
+            *self.top_mut() = (Screen::Home, 0.0, Focus::Unset);
+        }
+        self.settle_page();
+        self.refresh();
     }
 }
 
@@ -111,9 +128,6 @@ impl App {
         self.refresh();
         vec![Effect::OpenData]
     }
-
-    /// The opening decrypt page asks for the partition as it first shows.
-    /// A lock it finds is answered before the pages behind it can be used.
 
     /// Send what was entered at the screen lock of the user whose own
     /// files wait. It is taken as it is sent, so the dots clear while it is
@@ -197,23 +211,27 @@ mod tests {
     }
 
     #[test]
-    fn a_recovery_starting_on_decrypt_asks_for_a_lock_before_its_other_pages() {
+    fn a_recovery_starting_on_decrypt_can_leave_a_lock_unanswered() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Decrypt, W, H, PPD);
         assert_eq!(app.arrive(), vec![Effect::OpenData], "the partition opens as the first page shows");
         assert!(!app.opened());
         app.data_waiting(Some((0, Keys::Digits)));
-        assert!(!app.opened());
-        assert!(app.frame(&f, &i).hits.iter().all(|h| h.action != Action::Skip), "there is no way to leave the lock unanswered");
-        assert!(app.act(Action::Skip, 0).is_empty(), "nor does a synthetic skip get around it");
-        app.key(Key::Back, 0);
-        assert_eq!(app.screen(), Screen::Decrypt, "nor does back");
-        assert!(app.act(Action::Open(Screen::Home), 0).is_empty(), "the pages behind it cannot be opened");
-        app.data_waiting(None);
-        assert!(app.opened(), "the right credential opens every other page");
-        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Skip));
+        assert!(!app.opened(), "a lock is still unanswered, so the page does not leave by itself");
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Skip), "Not now is always shown");
         tap(&mut app, &f, &i, Action::Skip);
-        assert_eq!(app.screen(), Screen::Home);
+        assert_eq!(app.screen(), Screen::Home, "Not now goes to the home page without opening the data");
+        assert_eq!(app.state.data, Data::Locked { user: 0, keys: Keys::Digits, checking: false }, "leaving does not pretend to have decrypted");
+        assert!(app.act(Action::Open(Screen::Install), 0).is_empty(), "installs are reachable without decrypting");
+        assert_eq!(app.screen(), Screen::Install);
+
+        let mut back = App::new(Screen::Decrypt, W, H, PPD);
+        back.arrive();
+        back.data_waiting(Some((0, Keys::Digits)));
+        back.key(Key::Back, 0);
+        assert_eq!(back.screen(), Screen::Home, "the back key is the other way out of the opening page");
+        assert!(!back.state.data.storage_open());
+
         let mut unprotected = App::new(Screen::Decrypt, W, H, PPD);
         unprotected.arrive();
         unprotected.data_waiting(None);
