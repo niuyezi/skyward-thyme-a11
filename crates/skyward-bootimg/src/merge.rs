@@ -151,6 +151,34 @@ pub fn merge(carried: &mut Ramdisk, own: &Ramdisk, root: &Path, wants: &Wants<'_
     for entry in own.entries.iter().filter(|e| !e.is_dir() && e.name.starts_with("skyward/")) {
         put(carried, &entry.name, entry.mode, entry.data.clone())?;
     }
+    // The recovery environment this recovery runs in: its own ramdisk is
+    // built on a complete recovery base (TWRP's), but the donor's ramdisk is
+    // the phone's stock one, which lacks the services, libraries and tools
+    // the recovery needs to start. These are the files the running recovery
+    // has and the donor does not, so the permanent install carries the same
+    // environment the tempboot does.
+    let environment: Vec<_> = own
+        .entries
+        .iter()
+        .filter(|e| {
+            !e.is_dir()
+                && (e.name.starts_with("init.recovery.")
+                    || e.name.starts_with("file_contexts")
+                    || e.name.starts_with("system/etc/init/")
+                    || e.name.starts_with("system/etc/selinux/")
+                    || e.name.starts_with("system/lib64/")
+                    || e.name.starts_with("system/bin/")
+                    || e.name.starts_with("vendor/lib64/")
+                    || e.name.starts_with("vendor/bin/")
+                    || e.name.starts_with("magiskpatch/")
+                    || e.name.starts_with("sbin/"))
+        })
+        .filter(|e| !carried.entries.iter().any(|d| d.name == e.name))
+        .map(|e| (e.name.clone(), e.mode, e.data.clone()))
+        .collect();
+    for (name, mode, data) in environment {
+        put(carried, &name, mode, data)?;
+    }
     let (_, recovery) = wants.binary.rsplit_once('/').expect("the recovery binary is in a folder");
     let binary = own.find(wants.binary).context("this recovery's own ramdisk holds no recovery binary")?;
     put(carried, wants.binary, 0o755, binary.data.clone())?;
@@ -213,5 +241,42 @@ mod tests {
         assert_eq!(donor.find("system/etc/init/skyward-mtp.rc").unwrap().data, b"on fs\n");
         assert_eq!(donor.find("first_stage_ramdisk/system/bin/e2fsck").unwrap().data, b"system");
         assert_eq!(donor.find("prop.default").unwrap().data, b"stock");
+    }
+
+    #[test]
+    fn the_merge_brings_the_recovery_environment_but_does_not_overwrite_donor_files() {
+        let mut donor = Ramdisk {
+            entries: vec![
+                file("first_stage_ramdisk/system/bin/e2fsck", b"system"),
+                file("system/lib64/libc.so", b"donor-libc"),
+                file("system/etc/init/hw/init.rc", b"donor-init"),
+            ],
+        };
+        let own = Ramdisk {
+            entries: vec![
+                file("system/etc/init/skyward-mtp.rc", b"on fs\n"),
+                file("system/bin/recovery", b"skyward"),
+                file("system/lib64/libc.so", b"twrp-libc"),
+                file("system/lib64/libbinder.so", b"twrp-binder"),
+                file("system/etc/init/init.recovery.rc", b"recovery-rules"),
+                file("sbin/sh", b"shell"),
+                file("magiskpatch/magiskboot", b"magiskboot"),
+            ],
+        };
+        let empty: &[&str] = &[];
+        let wants = Wants { binary: "system/bin/recovery", commands: empty, installers: [empty, empty], tools: empty };
+        let root = tempfile::tempdir().unwrap();
+        let packed = merge(&mut donor, &own, root.path(), &wants).unwrap();
+        assert!(packed.starts_with(&[0x1f, 0x8b]));
+        // Recovery environment files that were missing are added.
+        assert_eq!(donor.find("system/lib64/libbinder.so").unwrap().data, b"twrp-binder");
+        assert_eq!(donor.find("system/etc/init/init.recovery.rc").unwrap().data, b"recovery-rules");
+        assert_eq!(donor.find("sbin/sh").unwrap().data, b"shell");
+        assert_eq!(donor.find("magiskpatch/magiskboot").unwrap().data, b"magiskboot");
+        // Donor files that already exist are kept, not overwritten.
+        assert_eq!(donor.find("system/lib64/libc.so").unwrap().data, b"donor-libc");
+        assert_eq!(donor.find("system/etc/init/hw/init.rc").unwrap().data, b"donor-init");
+        // System first stage is left alone.
+        assert_eq!(donor.find("first_stage_ramdisk/system/bin/e2fsck").unwrap().data, b"system");
     }
 }
