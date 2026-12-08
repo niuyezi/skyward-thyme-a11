@@ -1044,6 +1044,10 @@ ask_delete_folder = "Excluir “{name}” e tudo o que há dentro? Não será po
 file_info = "Informações do arquivo"
 folder_info = "Informações da pasta"
 rename_note = "O nome não pode conter “/”. Toque em “Concluir” para salvar."
+make = "Criar"
+new_file = "Novo arquivo"
+new_folder = "Nova pasta"
+new_note = "Marque o que cada um pode fazer. Toque em “Concluído” para criar."
 
 [files.size]
 one = "{size} ({n} byte)"
@@ -1276,6 +1280,7 @@ name_dots = "O nome não pode ser “.” nem “..”"
 name_slash = "O nome não pode conter “/”"
 name_taken = "Esta pasta já tem “{name}”"
 renamed = "Renomeado"
+made = "Criado"
 inside_itself = "“{name}” não pode ir para dentro de si mesmo"
 already_there = "“{name}” já está nesta pasta"
 copied = "Copiado"

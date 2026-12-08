@@ -37,8 +37,8 @@ use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
-    INSTALL_UNFINISHED, USB_DRIVE,
+    MakeRefused, RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION,
+    DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::Keeper;
@@ -2701,6 +2701,35 @@ impl Pages<'_> {
                 Err(e) if e.is::<skyward_files::Taken>() => self.app.renamed(Err(RenameRefused::Taken), now),
                 Err(e) => self.app.renamed(Err(RenameRefused::Failed(format!("{e:#}"))), now),
             },
+            // What the file manager makes takes the owner, group and label
+            // the folder gives its own, and then the permissions the user
+            // typed; where those cannot be given, the entry still stands
+            // and the page says so.
+            Effect::Make { into, name, folder, mode } => {
+                let path = Path::new(&into).join(&name);
+                // A name already there is the folder's to refuse: making
+                // over it would throw away what it holds.
+                let taken = fs::symlink_metadata(&path).is_ok();
+                let made = if taken {
+                    Err(MakeRefused::Taken)
+                } else {
+                    ownership(Path::new(&into)).and_then(|own| {
+                        if folder {
+                            skyward_files::make_folders(&path, own).and_then(|()| skyward_files::set_mode(&path, mode).map(|_| ()))
+                        } else {
+                            skyward_files::make_file(&path, own).and_then(|_| skyward_files::set_mode(&path, mode).map(|_| ()))
+                        }
+                    }).map_err(|e| MakeRefused::Failed(format!("{e:#}")))
+                };
+                match made {
+                    Ok(()) => {
+                        self.app.made(Ok(()), now);
+                        let folder = self.app.state.files.path.clone();
+                        list(&mut self.app, folder)?;
+                    }
+                    Err(refused) => self.app.made(Err(refused), now),
+                }
+            }
             // A partition that will not mount, or is in use, is the
             // page's to report; the recovery carries on.
             Effect::Mount(base) => {

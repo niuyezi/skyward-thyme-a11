@@ -1044,6 +1044,10 @@ ask_delete_folder = "Eliminare “{name}” e tutto il suo contenuto? Non potrà
 file_info = "Info sul file"
 folder_info = "Info sulla cartella"
 rename_note = "Un nome non può contenere “/”. Tocca Fine per salvarlo."
+make = "Crea"
+new_file = "Nuovo file"
+new_folder = "Nuova cartella"
+new_note = "Spunta cosa può fare ciascuno. Tocca «Fatto» per crearlo."
 
 [files.size]
 one = "{size} ({n} byte)"
@@ -1276,6 +1280,7 @@ name_dots = "Un nome non può essere “.” o “..”"
 name_slash = "Un nome non può contenere “/”"
 name_taken = "Questa cartella contiene già “{name}”"
 renamed = "Rinominato"
+made = "Creato"
 inside_itself = "“{name}” non può essere messo dentro se stesso"
 already_there = "“{name}” è già in questa cartella"
 copied = "Copiato"

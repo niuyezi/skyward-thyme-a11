@@ -24,6 +24,8 @@ pub(super) fn sidebar_section(screen: Screen, restore_job: bool) -> Option<Scree
         | Screen::Permissions
         | Screen::Editor
         | Screen::Rename
+        | Screen::NewMenu
+        | Screen::NewEntry
         | Screen::Clash
         | Screen::FileJob
         | Screen::Terminal

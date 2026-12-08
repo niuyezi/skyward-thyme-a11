@@ -1038,6 +1038,10 @@ ask_delete_folder = "“{name}” ve içindeki her şey silinsin mi? Geri getiri
 file_info = "Dosya bilgileri"
 folder_info = "Klasör bilgileri"
 rename_note = "Ad “/” içeremez. Kaydetmek için Bitti'ye dokunun."
+make = "Oluştur"
+new_file = "Yeni dosya"
+new_folder = "Yeni klasör"
+new_note = "Herkesin ne yapabileceğini işaretleyin. Oluşturmak için “Bitti”ye dokunun."
 
 [files.size]
 one = "{size} ({n} bayt)"
@@ -1269,6 +1273,7 @@ name_dots = "Ad “.” veya “..” olamaz"
 name_slash = "Ad “/” içeremez"
 name_taken = "Bu klasörde “{name}” zaten var"
 renamed = "Yeniden adlandırıldı"
+made = "Oluşturuldu"
 inside_itself = "“{name}” kendi içine konulamaz"
 already_there = "“{name}” zaten bu klasörde"
 copied = "Kopyalandı"

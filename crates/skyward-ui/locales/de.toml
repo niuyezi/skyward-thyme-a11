@@ -1038,6 +1038,10 @@ ask_delete_folder = "„{name}“ und den gesamten Inhalt löschen? Das lässt s
 file_info = "Dateiinfo"
 folder_info = "Ordnerinfo"
 rename_note = "Ein Name darf kein „/“ enthalten. Tippe zum Speichern auf „Fertig“."
+make = "Erstellen"
+new_file = "Neue Datei"
+new_folder = "Neuer Ordner"
+new_note = "Tippe an, was jeder darf. Tippe auf „Fertig“, um es zu erstellen."
 
 [files.size]
 one = "{size} ({n} Byte)"
@@ -1269,6 +1273,7 @@ name_dots = "Ein Name darf nicht „.“ oder „..“ sein"
 name_slash = "Ein Name darf kein „/“ enthalten"
 name_taken = "Dieser Ordner enthält bereits „{name}“"
 renamed = "Umbenannt"
+made = "Erstellt"
 inside_itself = "„{name}“ kann nicht in sich selbst liegen"
 already_there = "„{name}“ ist bereits in diesem Ordner"
 copied = "Kopiert"

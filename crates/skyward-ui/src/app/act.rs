@@ -190,6 +190,27 @@ impl App {
                 self.state.layer = Layer::Letters;
                 self.open(Screen::Rename);
             }
+            Action::OpenNew => {
+                self.open(Screen::NewMenu);
+            }
+            Action::NewFile | Action::NewFolder => {
+                self.state.making = Some(Making {
+                    folder: action == Action::NewFolder,
+                    name: String::new(),
+                    mode: NEW_MODE,
+                });
+                self.state.layer = Layer::Letters;
+                self.open(Screen::NewEntry);
+            }
+            Action::NewNameField => {
+                self.state.layer = Layer::Letters;
+                self.refresh();
+            }
+            Action::NewModeBit(bit) => {
+                let m = self.state.making.as_mut().expect("the switches are on the page that makes an entry");
+                m.mode ^= bit;
+                self.refresh();
+            }
             Action::EditEntry => return vec![Effect::OpenText(self.entry_path())],
             Action::InstallEntry => {
                 let size = self.state.file.as_ref().expect("the file page shows an entry").size;
@@ -588,6 +609,7 @@ impl App {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
+            Screen::NewEntry => &mut self.state.making.as_mut().expect("the page makes a file or a folder").name,
             Screen::WlanPassword => &mut self.state.password,
             Screen::WlanAdd => {
                 let a = self.state.adding.as_mut().expect("the page adds a network");
@@ -649,6 +671,27 @@ impl App {
                         _ if name == *current => return self.back(now),
                         _ if taken => self.say_taken(now),
                         _ => return vec![Effect::Rename { path: self.entry_path(), name }],
+                    }
+                }
+                // A name the folder cannot take is turned down here, in
+                // the user's words; the keyboard then types the name again.
+                Screen::NewEntry => {
+                    let l = self.state.lang;
+                    let m = self.state.making.as_ref().expect("the page makes a file or a folder");
+                    let name = m.name.clone();
+                    let folder = m.folder;
+                    let mode = m.mode;
+                    let taken = self.state.files.entries.as_ref().is_ok_and(|entries| entries.iter().any(|e| e.name == name));
+                    let why = match name.as_str() {
+                        "" => Some(l.pick(texts::toast::ENTER_NAME).to_string()),
+                        "." | ".." => Some(l.pick(texts::toast::NAME_DOTS).to_string()),
+                        _ if name.contains('/') => Some(l.pick(texts::toast::NAME_SLASH).to_string()),
+                        _ if taken => Some(texts::toast::name_taken(l, &name)),
+                        _ => None,
+                    };
+                    match why {
+                        Some(why) => self.say(&why, now),
+                        None => return vec![Effect::Make { into: self.state.files.path.clone(), name, folder, mode }],
                     }
                 }
                 // A password the network's protection cannot take is turned

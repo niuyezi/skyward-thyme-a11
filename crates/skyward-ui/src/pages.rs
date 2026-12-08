@@ -103,6 +103,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::CantStart => cant_start(cx),
         Screen::Unhandled => unhandled(cx),
         Screen::Rename => rename(cx),
+        Screen::NewMenu => new_menu(cx),
+        Screen::NewEntry => new_entry(cx),
         Screen::Clash => clash(cx),
         Screen::FileJob => file_job(cx),
         Screen::Wlan => wlan(cx),
@@ -2662,8 +2664,11 @@ pub fn files(cx: &Ctx) -> Frame {
         Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]) }
     });
     let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
+    // What can be made in the folder shown, to the left of the terminal;
+    // a folder that takes nothing says so when it is asked.
+    let button2 = Some((widgets::Glyph::Plus, Action::OpenNew));
     let root = l.pick(texts::files::ROOT);
-    Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
+    Frame { dock, button, button2, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
 }
 
 /// A place's folders and the files in them that can be installed, to
@@ -2839,6 +2844,90 @@ pub fn rename(cx: &Ctx) -> Frame {
     widgets::footnote(&mut c, t, f, y, l.pick(texts::files::RENAME_NOTE));
     keyboard_hits(&mut c, t, f, s, l.pick(texts::common::DONE), &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(texts::files::RENAME), top) }
+}
+
+/// What can be made in the folder the file manager shows.
+pub fn new_menu(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = page(cx);
+    let top = t.m.content_top;
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::files::MAKE));
+    let choices = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(texts::files::NEW_FILE)).icon(ORANGE, Icon::Log),
+        Row::new(l.pick(texts::files::NEW_FOLDER)).icon(ORANGE, Icon::Folder),
+    ]);
+    let out = hits(&choices.rows, &[Action::NewFile, Action::NewFolder]);
+    Frame::new(t, c, out, l.pick(texts::files::MAKE), top)
+}
+
+/// The name of the file or folder to make, typed on the keyboard, and the
+/// permissions it is given, ticked: read, write and run for the owner, the
+/// group and the others, and the three special bits, with what they come to
+/// as `rwxrwxrwx` and three octal digits under them.
+pub fn new_entry(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let making = s.making.as_ref().expect("the page makes a file or a folder");
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let field = |y: f32| Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0));
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::files::NAME));
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &making.name);
+    out.push(Hit { rect: field(y), action: Action::NewNameField });
+
+    // The permissions, as the grid a file manager draws them in: three
+    // columns of what may be done, three rows of who may do it, and the
+    // three special bits on a row under them. The page is laid out above
+    // the keyboard, which leaves a short screen little room, so the rows
+    // are kept close and nothing is given a section of its own: the whole
+    // grid comes to less than the keyboard's own height.
+    use texts::files::mode as said;
+    let mode = making.mode;
+    let y = widgets::section(&mut c, t, f, below + m.card_gap, l.pick(texts::files::PERMISSIONS));
+    let left = m.margin;
+    let full = m.w as f32 - m.margin * 2.0;
+    let label_w = (full * 0.28).min(m.dp(104.0));
+    let col_w = (full - label_w) / 3.0;
+    let box_w = m.dp(28.0);
+    let pitch = m.dp(38.0);
+    let heading_y = y + m.dp(4.0);
+    for (i, name) in [said::READ, said::WRITE, said::EXECUTE].into_iter().enumerate() {
+        let cx = left + label_w + col_w * i as f32 + col_w / 2.0;
+        c.text_center(&f.label, l.pick(name), cx, heading_y + m.dp(10.0), m.label_px, t.pal.section);
+    }
+    let mut row_y = heading_y + m.dp(26.0);
+    for (title, shift) in [(said::OWNER, 6), (said::GROUP, 3), (said::OTHERS, 0)] {
+        c.text_center(&f.value, l.pick(title), left + label_w / 2.0, row_y + box_w / 2.0, m.sub_px, t.pal.text);
+        for (i, bit) in [4u32 << shift, 2 << shift, 1 << shift].into_iter().enumerate() {
+            let cx = left + label_w + col_w * i as f32 + col_w / 2.0;
+            widgets::check_box(&mut c, t, cx, row_y, mode & bit != 0);
+            out.push(Hit { rect: Rect::new(cx - col_w / 2.0, row_y - m.dp(5.0), col_w, pitch), action: Action::NewModeBit(bit) });
+        }
+        row_y += pitch;
+    }
+    // The special bits, which say how the entry is started rather than who
+    // may do what with it: on a row of their own, each named under its box.
+    row_y += m.dp(6.0);
+    let special = [("SUID", 0o4000), ("SGID", 0o2000), (l.pick(said::STICKY), 0o1000)];
+    for (i, (name, bit)) in special.into_iter().enumerate() {
+        let cx = left + label_w + col_w * i as f32 + col_w / 2.0;
+        widgets::check_box(&mut c, t, cx, row_y, mode & bit != 0);
+        c.text_center(&f.value, name, cx, row_y + box_w + m.dp(11.0), m.sub_px, t.pal.value);
+        out.push(Hit { rect: Rect::new(cx - col_w / 2.0, row_y - m.dp(5.0), col_w, pitch + m.dp(18.0)), action: Action::NewModeBit(bit) });
+    }
+    // What the ticks come to, as `ls -l` writes it and in octal, so neither
+    // has to be worked out from the other, and under it what to do to make
+    // the entry. Both stand above the keyboard rather than under the grid,
+    // where the keys would hide them.
+    let line = said::bits(l, fmt::mode(mode), format!("{:04o}", mode & 0o7777));
+    let at = row_y + box_w + m.dp(30.0);
+    c.text_center(&f.value, &line, left + full / 2.0, at, m.sub_px, t.pal.text);
+    widgets::footnote(&mut c, t, f, at + m.dp(10.0), l.pick(texts::files::NEW_NOTE));
+
+    keyboard_hits(&mut c, t, f, s, l.pick(texts::common::DONE), &mut out);
+    let title = l.pick(if making.folder { texts::files::NEW_FOLDER } else { texts::files::NEW_FILE });
+    Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
 }
 
 /// The folder an entry goes to already holds its name: what to do.

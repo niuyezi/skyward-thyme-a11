@@ -1032,6 +1032,10 @@ ask_delete_folder = "Hapus “{name}” beserta semua isinya? Yang dihapus tidak
 file_info = "Info file"
 folder_info = "Info folder"
 rename_note = "Nama tidak boleh berisi “/”. Ketuk Selesai untuk menyimpannya."
+make = "Buat"
+new_file = "Berkas baru"
+new_folder = "Folder baru"
+new_note = "Centang apa yang boleh dilakukan masing-masing. Ketuk Selesai untuk membuatnya."
 
 [files.size]
 other = "{size} ({n} byte)"
@@ -1262,6 +1266,7 @@ name_dots = "Nama tidak boleh “.” atau “..”"
 name_slash = "Nama tidak boleh berisi “/”"
 name_taken = "Folder ini sudah berisi “{name}”"
 renamed = "Nama diganti"
+made = "Dibuat"
 inside_itself = "“{name}” tidak dapat dimasukkan ke dalam dirinya sendiri"
 already_there = "“{name}” sudah ada di folder ini"
 copied = "Disalin"

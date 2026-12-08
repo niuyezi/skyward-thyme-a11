@@ -1038,6 +1038,10 @@ ask_delete_folder = "Xóa “{name}” và mọi thứ bên trong? Không thể 
 file_info = "Thông tin tệp"
 folder_info = "Thông tin thư mục"
 rename_note = "Tên không được chứa “/”. Nhấn Xong để lưu."
+make = "Tạo"
+new_file = "Tệp mới"
+new_folder = "Thư mục mới"
+new_note = "Đánh dấu những gì mỗi người được làm. Chạm “Xong” để tạo."
 
 [files.size]
 one = "{size} ({n} byte)"
@@ -1269,6 +1273,7 @@ name_dots = "Tên không được là “.” hoặc “..”"
 name_slash = "Tên không được chứa “/”"
 name_taken = "Thư mục này đã có “{name}”"
 renamed = "Đã đổi tên"
+made = "Đã tạo"
 inside_itself = "Không thể đưa “{name}” vào chính nó"
 already_there = "“{name}” đã ở trong thư mục này"
 copied = "Đã sao chép"

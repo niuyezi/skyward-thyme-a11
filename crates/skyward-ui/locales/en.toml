@@ -1171,6 +1171,10 @@ file_info = "File info"
 folder_info = "Folder info"
 # Under the field a new name is typed in.
 rename_note = "A name can't hold “/”. Tap Done to save it."
+make = "Make"
+new_file = "New file"
+new_folder = "New folder"
+new_note = "Tick what each may do. Tap Done to make it."
 
 # A file's size as the list writes it, and to the byte.
 [files.size]
@@ -1422,6 +1426,7 @@ name_dots = "A name can't be “.” or “..”"
 name_slash = "A name can't hold “/”"
 name_taken = "This folder already has “{name}”"
 renamed = "Renamed"
+made = "Made it"
 inside_itself = "“{name}” can't go inside itself"
 already_there = "“{name}” is already in this folder"
 copied = "Copied"

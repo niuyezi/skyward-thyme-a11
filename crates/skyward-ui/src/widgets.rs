@@ -1110,6 +1110,8 @@ pub enum Glyph {
     Terminal,
     /// A tick: keep what was done.
     Done,
+    /// A plus: make something new.
+    Plus,
 }
 
 /// The centre and radius of the round button at the right end of the bar,
@@ -1125,6 +1127,30 @@ pub fn button_rect(t: &Theme) -> Rect {
     Rect::new(t.m.w as f32 - b.x - b.w, b.y, b.w, b.h)
 }
 
+/// The centre, radius and tap area of the round button left of the one at
+/// the right end of the bar, one disc to its left.
+pub fn button2_disc(t: &Theme) -> (f32, f32, f32) {
+    let (cx, cy, r) = button_disc(t);
+    (cx - r * 2.0 - t.m.dp(8.0), cy, r)
+}
+
+/// The area that answers a tap on that second button.
+pub fn button2_rect(t: &Theme) -> Rect {
+    let b = back_rect(t);
+    let (cx, _, _) = button2_disc(t);
+    Rect::new(cx - b.w / 2.0, b.y, b.w, b.h)
+}
+
+/// The chip behind that second button, as the one behind `<`.
+pub fn button2_chip(t: &Theme) -> (Canvas, i32, i32) {
+    chip(t, button2_disc(t))
+}
+
+/// The second button's glyph, in strokes as heavy as the `<`'s.
+pub fn button2_glyph(c: &mut Canvas, t: &Theme, glyph: Glyph, color: Rgba) {
+    glyph_at2(c, t, glyph, 0.0, 0.0, color);
+}
+
 /// The chip behind that button, as the one behind `<`.
 pub fn button_chip(t: &Theme) -> (Canvas, i32, i32) {
     chip(t, button_disc(t))
@@ -1138,9 +1164,20 @@ pub fn button_glyph(c: &mut Canvas, t: &Theme, glyph: Glyph, color: Rgba) {
 /// The glyph moved by (`dx`, `dy`), its strokes spanning the same box about
 /// the disc's centre either way.
 fn glyph_at(c: &mut Canvas, t: &Theme, glyph: Glyph, dx: f32, dy: f32, color: Rgba) {
+    let (cx, cy, r) = button_disc(t);
+    glyph_over(c, t, glyph, cx + dx, cy + dy, r, color);
+}
+
+/// The same for the button left of it.
+fn glyph_at2(c: &mut Canvas, t: &Theme, glyph: Glyph, dx: f32, dy: f32, color: Rgba) {
+    let (cx, cy, r) = button2_disc(t);
+    glyph_over(c, t, glyph, cx + dx, cy + dy, r, color);
+}
+
+/// A glyph's strokes about (`cx`, `cy`).
+fn glyph_over(c: &mut Canvas, t: &Theme, glyph: Glyph, cx: f32, cy: f32, _r: f32, color: Rgba) {
     let m = &t.m;
-    let (cx, cy, _) = button_disc(t);
-    let (cx, cy, sw) = (cx + dx, cy + dy, m.back_stroke);
+    let sw = m.back_stroke;
     let at = |x: f32, y: f32| (cx + m.dp(x), cy + m.dp(y));
     let mut stroke = |(x0, y0): (f32, f32), (x1, y1): (f32, f32)| c.line(x0, y0, x1, y1, sw, color);
     match glyph {
@@ -1153,6 +1190,10 @@ fn glyph_at(c: &mut Canvas, t: &Theme, glyph: Glyph, dx: f32, dy: f32, color: Rg
             stroke(at(-8.0, 0.0), at(-2.5, 5.5));
             stroke(at(-2.5, 5.5), at(8.0, -5.5));
         }
+        Glyph::Plus => {
+            stroke(at(-8.0, 0.0), at(8.0, 0.0));
+            stroke(at(0.0, -8.0), at(0.0, 8.0));
+        }
     }
 }
 
@@ -1160,9 +1201,29 @@ fn glyph_at(c: &mut Canvas, t: &Theme, glyph: Glyph, dx: f32, dy: f32, color: Rg
 /// and its glyph lighter on it, inked once where its strokes meet.
 pub fn button_held(c: &mut Canvas, t: &Theme, glyph: Glyph) {
     let (cx, cy, r) = button_disc(t);
+    held_over(c, t, glyph, cx, cy, r, |c, t, glyph, dx, dy| glyph_at(c, t, glyph, dx, dy, Rgba::rgb(0, 0, 0)));
+}
+
+/// The second button held down, as the first is.
+pub fn button2_held(c: &mut Canvas, t: &Theme, glyph: Glyph) {
+    let (cx, cy, r) = button2_disc(t);
+    held_over(c, t, glyph, cx, cy, r, |c, t, glyph, dx, dy| glyph_at2(c, t, glyph, dx, dy, Rgba::rgb(0, 0, 0)));
+}
+
+/// A round button held down at (`cx`, `cy`) of radius `r`, its glyph drawn
+/// by `ink`.
+fn held_over(
+    c: &mut Canvas,
+    t: &Theme,
+    glyph: Glyph,
+    cx: f32,
+    cy: f32,
+    r: f32,
+    ink: impl Fn(&mut Canvas, &Theme, Glyph, f32, f32),
+) {
     c.fill_circle(cx, cy, r, t.pal.button_press);
     let side = (r * 2.0).ceil() as u32 + 2;
-    let art = Sprite::capture(cx - r - 1.0, cy - r - 1.0, side, side, |c, dx, dy| glyph_at(c, t, glyph, dx, dy, Rgba::rgb(0, 0, 0)));
+    let art = Sprite::capture(cx - r - 1.0, cy - r - 1.0, side, side, |c, dx, dy| ink(c, t, glyph, dx, dy));
     art.draw(c, 0.0, 0.0, t.pal.text, BACK_HELD_ALPHA as f32 / 255.0);
 }
 
@@ -2809,6 +2870,25 @@ pub fn check_circle(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, on: bool) {
         c.line(cx - s * 0.1, cy + s * 0.32, cx + s * 0.44, cy - s * 0.3, m.stroke, Rgba::rgb(255, 255, 255));
     } else {
         c.stroke_circle(cx, cy, d / 2.0 - m.dp(1.0), m.dp(2.0), t.pal.switch_off);
+    }
+}
+
+/// The box of a permission, its top left at (`x`, `y`) and `box_w` across:
+/// a filled square with a tick on the one set, an outlined one on the
+/// others. A square rather than [`check_circle`]'s disc, as a permission is
+/// a bit of a row of bits and the grid reads as a table of them.
+pub fn check_box(c: &mut Canvas, t: &Theme, x: f32, y: f32, on: bool) {
+    let m = &t.m;
+    let d = m.dp(30.0);
+    let r = m.dp(5.0);
+    if on {
+        c.fill_round_rect(x - d / 2.0, y, d, d, r, t.pal.accent);
+        let s = d * 0.5;
+        let cy = y + d / 2.0;
+        c.line(x - s * 0.44, cy + s * 0.02, x - s * 0.1, cy + s * 0.34, m.stroke, Rgba::rgb(255, 255, 255));
+        c.line(x - s * 0.1, cy + s * 0.34, x + s * 0.46, cy - s * 0.3, m.stroke, Rgba::rgb(255, 255, 255));
+    } else {
+        c.stroke_round_rect(x - d / 2.0, y, d, d, r, m.dp(2.0), t.pal.switch_off);
     }
 }
 

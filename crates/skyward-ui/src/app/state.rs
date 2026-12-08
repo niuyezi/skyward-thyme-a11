@@ -141,6 +141,8 @@ pub struct State {
     pub clip: Option<Clip>,
     /// What is typed as an entry's new name.
     pub new_name: String,
+    /// The file or folder the file manager is making, as its page shows it.
+    pub making: Option<Making>,
     /// The text file the editor page shows, as typed so far.
     pub editor: Option<Editor>,
     /// Deleting the entry the file page shows, or the backup the restore
@@ -258,6 +260,7 @@ impl Default for State {
             asked: Asked::default(),
             clip: None,
             new_name: String::new(),
+            making: None,
             editor: None,
             asking_delete: false,
             clash: None,
