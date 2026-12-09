@@ -26,6 +26,10 @@ const HINT_DP: f32 = 34.0;
 /// panel is still made out behind it.
 const VEIL: f32 = 0.4;
 
+/// A white lock needs a blue disc with enough contrast on a light page;
+/// the dark theme's navy badge already provides it.
+const LIGHT_DISC: Rgba = Rgba::rgb(125, 156, 211);
+
 /// The track the knob is slid along, as the swipe-to-confirm control's.
 pub fn track(m: &Metrics) -> Rect {
     let h = m.dp(56.0);
@@ -43,7 +47,7 @@ pub fn draw(out: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, slide: f32) {
     // The lock stands a little above the middle of what is left above the
     // track, where a thumb reaches past it.
     let cy = track.y * 0.46;
-    out.fill_circle(cx, cy, m.dp(DISC_DP) / 2.0, t.pal.badge);
+    out.fill_circle(cx, cy, m.dp(DISC_DP) / 2.0, if t.dark { t.pal.badge } else { LIGHT_DISC });
     icons::glyph(out, Icon::Lock, cx, cy, m.dp(LOCK_DP), Rgba::rgb(255, 255, 255));
     out.text_center(&f.heading, l.pick(texts::lock::HINT), cx, cy + m.dp(DISC_DP) / 2.0 + m.dp(HINT_DP), m.row_title_px, t.pal.subtitle);
     widgets::confirm(out, t, f, track.y, l.pick(texts::lock::SLIDE), false, slide);
