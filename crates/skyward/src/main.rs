@@ -82,6 +82,11 @@ enum Cmd {
     },
     /// Run as the recovery service (what init starts as /system/bin/recovery).
     Recovery,
+    /// Ask the running recovery to make this start permanent, for the
+    /// connected computer's one-click tool. This uses the same local control
+    /// socket as adbd; no network listener is opened.
+    #[cfg(target_os = "android")]
+    InstallSelf,
     /// Reboot through init: system, recovery, fastboot, bootloader, edl, or
     /// off.
     Reboot { target: String },
@@ -271,6 +276,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Recovery => recovery(),
+        #[cfg(target_os = "android")]
+        Cmd::InstallSelf => ui::ask_to_install_self(),
         Cmd::Reboot { target } => {
             let p = Power::parse(&target).ok_or_else(|| anyhow!("unknown target {target:?}"))?;
             skyward_sys::power(p)

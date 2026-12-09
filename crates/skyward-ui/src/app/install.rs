@@ -532,6 +532,19 @@ mod tests {
     }
 
     #[test]
+    fn a_computers_request_uses_the_same_guarded_self_install() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Install, &f, &i);
+        assert!(app.act(Action::InstallSelf, 0).is_empty(), "an ordinary image has nothing to install itself from");
+        app.state.self_image = true;
+        assert_eq!(app.act(Action::InstallSelf, 0), vec![Effect::InstallSelf]);
+        let kind = ImageKind::Boot { kernel: true, ramdisk: skyward_install::Ramdisk::Recovery };
+        app.install(Event::Image { kind, size: 201_326_592, partitions: slotted(&["boot"]) }, 0);
+        assert_eq!(picked(&app), Pick::Current);
+        assert!(app.act(Action::InstallSelf, 0).is_empty(), "a second request cannot run beside the first");
+    }
+
+    #[test]
     fn this_recoverys_own_image_goes_to_the_slot_the_phone_runs_from() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Install, &f, &i);

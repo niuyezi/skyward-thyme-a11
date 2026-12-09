@@ -22,7 +22,7 @@ use skyward_block::{fstab, mount, probe};
 use skyward_config::{DeviceConfig, Service};
 use skyward_crypto::data::{Closed, Opened};
 use skyward_install::asked::{self, Needs};
-use skyward_install::{Detach, Installer, Options};
+use skyward_install::{Detach, Installer, Options, Outcome};
 use skyward_sys::bcb::{self, Work, REFORMATS};
 use skyward_sys::control::{Control, Request};
 use skyward_sys::Power;
@@ -37,7 +37,7 @@ use skyward_sys::uevent;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    MakeRefused, RenameRefused, Screen, Shot, Source, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING,
+    Install, MakeRefused, RenameRefused, Screen, Shot, Source, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING,
     DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, PATCHED_INSTALL_MANAGER, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
@@ -97,6 +97,9 @@ const STORAGE_LOGS: &str = "Skyward/logs";
 /// holds, which is rebuilt and written back, so the phone comes up in the
 /// recovery from a start the bootloader hands to the system.
 pub(crate) const ENV_RAMDISK_GZ: &str = "/skyward/env-ramdisk.cpio.gz";
+/// A small, replaceable result file lets the connected computer follow a
+/// permanent install without exposing the recovery's screen or internals.
+const SELF_STATUS: &str = "/skyward/run/install-self.status";
 /// Where the boot image rebuilt from it waits for the installer to write
 /// into the boot partition.
 pub(crate) const SELF_IMG: &str = "/skyward/run/self.img";
@@ -1173,6 +1176,23 @@ fn job_end(end: filework::End) -> JobEnd {
 /// first of them; asking for nothing, they start at `start`. `programs`
 /// are the phone's own that the recovery keeps running: the
 /// configuration's, and those the phone's partitions name for its keys.
+/// Ask the running recovery to make this temporary start permanent. The
+/// control socket is init's local socket, not a network service; the recovery
+/// performs the same guarded install as its own install button.
+pub fn ask_to_install_self() -> Result<()> {
+    use std::os::unix::net::UnixStream;
+    let mut socket = UnixStream::connect("/dev/socket/recovery").context("connect to the running recovery")?;
+    socket.write_all(b"i").context("ask the running recovery to install itself")?;
+    println!("Skyward accepted the install request. Wait for its result on the phone.");
+    Ok(())
+}
+
+fn self_status(text: &str) {
+    if let Err(e) = fs::write(SELF_STATUS, format!("{text}\n")) {
+        let _ = skyward_sys::kmsg(&format!("the computer could not be told how the install went: {e:#}"));
+    }
+}
+
 pub fn run(cfg: &DeviceConfig, programs: &[Service], font: &Path, mono: &Path, request: bcb::Request, start: Screen, dump: Option<&Path>) -> Result<()> {
     let mut pages = Pages::open(cfg, programs, font, mono, request, start, dump)?;
     pages.begin()?;
@@ -1313,6 +1333,9 @@ struct Pages<'a> {
     /// waits for its work and would hold the page up, and what it tells
     /// is thrown away so no installer opens after the page has gone.
     refit_given_up: bool,
+    /// This install was requested by the connected computer, which reads
+    /// its result from the small status file rather than from the screen.
+    self_by_computer: bool,
     /// A switch the system asked for, under way; then the phone starts the
     /// system switched to.
     /// A switch went through and the phone is restarting into the system.
@@ -1547,6 +1570,7 @@ impl<'a> Pages<'a> {
             browser: None,
             refitter: None,
             refit_given_up: false,
+            self_by_computer: false,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
             scanned_at: Instant::now(),
@@ -2017,6 +2041,20 @@ impl Pages<'_> {
             let wipe_after = matches!(ev, Told::Finished(Outcome::Installed { wipe: true, .. }));
             let script_cache = matches!(ev, Told::Finished(Outcome::Ran { wipe_cache: true, .. }));
             eprintln!("install {ev:?}");
+            if self.self_by_computer {
+                if let Told::Image { .. } = ev {
+                    self_status("writing");
+                }
+                if let Told::Finished(outcome) = &ev {
+                    let result = match outcome {
+                        Outcome::Flashed { .. } => "success".to_string(),
+                        Outcome::Cancelled => "cancelled:The install was stopped. No success is reported.".to_string(),
+                        other => format!("failed:The recovery could not finish the install: {other:?}"),
+                    };
+                    self_status(&result);
+                    self.self_by_computer = false;
+                }
+            }
             match &ev {
                 // Rescue's own erasing tells rescue how it went once it
                 // ends; file transfer that will not let internal
@@ -2396,6 +2434,10 @@ impl Pages<'_> {
         }
         if let Some(which) = refused {
             self.refitter = None;
+            if self.self_by_computer {
+                self_status("failed:The current boot image cannot safely carry this recovery. Nothing was written.");
+                self.self_by_computer = false;
+            }
             // The donor's kernel would not read the ramdisk written beside
             // it, so nothing is written: the page says which kernel it is
             // and what to flash first, in the language it speaks.
@@ -2410,6 +2452,10 @@ impl Pages<'_> {
         }
         if let Some(why) = failed {
             self.refitter = None;
+            if self.self_by_computer {
+                self_status("failed:The recovery could not rebuild the current boot image. Nothing was written.");
+                self.self_by_computer = false;
+            }
             // The reason goes to the kernel log, and to the screen either
             // way: a log that cannot be written must not take the page down
             // with it, which would leave the recovery to be started again.
@@ -2739,7 +2785,11 @@ impl Pages<'_> {
                 Incoming::Drive(drive) => self.app.set_usb_drive(drive),
                 Incoming::Asked(asked) => {
                     skyward_sys::kmsg(&format!("asked on the recovery socket: {asked:?}"))?;
-                    answer(asked, self.fastboot)
+                    if asked == Request::InstallSelf {
+                        self.asked_to_install_self(now)?
+                    } else {
+                        answer(asked, self.fastboot)
+                    }
                 }
                 Incoming::Input(Event::Touch(t, at)) => self.app.touch(t, &self.fonts, at),
                 Incoming::Input(Event::Key(k, true)) => self.app.key(k, now),
@@ -2754,6 +2804,28 @@ impl Pages<'_> {
             }
         }
         Ok(())
+    }
+
+    /// A computer asked for the same permanent install as the install page.
+    /// Opening the data partition is unrelated: rebuilding and writing boot
+    /// needs neither its files nor its screen lock. Only one install may run.
+    fn asked_to_install_self(&mut self, now: u64) -> Result<Vec<Effect>> {
+        let answer = match self.app.state.install {
+            Install::Idle | Install::Finished { .. } if self.app.state.self_image && !self.fastboot => {
+                self.self_by_computer = true;
+                self_status("working");
+                vec![Effect::InstallSelf]
+            }
+            Install::Idle | Install::Finished { .. } => {
+                self_status("failed:This image cannot make itself permanent. Use the bundled temporary-start image.");
+                Vec::new()
+            }
+            _ => {
+                self_status("failed:Another install is still running. Wait for it to finish before trying again.");
+                Vec::new()
+            }
+        };
+        Ok(answer)
     }
 
     /// Do what a page asks for, and give what the pages ask for in answer
@@ -3194,6 +3266,10 @@ impl Pages<'_> {
                 // clears it, and without one the next install is refused
                 // as unfinished.
                 self.refit_given_up = self.refitter.is_some();
+                if self.self_by_computer {
+                    self_status("cancelled:The install was stopped. No success is reported.");
+                    self.self_by_computer = false;
+                }
                 let cancelled = skyward_install::Event::Finished(skyward_install::Outcome::Cancelled);
                 self.app.install(cancelled, now);
             }

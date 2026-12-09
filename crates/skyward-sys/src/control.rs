@@ -18,6 +18,8 @@ pub enum Request {
     Fastboot,
     /// fastbootd, for `fastboot reboot recovery`.
     Recovery,
+    /// The one-click tool on a connected computer, through the local shell.
+    InstallSelf,
 }
 
 impl Request {
@@ -25,6 +27,7 @@ impl Request {
         Ok(match byte {
             b'f' => Request::Fastboot,
             b'r' => Request::Recovery,
+            b'i' => Request::InstallSelf,
             _ => bail!("the recovery socket got {byte:#04x}, which asks for nothing"),
         })
     }
@@ -32,7 +35,8 @@ impl Request {
 
 /// The socket init makes for the recovery service: adbd and fastbootd each
 /// connect and write one byte, to have the recovery go over to fastboot or
-/// come back from it.
+/// come back from it. The connected computer's local shell can ask for the
+/// same permanent install as the recovery's own install button.
 pub struct Control {
     listener: UnixListener,
 }
@@ -103,10 +107,10 @@ mod tests {
         let path = socket("asks");
         let control = Control::over(UnixListener::bind(&path).unwrap()).unwrap();
         assert!(control.requests().unwrap().is_empty(), "no one has connected");
-        for byte in *b"fr" {
+        for byte in *b"fri" {
             UnixStream::connect(&path).unwrap().write_all(&[byte]).unwrap();
         }
-        assert_eq!(control.requests().unwrap(), vec![Request::Fastboot, Request::Recovery]);
+        assert_eq!(control.requests().unwrap(), vec![Request::Fastboot, Request::Recovery, Request::InstallSelf]);
         assert!(control.requests().unwrap().is_empty(), "each is taken once");
         std::fs::remove_file(&path).unwrap();
     }
