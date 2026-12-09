@@ -12,10 +12,8 @@ impl App {
         }
         // The lock screen takes the finger itself: only its knob, slid to
         // the end of its track, takes it away, and nothing under it is
-        // pressed meanwhile. While it waits for the panel to come up it
-        // is not there yet, and a finger that lands then only keeps the
-        // panel awake.
-        if self.lock_shown(now) {
+        // pressed meanwhile. It appears with the lit panel, without a wait.
+        if self.lock_shown() {
             return self.touch_locked(ev, now);
         }
         if self.locked {
@@ -426,10 +424,9 @@ impl App {
             if key == Key::Power {
                 self.wake(now);
                 // The panel went dark and the power key lit it: the lock
-                // screen stands over the page until its knob is slid away,
-                // once the panel has had its moment to come up.
+                // screen stands over the page as soon as the panel is lit,
+                // until its knob is slid away.
                 self.locked = true;
-                self.locked_at = Some(now);
                 self.unlock = 0.0;
             }
             self.button = Some((key, Press::Spent));
@@ -438,7 +435,7 @@ impl App {
         // While the lock stands, no key works the page under it. The power
         // key turns the panel off as ever, and a volume key held slides
         // the lock's knob along, for a phone whose glass answers nothing.
-        if self.lock_shown(now) {
+        if self.lock_shown() {
             self.stir(now);
             self.dirty = true;
             match key {
@@ -516,7 +513,7 @@ impl App {
             }
             // With the lock standing, the power key turns the panel off
             // and works no control of the page under it.
-            Key::Power if self.lock_shown(now) => {
+            Key::Power if self.lock_shown() => {
                 self.button = Some((key, Press::Spent));
                 self.sleep(now);
                 vec![Effect::Ticks]

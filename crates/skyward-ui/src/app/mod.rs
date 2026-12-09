@@ -783,10 +783,6 @@ const CHORD_MS: u64 = 150;
 const SLID: f32 = 0.9;
 /// How long the power key held takes the knob the whole way along.
 const SLIDE_MS: u64 = 700;
-/// How long after the panel is told to light the lock screen waits before
-/// it shows: the panel takes that long to come up, and over a panel still
-/// going dark it would flash.
-const LOCK_DELAY_MS: u64 = 200;
 /// The response, in seconds, of the spring the page scrolls on to show
 /// the control the keys moved to.
 const SEEK_PERIOD: f32 = 0.35;
@@ -1162,11 +1158,6 @@ pub struct App {
     /// The panel was dark and has been lit again: the lock screen stands
     /// over the page until its knob is slid to the end of its track.
     locked: bool,
-    /// When the panel lit with the lock armed. The panel takes a moment to
-    /// come up, and until it has the lock screen would stand over a panel
-    /// that is still going dark, so it waits; `None` while the panel is
-    /// going dark or dark, when the lock screen is not to show at all.
-    locked_at: Option<u64>,
     /// How far along its track the lock screen's knob stands, from 0 at
     /// its left end to 1 at its right end.
     unlock: f32,
@@ -1279,7 +1270,6 @@ impl App {
             term: None,
             display_on: true,
             locked: false,
-            locked_at: None,
             unlock: 0.0,
             active: None,
             woke_at: None,
@@ -1439,9 +1429,6 @@ impl App {
         }
         let darkens = self.row_press.map(|p| p.rise).filter(|&rise| rise > now);
         let easing = self.bright.moving(now).then_some(now + BACKLIGHT_STEP_MS);
-        // The lock screen comes up once the panel has had its moment, which
-        // takes a frame of its own when nothing else does.
-        let locking = self.locked_at.filter(|_| self.locked && !self.lock_shown(now)).map(|at| at + LOCK_DELAY_MS);
         let held = match self.drag {
             Drag::Press { action: Some(Action::OpenEntry(_)), at, .. } => Some(at + LONG_PRESS_MS),
             _ => None,
@@ -1454,7 +1441,7 @@ impl App {
         let blink = self.blink_at(now).filter(|_| self.display_on).map(|(_, next)| next);
         let chord = self.chord.map(|(_, at)| at + CHORD_MS);
         let sidebar = self.split.as_ref().filter(|_| self.split_active()).and_then(|sp| sp.has_deadline(now));
-        [self.toast.as_ref().map(|t| t.1), easing, self.idle_due(), held, repeat, blink, darkens, chord, sidebar, locking]
+        [self.toast.as_ref().map(|t| t.1), easing, self.idle_due(), held, repeat, blink, darkens, chord, sidebar]
             .into_iter()
             .flatten()
             .min()
@@ -1565,10 +1552,6 @@ impl App {
                 self.scroll_rows(rows - scrolled);
             }
             self.glide = if done { None } else { Some((glide, pitch, rows)) };
-        }
-        // The lock screen comes up once the panel has had its moment.
-        if self.locked_at.is_some() && !self.lock_shown(now) {
-            self.dirty = true;
         }
         // The power key held on the lock screen slides its knob.
         if let Some((_, Press::Unlock { at })) = self.button {

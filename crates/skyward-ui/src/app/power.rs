@@ -8,12 +8,11 @@ impl App {
         self.display_on
     }
 
-    /// Whether the lock screen stands on the panel now: the panel lit with
-    /// the lock armed, and has had the moment it takes to come up since.
-    /// Until it has, the page shows as it lights, and nothing a finger
-    /// does counts.
-    pub fn lock_shown(&self, now: u64) -> bool {
-        self.locked && self.locked_at.is_some_and(|at| now.saturating_sub(at) >= LOCK_DELAY_MS)
+    /// Whether the lock screen stands on the panel now. It is armed as the
+    /// panel goes dark but is never drawn there; the power key lighting the
+    /// panel brings it up at once, with no extra delay.
+    pub fn lock_shown(&self) -> bool {
+        self.locked && self.display_on
     }
 
     /// The backlight at `now`: off, or this share of the brightness at the
@@ -43,7 +42,6 @@ impl App {
             // once; only the power key lighting a dark panel comes up on
             // the lock screen, which it arms as the panel goes dark.
             self.locked = false;
-            self.locked_at = None;
             self.dirty = true;
             self.darkening = None;
             self.curtain.set(true, now);
@@ -114,7 +112,6 @@ impl App {
         // nothing while the panel goes dark, nor until it has come up
         // again, which is when the power key lighting it says so.
         self.locked = true;
-        self.locked_at = None;
         self.unlock = 0.0;
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
@@ -337,16 +334,15 @@ mod tests {
         assert_eq!(app.top().1, 0.0, "nor scrolled the page");
         press(&mut app, Key::Power, 200);
         assert!(app.display_on());
-        // The power key lighting a dark panel brings the lock screen up,
-        // once the panel has had its moment: a tap before it shows, and a
-        // tap on it, both press nothing of the page underneath.
-        tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 700);
+        assert!(app.lock_shown(), "the lock screen is up in the same instant as the panel");
+        // A tap at that same instant cannot reach the page underneath.
+        tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 200);
         assert_eq!(app.screen(), Screen::Home, "the lock screen keeps the page's controls from a tap");
         let track = crate::lock::track(&app.theme().m);
         let y = track.y + track.h / 2.0;
-        app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 700 + LOCK_DELAY_MS);
-        app.touch(Touch::Move(track.x + track.w - track.h / 2.0, y), &f, 720 + LOCK_DELAY_MS);
-        app.touch(Touch::Up, &f, 740 + LOCK_DELAY_MS);
+        app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 700);
+        app.touch(Touch::Move(track.x + track.w - track.h / 2.0, y), &f, 720);
+        app.touch(Touch::Up, &f, 740);
         assert!(!app.locked, "a slide along the track opens the recovery");
         tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 1000);
         assert_eq!(app.screen(), Screen::Settings, "a tap on the lit panel does");
