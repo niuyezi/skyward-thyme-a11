@@ -517,7 +517,21 @@ impl<'a> Keymaster<'a> {
     /// opened on it under a nonce of nothing and dropped again, which reads
     /// nothing and changes nothing.
     pub fn usable(&self, key_blob: &[u8], app_id: &[u8]) -> Result<()> {
-        let operation = self.begin(key_blob, app_id, &[0; NONCE_BYTES], None)?;
+        let mut opened = None;
+        let mut refused = None;
+        for (mac_length, application_id) in [(true, true), (false, true), (false, false)] {
+            match self.begin(key_blob, app_id, &[0; NONCE_BYTES], None, mac_length, application_id) {
+                Ok(operation) => {
+                    opened = Some(operation);
+                    break;
+                }
+                Err(e) => refused = Some(e),
+            }
+        }
+        let operation = match opened {
+            Some(operation) => operation,
+            None => return Err(refused.expect("a decryption is opened one way or another")),
+        };
         let mut call = Message::call(HARDWARE_SERVICE);
         call.u64(operation);
         let reply = self.device.transact(ABORT, &call).context("drop the decryption")?;
