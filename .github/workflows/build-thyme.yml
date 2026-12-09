@@ -4,8 +4,9 @@ name: Build thyme (Xiaomi 10S, Android 11)
 # recovery into the boot image's ramdisk rather than a partition of its own,
 # and Xiaomi's full update package for this phone carries no recovery
 # partition for skyward-pack to take out. The image is built on a clean boot
-# partition image, which is published as a release asset rather than
-# committed: it is 192 MiB, past what a repository holds.
+# partition image, which is kept as a draft release asset rather than
+# committed: it is 192 MiB, past what a repository holds. The draft is a
+# private build input, not a recovery release shown to the project's users.
 #
 # The stock boot image is fetched from the release this workflow names, its
 # SHA-256 checked, and skyward-pack builds on it with --as-boot so the
@@ -18,17 +19,17 @@ on:
   workflow_dispatch:
     inputs:
       boot_asset:
-        description: URL of the stock boot.img release asset
+        description: Optional URL of a stock boot.img; empty uses the draft build asset
         required: true
-        default: https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot/boot.img
+        default: ""
       boot_sha256:
         description: SHA-256 of that image, in lowercase hex
         required: true
-        default: ""
+        default: bfddf26ca3552eacaeeeb4c73f2cf9042443f578eaeb90d2a043a422f08b283a
       base_asset:
-        description: URL of the TWRP base image whose init boots straight into the recovery
+        description: Optional URL of a TWRP base image; empty uses the draft build asset
         required: true
-        default: https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme.img
+        default: ""
       base_sha256:
         description: SHA-256 of the TWRP base image, in lowercase hex
         required: true
@@ -88,10 +89,21 @@ jobs:
 
       - name: Fetch the stock boot image
         env:
-          BOOT_URL: ${{ inputs.boot_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot/boot.img' }}
+          BOOT_URL: ${{ inputs.boot_asset }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p stock
-          curl -fL --retry 3 --retry-delay 5 -o stock/boot.img "$BOOT_URL"
+          if [ -n "$BOOT_URL" ]; then
+            curl -fL --retry 3 --retry-delay 5 -o stock/boot.img "$BOOT_URL"
+          else
+            # Draft assets have no anonymous /releases/download URL. The
+            # workflow's read-only token can fetch this private build input.
+            curl -fL --retry 3 --retry-delay 5 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/octet-stream" \
+              -o stock/boot.img \
+              https://api.github.com/repos/niuyezi/skyward-thyme-a11/releases/assets/796856145
+          fi
           ls -l stock/boot.img
 
       - name: Check the image's SHA-256
@@ -116,10 +128,19 @@ jobs:
 
       - name: Fetch the TWRP base image
         env:
-          BASE_URL: ${{ inputs.base_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme.img' }}
+          BASE_URL: ${{ inputs.base_asset }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p base
-          curl -fL --retry 3 --retry-delay 5 -o base/twrp.img "$BASE_URL"
+          if [ -n "$BASE_URL" ]; then
+            curl -fL --retry 3 --retry-delay 5 -o base/twrp.img "$BASE_URL"
+          else
+            curl -fL --retry 3 --retry-delay 5 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/octet-stream" \
+              -o base/twrp.img \
+              https://api.github.com/repos/niuyezi/skyward-thyme-a11/releases/assets/809808067
+          fi
           ls -l base/twrp.img
 
       - name: Check the base image's SHA-256
