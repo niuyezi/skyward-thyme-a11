@@ -168,7 +168,7 @@ impl App {
     /// as the panel goes off or comes up.
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
-        if self.lock_shown(now) {
+        if self.lock_shown() {
             // The lock screen stands over the page, which is drawn under
             // it and dimmed to a veil, so what was on the panel is still
             // made out behind it.

@@ -8,12 +8,11 @@ impl App {
         self.display_on
     }
 
-    /// Whether the lock screen stands on the panel now: the panel lit with
-    /// the lock armed, and has had the moment it takes to come up since.
-    /// Until it has, the page shows as it lights, and nothing a finger
-    /// does counts.
-    pub fn lock_shown(&self, now: u64) -> bool {
-        self.locked && self.locked_at.is_some_and(|at| now.saturating_sub(at) >= LOCK_DELAY_MS)
+    /// Whether the lock screen stands on the panel now. It is armed as the
+    /// panel goes dark but is never drawn there; the power key lighting the
+    /// panel brings it up at once, with no extra delay.
+    pub fn lock_shown(&self) -> bool {
+        self.locked && self.display_on
     }
 
     /// The backlight at `now`: off, or this share of the brightness at the
@@ -43,7 +42,6 @@ impl App {
             // once; only the power key lighting a dark panel comes up on
             // the lock screen, which it arms as the panel goes dark.
             self.locked = false;
-            self.locked_at = None;
             self.dirty = true;
             self.darkening = None;
             self.curtain.set(true, now);
@@ -114,7 +112,6 @@ impl App {
         // nothing while the panel goes dark, nor until it has come up
         // again, which is when the power key lighting it says so.
         self.locked = true;
-        self.locked_at = None;
         self.unlock = 0.0;
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
