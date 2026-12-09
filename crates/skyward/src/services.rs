@@ -60,6 +60,7 @@ const LIBRARY_PATH: &str = "LD_LIBRARY_PATH";
 /// `libraries` is a directory of shared libraries every one of them may
 /// need, searched after whatever it names itself.
 pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
+    sockets_folder()?;
     let known = accounts();
     for program in programs {
         let (s, who, given) = match readied(program, libraries, &known) {
@@ -112,8 +113,23 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
 /// program ends, init goes on, and so may whoever asks here. It runs as
 /// [`start`] runs one, finding its libraries in the folders it names.
 pub fn once(program: &Started) -> Result<ExitStatus> {
+    sockets_folder()?;
     let (s, who, given) = readied(program, None, &accounts())?;
     to_its_end(&s, &who, &given)
+}
+
+/// Make the folder init keeps its sockets in, as init makes it before any
+/// program runs. A program that binds a name there itself, as the phone's
+/// WLAN daemon does, finds it missing in a recovery that has started no
+/// program asking for a socket of its own, and gives up with nothing but
+/// "no such file or directory" to say why.
+fn sockets_folder() -> Result<()> {
+    if let Err(e) = fs::create_dir_all(SOCKETS) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(e).with_context(|| format!("make {SOCKETS}"));
+        }
+    }
+    fs::set_permissions(SOCKETS, fs::Permissions::from_mode(0o771)).with_context(|| format!("set the mode of {SOCKETS}"))
 }
 
 /// The accounts the phone knows, each by its name.

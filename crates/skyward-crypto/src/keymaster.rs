@@ -362,18 +362,38 @@ impl<'a> Keymaster<'a> {
     }
 
     /// Undo an AES-GCM encryption the key service did with `key_blob`.
+    ///
+    /// The phone's own storage code names the mac length and, where the key
+    /// is bound to one, the application id; a secure world that keeps the
+    /// key itself bound to neither refuses both, so the decryption is
+    /// opened again without them rather than failing outright. The order is
+    /// the one the phone's storage code uses, its own parameters last.
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
-        let operation = match self.begin(key_blob, app_id, nonce, note) {
-            Ok(operation) => operation,
+        let mut refused = None;
+        for (mac_length, application_id) in [(true, true), (false, true), (false, false)] {
+            match self.open_decryption(key_blob, app_id, nonce, note, mac_length, application_id) {
+                Ok(operation) => {
+                    let mut out = self.update(operation, body)?;
+                    out.extend_from_slice(&self.finish(operation)?);
+                    return Ok(out);
+                }
+                Err(e) => refused = Some(e),
+            }
+        }
+        Err(refused.expect("a decryption is opened one way or another"))
+    }
+
+    /// Open the decryption, renewing the key first where the running
+    /// firmware has outgrown the blob the phone kept.
+    fn open_decryption(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, mac_length: bool, application_id: bool) -> Result<u64> {
+        match self.begin(key_blob, app_id, nonce, note, mac_length, application_id) {
+            Ok(operation) => Ok(operation),
             Err(e) if refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
                 let renewed = self.upgrade(key_blob, app_id, note).context("renew the key for the firmware running now")?;
-                self.begin(&renewed, app_id, nonce, note)?
+                self.begin(&renewed, app_id, nonce, note, mac_length, application_id)
             }
-            Err(e) => return Err(e),
-        };
-        let mut out = self.update(operation, body)?;
-        out.extend_from_slice(&self.finish(operation)?);
-        Ok(out)
+            Err(e) => Err(e),
+        }
     }
 
     /// What the key service has to be told to use an AES-GCM key, as the
@@ -381,13 +401,13 @@ impl<'a> Keymaster<'a> {
     /// length, the padding, what the key is bound to, and the nonce. The
     /// purpose is the call's own first value and is refused as a
     /// parameter.
-    fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8]) {
-        let mut list = vec![
-            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
-            (TAG_MAC_LENGTH, Value::Integer(128)),
-            (TAG_PADDING, Value::Integer(PADDING_NONE)),
-        ];
-        if !app_id.is_empty() {
+    fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8], mac_length: bool, application_id: bool) {
+        let mut list = vec![(TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM))];
+        if mac_length {
+            list.push((TAG_MAC_LENGTH, Value::Integer(128)));
+        }
+        list.push((TAG_PADDING, Value::Integer(PADDING_NONE)));
+        if application_id && !app_id.is_empty() {
             list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
         list.push((TAG_NONCE, Value::Blob(nonce)));
@@ -412,11 +432,11 @@ impl<'a> Keymaster<'a> {
     /// Open a decryption with the key service. The operation is a number the
     /// key service names, not an object of its own: every later call on it
     /// goes to the same service and carries the number as a plain value.
-    fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
+    fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, mac_length: bool, application_id: bool) -> Result<u64> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.i32(PURPOSE_DECRYPT);
         call.bytes(key_blob);
-        Self::gcm_params(&mut call, app_id, nonce);
+        Self::gcm_params(&mut call, app_id, nonce, mac_length, application_id);
         vouched(&mut call, note);
         let reply = self.device.transact(BEGIN, &call).context("start a decryption")?;
         let mut read = Answer::new(reply.bytes());
