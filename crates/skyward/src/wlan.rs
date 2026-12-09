@@ -633,11 +633,37 @@ impl Station {
     }
 }
 
+/// Make the folders the phone's WLAN daemon keeps its own sockets in, under
+/// the data partition. A recovery that has not opened that partition still
+/// has the folder the partition is mounted on, so the places are made there
+/// and are hidden once the partition is mounted over them.
+fn place_sockets() {
+    for folder in ["/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
+        let path = Path::new(folder);
+        if path.is_dir() {
+            continue;
+        }
+        let made = fs::create_dir_all(path).and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o777)));
+        let said = match made {
+            Ok(()) => format!("made {folder} for the WLAN sockets"),
+            Err(e) => format!("{folder} is not made for the WLAN sockets: {e}"),
+        };
+        let _ = skyward_sys::kmsg(&said);
+    }
+}
+
 /// Load the driver where its interface is not there yet, and bring the
 /// interface up.
 fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
     let net = Path::new("/sys/class/net").join(&cfg.interface);
     if !net.exists() {
+        // The phone's WLAN daemon keeps its own sockets under the data
+        // partition, and a recovery that has not opened that partition has
+        // no folder for them to be made in: the daemon then gives up with
+        // nothing but "no such file or directory", once a second, and the
+        // interface never appears. Make the place it binds, as the phone's
+        // own start finds it already made.
+        place_sockets();
         // The module talks to a platform driver the phone's own start brings
         // up before it; loaded where that driver has no device, this phone's
         // WLAN module takes the kernel down rather than failing to load, so

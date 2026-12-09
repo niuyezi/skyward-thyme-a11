@@ -369,14 +369,30 @@ impl<'a> Keymaster<'a> {
     /// opened again without them rather than failing outright. The order is
     /// the one the phone's storage code uses, its own parameters last.
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
+        let operation = self.open_any(key_blob, app_id, nonce, note)?;
+        let mut out = self.update(operation, body)?;
+        out.extend_from_slice(&self.finish(operation)?);
+        Ok(out)
+    }
+
+    /// Open the decryption the first way the secure world takes it. The
+    /// phone's own storage code names the mac length and, where the key is
+    /// bound to one, the application id; a secure world that keeps the key
+    /// bound to neither, or to a shorter one than the folder's hash, refuses
+    /// the blob as invalid, so each way is tried before giving up.
+    fn open_any(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
+        let half = &app_id[..app_id.len().min(32)];
+        let ways: [(bool, Option<&[u8]>); 5] = [
+            (true, Some(app_id)),
+            (false, Some(app_id)),
+            (false, Some(half)),
+            (true, Some(half)),
+            (false, None),
+        ];
         let mut refused = None;
-        for (mac_length, application_id) in [(true, true), (false, true), (false, false)] {
-            match self.open_decryption(key_blob, app_id, nonce, note, mac_length, application_id) {
-                Ok(operation) => {
-                    let mut out = self.update(operation, body)?;
-                    out.extend_from_slice(&self.finish(operation)?);
-                    return Ok(out);
-                }
+        for (mac_length, application_id) in ways {
+            match self.open_decryption(key_blob, application_id.unwrap_or(&[]), nonce, note, mac_length, application_id.is_some()) {
+                Ok(operation) => return Ok(operation),
                 Err(e) => refused = Some(e),
             }
         }
@@ -517,21 +533,7 @@ impl<'a> Keymaster<'a> {
     /// opened on it under a nonce of nothing and dropped again, which reads
     /// nothing and changes nothing.
     pub fn usable(&self, key_blob: &[u8], app_id: &[u8]) -> Result<()> {
-        let mut opened = None;
-        let mut refused = None;
-        for (mac_length, application_id) in [(true, true), (false, true), (false, false)] {
-            match self.begin(key_blob, app_id, &[0; NONCE_BYTES], None, mac_length, application_id) {
-                Ok(operation) => {
-                    opened = Some(operation);
-                    break;
-                }
-                Err(e) => refused = Some(e),
-            }
-        }
-        let operation = match opened {
-            Some(operation) => operation,
-            None => return Err(refused.expect("a decryption is opened one way or another")),
-        };
+        let operation = self.open_any(key_blob, app_id, &[0; NONCE_BYTES], None)?;
         let mut call = Message::call(HARDWARE_SERVICE);
         call.u64(operation);
         let reply = self.device.transact(ABORT, &call).context("drop the decryption")?;
