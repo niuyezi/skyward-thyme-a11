@@ -93,31 +93,6 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 /// the recovery carries itself and starts from here.
 const SYSTEM_DIRECTORY_PROGRAM: &str = "/system/bin/hwservicemanager";
 
-/// The key store of a system that carries only the older kind of key
-/// service: it offers a key service of the newer kind, built on the older
-/// one, and reads back the key blobs that system wrote in that form. It is
-/// the installed system's own program, so it is named where that system is
-/// mounted.
-const SYSTEM_KEY_STORE_PROGRAM: &str = "/mnt/system/system/bin/keystore2";
-
-/// The build of Android that first has its key store offer a key service of
-/// the newer kind over the older kind. Before it a system with only the
-/// older kind has nothing to offer, and the older kind is used as it is.
-const KEY_STORE_FIRST_SDK: u32 = 31;
-
-/// Where that key store keeps its records. The data partition is of no use
-/// to a recovery, so they are kept where they last only while it runs.
-const KEY_STORE_RECORDS: &str = "/tmp/keystore2";
-
-/// The service that key store registers under once it is ready.
-const KEY_STORE_SERVICE: &str = "android.system.keystore2.IKeystoreService/default";
-
-/// The other service it registers, which hands out a key service of the
-/// newer kind. The directory takes a service only where it is told the
-/// phone describes it, and the recovery's is told before anything
-/// registers.
-const KEY_STORE_COMPAT: &str = "android.security.compat.IKeystoreCompatService/default";
-
 /// The folders a program's libraries are looked for in, by the partition
 /// the program is on: the recovery's own come before the vendor
 /// partition's, which carries its own copies of the lowest of them, and a
@@ -269,27 +244,6 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
     };
     start(&mut out, started(phone, keys, ready_with, registers));
 
-    // A system that carries the newer kind of key service itself needs
-    // nothing more. One that carries only the older kind may still offer a
-    // service of the newer kind: from Android 12 its key store offers one,
-    // built on the older kind and converting the newer kind's calls into
-    // the older kind's, and that is the only thing that reads the key blobs
-    // that system wrote. Before Android 12 there is no such offer, and the
-    // older kind is used as it is.
-    if keys_kind == Kind::Hidl && from_android_12(phone) && Path::new(SYSTEM_KEY_STORE_PROGRAM).exists() {
-        let service = Service {
-            path: SYSTEM_KEY_STORE_PROGRAM.to_string(),
-            args: vec![KEY_STORE_RECORDS.to_string()],
-            libraries: libraries_of(SYSTEM_KEY_STORE_PROGRAM, phone.bundle.as_deref()),
-            ready_service: Some(KEY_STORE_SERVICE.to_string()),
-            registers: vec![KEY_STORE_COMPAT.to_string()],
-            user: Some("system".to_string()),
-            groups: vec!["system".to_string()],
-            ..Default::default()
-        };
-        start(&mut out, Started::from(service));
-    }
-
     let ready = |name: String, kind: Kind| match kind {
         Kind::Aidl => Ready::Service(name),
         Kind::Hidl => Ready::HardwareService(name),
@@ -425,16 +379,6 @@ fn offered(phone: &Phone, (package, interface): (&str, &str)) -> Option<(String,
     }
     let version = |d: &&Described| -> Vec<u32> { d.version.iter().flat_map(|v| v.split('.')).filter_map(|n| n.parse().ok()).collect() };
     of(Kind::Hidl).max_by_key(version).map(|older| (older.name(), Kind::Hidl))
-}
-
-/// Whether the installed system is Android 12 or later, whose key store is
-/// the first to offer a key service of the newer kind over the older kind.
-fn from_android_12(phone: &Phone) -> bool {
-    phone
-        .properties
-        .get("ro.build.version.sdk")
-        .and_then(|sdk| sdk.parse::<u32>().ok())
-        .is_some_and(|sdk| sdk >= KEY_STORE_FIRST_SDK)
 }
 
 /// The name of a program's file.

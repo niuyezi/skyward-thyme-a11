@@ -448,8 +448,11 @@ pub fn mount(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, bottom), out, l.pick(texts::page::MOUNT), top)
 }
 
-/// Who made the recovery, as the About page names them under its version.
+/// Who made the recovery, and who ported it to this phone, as the About
+/// page names them under its version: the upstream project first, the
+/// port's own maintainer under it.
 const AUTHOR: &str = "© 2026 Kirk Lin";
+const PORTED: &str = "thyme 移植与维护 钮椰子";
 
 /// About this device, modelled on the stock「我的设备」: the wordmark, the
 /// version and its author over a moving colour field, and the summary,
@@ -467,7 +470,7 @@ pub fn about(cx: &Ctx) -> Frame {
     let art = HeroArt {
         wordmark: widgets::wordmark(t, f, "Skyward", m.dp(233.7), m.dp(37.8)),
         version: widgets::version_line(t, f, VERSION),
-        author: widgets::author_line(t, f, AUTHOR),
+        author: widgets::author_lines(t, f, &[AUTHOR, PORTED]),
         runs: canvas.runs(),
     };
     Frame { header: false, hero: Some(art), ..Frame::new(t, canvas, out, cx.state.lang.pick(texts::page::ABOUT), summary_top) }

@@ -2487,9 +2487,26 @@ pub fn version_line(t: &Theme, f: &Fonts, text: &str) -> Sprite {
 /// How far below the version, in dp, the author's line stands.
 const AUTHOR_BELOW_DP: f32 = 19.0;
 
-/// Who made the recovery, a line under the version in its type.
-pub fn author_line(t: &Theme, f: &Fonts, text: &str) -> Sprite {
-    hero_line(t, f, text, t.m.dp(AUTHOR_BELOW_DP))
+/// How far below the author's line, in dp, the next name stands: one line
+/// for each name, the first where the author's line has always stood.
+const NAME_BELOW_DP: f32 = 15.0;
+
+/// Who made the recovery, and who ported it to this phone, a line each under
+/// the version in its type.
+pub fn author_lines(t: &Theme, f: &Fonts, names: &[&str]) -> Sprite {
+    let m = &t.m;
+    let px = m.dp(13.3);
+    let base = |i: usize| m.dp(296.3) + f.body.cap(px) + m.dp(AUTHOR_BELOW_DP) + m.dp(NAME_BELOW_DP) * i as f32;
+    let widths: Vec<f32> = names.iter().map(|name| Canvas::new(0, 0).text_width(&f.body, name, px)).collect();
+    let w = widths.iter().copied().fold(0.0_f32, f32::max);
+    let last = base(names.len().saturating_sub(1));
+    let (left, top) = ((m.w as f32 - w) / 2.0 - m.dp(2.0), base(0) - px * 1.2);
+    let height = (last - px * 1.2 + px * 1.6) - top;
+    Sprite::capture(left, top, (w + m.dp(4.0)).ceil() as u32, height.ceil() as u32, |c, dx, dy| {
+        for (i, name) in names.iter().enumerate() {
+            c.text(&f.body, name, (m.w as f32 - widths[i]) / 2.0 + dx, base(i) + dy, px, Rgba::rgb(0, 0, 0), None);
+        }
+    })
 }
 
 /// A line centred under the About wordmark in the version's type, `below`
