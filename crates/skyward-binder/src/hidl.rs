@@ -61,6 +61,14 @@ impl Message {
         self.data.extend_from_slice(&v.to_le_bytes());
     }
 
+    /// Pad the values so far out to a boundary, as a call keeps them before
+    /// a thing the driver reads as a whole.
+    pub fn align(&mut self, boundary: usize) {
+        while boundary > 1 && !self.data.len().is_multiple_of(boundary) {
+            self.data.push(0);
+        }
+    }
+
     pub fn i32(&mut self, v: i32) {
         self.data.extend_from_slice(&v.to_le_bytes());
     }

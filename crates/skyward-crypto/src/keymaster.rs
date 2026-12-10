@@ -474,6 +474,7 @@ impl<'a> Keymaster<'a> {
     fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, way: Way<'_>) -> Result<u64> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.i32(PURPOSE_DECRYPT);
+        call.align(8);
         call.bytes(key_blob);
         Self::gcm_params(&mut call, app_id, nonce, way);
         vouched(&mut call, note);
