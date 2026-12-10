@@ -1675,7 +1675,7 @@ impl<'a> Pages<'a> {
                     let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
                     None
                 });
-                self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
                 // The radio comes up as the recovery does, without the page
                 // being opened: what the phone needs a network for — the
                 // browser, an update, a download — is asked for from other
@@ -1683,8 +1683,21 @@ impl<'a> Pages<'a> {
                 // step the user should not have to know about. Bringing the
                 // driver up takes the best part of a minute, so starting it
                 // here rather than when first asked for matters most.
-                skyward_sys::kmsg("the WLAN is brought up as the recovery starts")?;
-                self.wlan.as_ref().context("the WLAN worker just started")?.send(wlan::Command::On);
+                //
+                // Not until the data partition is open, though: the daemon
+                // keeps its sockets there, and cnss2 restarts the whole
+                // phone when the firmware does not answer, which on a
+                // partition that is still closed it cannot.
+                let open = skyward_block::mount::is_mount_point(Path::new("/data")).unwrap_or(false);
+                match open {
+                    true => {
+                        skyward_sys::kmsg("the WLAN is brought up as the recovery starts")?;
+                        self.wlan.as_ref().context("the WLAN worker just started")?.send(wlan::Command::On);
+                    }
+                    false => {
+                        skyward_sys::kmsg("the WLAN waits for the data partition, whose folders its daemon keeps its sockets in")?;
+                    }
+                }
             }
         }
         self.scanned_at = Instant::now();
