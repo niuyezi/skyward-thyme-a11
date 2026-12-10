@@ -1,5 +1,5 @@
-use crate::token::Token;
-use anyhow::{Context, Result};
+﻿use crate::token::Token;
+use anyhow::{bail, Context, Result};
 use skyward_binder::driver::{Binder, Handle};
 use skyward_binder::parcel::Parcel;
 use skyward_binder::{service, status};
@@ -212,6 +212,15 @@ impl<'a> KeyMintDevice<'a> {
     /// key was made for, so a wrong secret fails here rather than yielding
     /// something that looks like a key. A key guarded by a screen lock
     /// takes the note the secure world wrote when it was answered.
+    /// Ask the older key service to make a key of nothing, which says
+    /// whether a call with parameters is understood at all.
+    pub fn probe_make_key(&self) -> Result<i32> {
+        match self {
+            KeyMint::Older(k) => k.probe_make_key(),
+            KeyMint::Newer(_) => bail!("the probe is for the older key service"),
+        }
+    }
+
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
         let operation = match self.begin(key_blob, app_id, nonce, note) {
             Ok(operation) => operation,
