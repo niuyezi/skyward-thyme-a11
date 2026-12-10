@@ -33,6 +33,7 @@ const COMPUTE_SHARED_HMAC: u32 = 3;
 const GET_KEY_CHARACTERISTICS: u32 = 9;
 const EXPORT_KEY: u32 = 10;
 const UPGRADE_KEY: u32 = 12;
+const GENERATE_KEY: u32 = 6;
 const BEGIN: u32 = 16;
 const UPDATE: u32 = 17;
 const FINISH: u32 = 18;
@@ -459,6 +460,21 @@ impl<'a> Keymaster<'a> {
             list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
         parameters(m, &list);
+    }
+
+    /// Ask the key service to make a key of nothing: no algorithm, no
+    /// size, no purpose. Such a key is refused, and the code it is refused
+    /// with says whether the call itself was understood: a code of the key
+    /// service's own means the parameters were read, where a call the
+    /// driver turns away means they were not.
+    pub fn probe_make_key(&self) -> Result<i32> {
+        let mut call = Message::call(HARDWARE_SERVICE);
+        let mut nothing: [u8; 0] = [];
+        call.vec_with(0, &mut nothing[..], &[]);
+        let reply = self.device.transact(GENERATE_KEY, &call).with_context(|| format!("make a key of nothing (call {})", call.dump()))?;
+        let mut read = Answer::new(reply.bytes());
+        read.status().context("make a key of nothing")?;
+        read.i32().context("read how the key service took making a key")
     }
 
     /// Open a decryption with the key service. The operation is a number the

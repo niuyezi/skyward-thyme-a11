@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+﻿use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand};
 use skyward_config::{ramdisk, DeviceConfig};
 #[cfg(target_os = "android")]
@@ -204,6 +204,11 @@ enum Cmd {
         /// reason.
         #[arg(long)]
         no_agree: bool,
+        /// Ask the key service to make a key of nothing, which needs no
+        /// blob: what it answers says whether a call with parameters is
+        /// understood at all.
+        #[arg(long)]
+        generate: bool,
     },
     /// Say what the phone's credential service answers, which takes no
     /// credential and changes nothing.
@@ -379,7 +384,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Keymint { key, alias, export, no_agree } => {
+        Cmd::Keymint { key, alias, export, no_agree, generate } => {
             let binder = skyward_binder::driver::Binder::open()?;
             let hardware = skyward_binder::driver::Binder::hardware()?;
             let service = match no_agree {
@@ -397,6 +402,13 @@ fn main() -> Result<()> {
                 match service.usable(&held, &[]) {
                     Ok(()) => println!("the key service unwraps it and will use it"),
                     Err(e) => println!("the key service will not use it: {e:#}"),
+                }
+                return Ok(());
+            }
+            if generate {
+                match service.probe_make_key() {
+                    Ok(code) => println!("making a key of nothing answered with the service's code {code}"),
+                    Err(e) => println!("making a key of nothing failed before the service answered: {e:#}"),
                 }
                 return Ok(());
             }
