@@ -155,13 +155,16 @@ impl Message {
             ats.push(at);
         }
         let data_at = self.keep(data.to_vec());
-        // The elements are the object itself: a vec at the top of a call
-        // points straight at them, and each element's own blobs are the
-        // objects written inside it. The frame [\`bytes\`] writes belongs to
-        // a vec inside a structure, where the far side reads a pointer and
-        // a size; written here it would be read as the elements instead.
-        let _ = count;
-        let data_object = self.buffer(data_at, data.len(), None);
+        // The frame the phone's own library keeps in memory for a vec:
+        // where its elements lie — rewritten to the elements' object
+        // below —, how many there are, and that whoever holds it does not
+        // free them.
+        let mut frame = vec![0u8; FRAME_BYTES];
+        frame[0..8].copy_from_slice(&data_at.to_le_bytes());
+        frame[8..12].copy_from_slice(&count.to_le_bytes());
+        let frame_at = self.keep(frame);
+        let frame_object = self.buffer(frame_at, FRAME_BYTES, None);
+        let data_object = self.buffer(data_at, data.len(), Some((frame_object, 0)));
         for (i, (off, child)) in children.iter().enumerate() {
             self.buffer(ats[i], child.len(), Some((data_object, *off)));
         }
