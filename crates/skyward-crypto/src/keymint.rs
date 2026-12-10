@@ -410,6 +410,16 @@ impl<'a> KeyMint<'a> {
         }
     }
 
+    /// Open a decryption with a key the service has just made and with the
+    /// one the phone kept, to tell a refusal of the call from a refusal of
+    /// the key.
+    pub fn selftest(&self, key_blob: &[u8], app_id: &[u8]) -> Result<()> {
+        match self {
+            KeyMint::Older(k) => k.selftest(key_blob, app_id),
+            KeyMint::Newer(_) => bail!("the trial is for the older key service"),
+        }
+    }
+
     pub fn usable(&self, key_blob: &[u8], app_id: &[u8]) -> Result<()> {
         match self {
             KeyMint::Newer(k) => k.usable(key_blob, app_id),

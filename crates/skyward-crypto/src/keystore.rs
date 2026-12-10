@@ -120,6 +120,16 @@ impl StoredKey {
         self.key_blob.as_deref()
     }
 
+    /// Ask the key service to make a key of its own and open a decryption
+    /// with it, then open one with this key, saying what came of each. A
+    /// call that works with the key the service just made is laid out right,
+    /// and a refusal of this one is about the key.
+    #[cfg(target_os = "android")]
+    pub fn selftest(&self, service: &crate::keymint::KeyMint) -> Result<()> {
+        let blob = self.key_blob.as_ref().context("this key is wrapped by a secret, not by the key service")?;
+        service.selftest(blob, &self.app_id(&[]))
+    }
+
     /// The key itself.
     pub fn unwrap<K: Decryptor>(&self, how: Unwrap<K>) -> Result<Vec<u8>> {
         if self.encrypted.len() < NONCE_BYTES + TAG_BYTES {

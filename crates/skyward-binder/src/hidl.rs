@@ -178,15 +178,28 @@ impl Message {
     /// driver's own layout of it, no more.
     fn buffer(&mut self, at: u64, length: usize, inside: Option<(usize, usize)>) -> usize {
         let which = self.addresses.len();
+        let holder = inside.map_or(0, |p| self.holder_of(p.0));
         self.addresses.push(self.data.len() as u64);
         self.data.extend_from_slice(&ADDRESS.to_le_bytes());
         self.data.extend_from_slice(&inside.map_or(0, |_| INSIDE_ANOTHER).to_le_bytes());
         self.data.extend_from_slice(&at.to_le_bytes());
         self.data.extend_from_slice(&(length as u64).to_le_bytes());
-        self.data.extend_from_slice(&(inside.map_or(0, |p| p.0) as u64).to_le_bytes());
+        self.data.extend_from_slice(&holder.to_le_bytes());
         self.data.extend_from_slice(&(inside.map_or(0, |p| p.1) as u64).to_le_bytes());
         self.pointed += (length as u64).next_multiple_of(WORD);
         which
+    }
+
+    /// How an object names the object that holds it. The phone's own library
+    /// hands out the place the holder takes in the call's list of objects,
+    /// which is what a call written here names unless told otherwise; a
+    /// diagnostic can ask for the byte the holder was written at instead, to
+    /// tell the two ways apart when a service refuses what it is sent.
+    fn holder_of(&self, which: usize) -> u64 {
+        match std::env::var("SKYWARD_OBJECT_HOLDER").as_deref() {
+            Ok("offset") => self.addresses[which],
+            _ => which as u64,
+        }
     }
 
     /// Hold on to bytes the driver will read, and say where they are. A run

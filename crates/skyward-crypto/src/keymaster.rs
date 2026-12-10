@@ -47,31 +47,23 @@ const KEY_FORMAT_RAW: u32 = 3;
 /// the phone's own firmware and has to be renewed before it will be used.
 const KEY_REQUIRES_UPGRADE: i32 = -62;
 
-/// How one attempt at a decryption is laid out: which of the parameters the
-/// phone's storage code names the key is used with, and whether the note a
-/// screen lock leaves is handed over.
-#[derive(Clone, Copy)]
-struct Way<'a> {
-    mac_length: bool,
-    app: Option<&'a [u8]>,
-    app_data: bool,
-    bare: bool,
-    token: bool,
-}
-
 /// What a key is used for, and how, in the values the tags carry.
 const PURPOSE_DECRYPT: i32 = 1;
 const BLOCK_MODE_GCM: i32 = 32;
 const PADDING_NONE: i32 = 1;
+const ALGORITHM_AES: i32 = 32;
 
 /// What a key parameter is tagged with. The high bits say which kind of
 /// value follows. These are the same tags KeyMint uses, by the same
 /// numbers, because both were carried over from Keymaster 3 unchanged.
+const TAG_PURPOSE: i32 = 536_870_913;
+const TAG_ALGORITHM: i32 = 268_435_458;
+const TAG_KEY_SIZE: i32 = 805_306_371;
+const TAG_MIN_MAC_LENGTH: i32 = 805_306_376;
 const TAG_BLOCK_MODE: i32 = 536_870_916;
 const TAG_PADDING: i32 = 536_870_918;
 const TAG_MAC_LENGTH: i32 = 805_307_371;
 const TAG_APPLICATION_ID: i32 = -1_879_047_591;
-const TAG_APPLICATION_DATA: i32 = -1_879_047_590;
 const TAG_NONCE: i32 = -1_879_047_191;
 
 /// The tag's value: a number, or bytes carried beside the union. The tag
@@ -389,59 +381,43 @@ impl<'a> Keymaster<'a> {
         Ok(out)
     }
 
-    /// Open the decryption the first way the secure world takes it. The
-    /// phone's own storage code names the mac length and, where the key is
-    /// bound to one, the application id; a secure world that keeps the key
-    /// bound to neither, or to a shorter one than the folder's hash, refuses
-    /// the blob as invalid, so each way is tried before giving up.
+    /// Open the decryption with the parameters the phone's own storage code
+    /// names, and, where the key is not bound to an application id, once more
+    /// without one: a bound key is refused without its id, and a key that is
+    /// bound to nothing is refused a call that names an id it never had.
     fn open_any(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
-        let ways = [Way { mac_length: true, app: Some(app_id), app_data: false, bare: false, token: true }];
-        let mut refused = None;
-        for way in ways {
-            let note = match way.token {
-                true => note,
-                false => None,
-            };
-            match self.open_decryption(key_blob, app_id, nonce, note, way) {
-                Ok(operation) => return Ok(operation),
-                Err(e) => refused = Some(e),
-            }
+        match self.open_decryption(key_blob, app_id, nonce, note) {
+            Err(refused) if !app_id.is_empty() => self.open_decryption(key_blob, &[], nonce, note).or(Err(refused)),
+            other => other,
         }
-        Err(refused.expect("a decryption is opened one way or another"))
     }
 
     /// Open the decryption, renewing the key first where the running
     /// firmware has outgrown the blob the phone kept.
-    fn open_decryption(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, way: Way<'_>) -> Result<u64> {
-        match self.begin(key_blob, app_id, nonce, note, way) {
+    fn open_decryption(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
+        match self.begin(key_blob, app_id, nonce, note) {
             Ok(operation) => Ok(operation),
             Err(e) if refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
                 let renewed = self.upgrade(key_blob, app_id, note).context("renew the key for the firmware running now")?;
-                self.begin(&renewed, app_id, nonce, note, way)
+                self.begin(&renewed, app_id, nonce, note)
             }
             Err(e) => Err(e),
         }
     }
 
     /// What the key service has to be told to use an AES-GCM key, as the
-    /// phone's own storage code names them: the block mode, the mac
-    /// length, the padding, what the key is bound to, and the nonce. The
-    /// purpose is the call's own first value and is refused as a
-    /// parameter.
-    fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8], way: Way<'_>) {
-        let mut list = Vec::new();
-        if !way.bare {
-            list.push((TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)));
-            if way.mac_length {
-                list.push((TAG_MAC_LENGTH, Value::Integer(128)));
-            }
-            list.push((TAG_PADDING, Value::Integer(PADDING_NONE)));
-        }
-        if let Some(app) = way.app {
-            list.push((TAG_APPLICATION_ID, Value::Blob(app)));
-        }
-        if way.app_data {
-            list.push((TAG_APPLICATION_DATA, Value::Blob(app_id)));
+    /// phone's own storage code names them: the block mode, the mac length,
+    /// the padding, what the key is bound to where it is bound to anything,
+    /// and the nonce. The purpose is the call's own first value and is
+    /// refused as a parameter.
+    fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8]) {
+        let mut list = vec![
+            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
+            (TAG_MAC_LENGTH, Value::Integer(128)),
+            (TAG_PADDING, Value::Integer(PADDING_NONE)),
+        ];
+        if !app_id.is_empty() {
+            list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
         list.push((TAG_NONCE, Value::Blob(nonce)));
         parameters(m, &list);
@@ -477,14 +453,74 @@ impl<'a> Keymaster<'a> {
         read.i32().context("read how the key service took making a key")
     }
 
+    /// A key to try the way calls are written against: one this program asks
+    /// the service to make, whose blob nothing else has ever seen. A call
+    /// that works with it says the call itself is laid out right, and that a
+    /// refusal of the phone's own key is about that key.
+    fn make_aes_key(&self) -> Result<Vec<u8>> {
+        let list = [
+            (TAG_PURPOSE, Value::Integer(PURPOSE_DECRYPT)),
+            (TAG_ALGORITHM, Value::Integer(ALGORITHM_AES)),
+            (TAG_KEY_SIZE, Value::Integer(128)),
+            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
+            (TAG_PADDING, Value::Integer(PADDING_NONE)),
+            (TAG_MIN_MAC_LENGTH, Value::Integer(128)),
+        ];
+        let mut call = Message::call(HARDWARE_SERVICE);
+        parameters(&mut call, &list);
+        let reply = self.device.transact(GENERATE_KEY, &call).context("make a key to try the calls against")?;
+        let mut read = Answer::new(reply.bytes());
+        read.status().context("make a key to try the calls against")?;
+        let code = read.i32().context("read how the key service took making a key")?;
+        if code != 0 {
+            bail!("{}", fault(code));
+        }
+        // The answer is the key's characteristics, then the key itself.
+        let cells = read.pointed().context("read the lists a key's parameters lie in")?;
+        if cells.len() < KEY_CHARACTERISTICS_BYTES {
+            bail!("a key's parameter lists came in {} bytes", cells.len());
+        }
+        let count_at = |at: usize| u32::from_le_bytes(cells[at + 8..at + 12].try_into().expect("four bytes")) as usize;
+        let (software, hardware) = (count_at(0), count_at(SOFTWARE_VEC_BYTES));
+        embedded_parameters(&mut read, software)?;
+        embedded_parameters(&mut read, hardware)?;
+        Ok(read.blob().context("read the key that was made")?.to_vec())
+    }
+
+    /// Open a decryption with a key the service has just made, then with the
+    /// key the phone kept, naming an application id in each case and not,
+    /// and say what came of each. What is answered says whether a refusal is
+    /// about the call or about the key.
+    pub fn selftest(&self, key_blob: &[u8], app_id: &[u8]) -> Result<()> {
+        let made = self.make_aes_key()?;
+        println!("made a key of {} bytes", made.len());
+        let nonce = [0u8; NONCE_BYTES];
+        let tries: [(&str, &[u8], &[u8]); 4] = [
+            ("the key just made, no name", &made, &[]),
+            ("the key just made, with the name", &made, app_id),
+            ("the phone's key, no name", key_blob, &[]),
+            ("the phone's key, with the name", key_blob, app_id),
+        ];
+        for (what, blob, id) in tries {
+            match self.begin(blob, id, &nonce, None) {
+                Ok(operation) => println!("{what}: opened, the operation is {operation}"),
+                Err(e) => match refused_with(&e) {
+                    Some(code) => println!("{what}: {}", fault(code)),
+                    None => println!("{what}: {e}"),
+                },
+            }
+        }
+        Ok(())
+    }
+
     /// Open a decryption with the key service. The operation is a number the
     /// key service names, not an object of its own: every later call on it
     /// goes to the same service and carries the number as a plain value.
-    fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, way: Way<'_>) -> Result<u64> {
+    fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.i32(PURPOSE_DECRYPT);
         call.bytes(key_blob);
-        Self::gcm_params(&mut call, app_id, nonce, way);
+        Self::gcm_params(&mut call, app_id, nonce);
         vouched(&mut call, note);
         let reply = self.device.transact(BEGIN, &call).with_context(|| format!("start a decryption (call {})", call.dump()))?;
         let mut read = Answer::new(reply.bytes());

@@ -209,6 +209,11 @@ enum Cmd {
         /// understood at all.
         #[arg(long)]
         generate: bool,
+        /// Make a key of its own with the service and open a decryption
+        /// with it, then with the key the phone kept: what is answered says
+        /// whether a refusal is about the call or about the key.
+        #[arg(long)]
+        selftest: bool,
     },
     /// Say what the phone's credential service answers, which takes no
     /// credential and changes nothing.
@@ -384,7 +389,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Keymint { key, alias, export, no_agree, generate } => {
+        Cmd::Keymint { key, alias, export, no_agree, generate, selftest } => {
             let binder = skyward_binder::driver::Binder::open()?;
             let hardware = skyward_binder::driver::Binder::hardware()?;
             let service = match no_agree {
@@ -393,6 +398,10 @@ fn main() -> Result<()> {
             };
             let hw = service.hardware()?;
             println!("keymint {} version {} at security level {} by {}", hw.name, hw.version, hw.security_level, hw.author);
+            if selftest {
+                let stored = skyward_crypto::keystore::StoredKey::load(&key)?;
+                return stored.selftest(&service);
+            }
             if let Some(alias) = alias {
                 let held = skyward_crypto::keystore2::key_blob(Path::new(skyward_crypto::keystore2::DATABASE), &alias)?;
                 println!("{alias} is a key of {} bytes", held.len());
