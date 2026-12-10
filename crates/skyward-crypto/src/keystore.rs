@@ -51,6 +51,7 @@ pub fn binding_values(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
         ("the hash of the bytes alone".to_string(), Sha512::digest(&data).to_vec()),
         ("the hash, the prefix as it stands".to_string(), Sha512::digest(&joined).to_vec()),
         ("the first half of the hash".to_string(), half),
+        ("the bytes themselves".to_string(), data.clone()),
         ("nothing at all".to_string(), Vec::new()),
     ])
 }

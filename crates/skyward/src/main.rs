@@ -449,15 +449,21 @@ fn main() -> Result<()> {
                 // A key bound to a directory is refused as an invalid blob
                 // unless the call names the binding, so each way a build
                 // might have written it is tried and the answers compared.
+                use skyward_crypto::keymaster::{TAG_APPLICATION_DATA, TAG_APPLICATION_ID};
                 let blob = stored.key_blob().context("this key is wrapped by a secret, not by the key service")?;
                 let nonce = [0u8; 12];
                 for (what, value) in skyward_crypto::keystore::binding_values(&key)? {
-                    for tag in [skyward_crypto::keymaster::TAG_APPLICATION_ID, skyward_crypto::keymaster::TAG_APPLICATION_DATA] {
-                        let named = if tag == skyward_crypto::keymaster::TAG_APPLICATION_ID { "id" } else { "data" };
-                        match service.probe_binding(blob, &nonce, tag, &value) {
-                            Ok(0) => println!("{what}, named as {named}: taken"),
-                            Ok(code) => println!("{what}, named as {named}: refused with {code}"),
-                            Err(e) => println!("{what}, named as {named}: {e:#}"),
+                    let named: [(&str, Vec<(i32, Vec<u8>)>); 4] = [
+                        ("as the id", vec![(TAG_APPLICATION_ID, value.clone())]),
+                        ("as the data", vec![(TAG_APPLICATION_DATA, value.clone())]),
+                        ("as both", vec![(TAG_APPLICATION_ID, value.clone()), (TAG_APPLICATION_DATA, value.clone())]),
+                        ("as nothing", Vec::new()),
+                    ];
+                    for (how, bindings) in named {
+                        match service.probe_binding(blob, &nonce, &bindings) {
+                            Ok(0) => println!("{what}, named {how}: taken"),
+                            Ok(code) => println!("{what}, named {how}: refused with {code}"),
+                            Err(e) => println!("{what}, named {how}: {e:#}"),
                         }
                     }
                 }

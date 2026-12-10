@@ -429,21 +429,28 @@ impl<'a> Keymaster<'a> {
         parameters(m, &list);
     }
 
-    /// Open a decryption with the phone's key naming what it is bound to one
-    /// way, and give back the code the key service answered with: the way it
-    /// is bound shows as the one that is not refused as an invalid blob.
-    pub fn probe_binding(&self, key_blob: &[u8], nonce: &[u8], tag: i32, value: &[u8]) -> Result<i32> {
+    /// Open a decryption with the phone's key naming what it is bound to as
+    /// `bindings` says, and give back the code the key service answered with:
+    /// the way it is bound shows as the one that is not refused as an
+    /// invalid blob.
+    pub fn probe_binding(&self, key_blob: &[u8], nonce: &[u8], bindings: &[(i32, Vec<u8>)]) -> Result<i32> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.i32(PURPOSE_DECRYPT);
         call.bytes(key_blob);
-        let mut list = vec![(TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)), (TAG_PADDING, Value::Integer(PADDING_NONE))];
-        if !value.is_empty() {
-            list.push((tag, Value::Blob(value)));
+        let mut list = vec![
+            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
+            (TAG_PADDING, Value::Integer(PADDING_NONE)),
+            (TAG_MAC_LENGTH, Value::Integer(128)),
+        ];
+        for (tag, value) in bindings {
+            if !value.is_empty() {
+                list.push((*tag, Value::Blob(value)));
+            }
         }
         list.push((TAG_NONCE, Value::Blob(nonce)));
         parameters(&mut call, &list);
         vouched(&mut call, None);
-        let reply = self.device.transact(BEGIN, &call).with_context(|| format!("start a decryption (parameter {tag:#x})"))?;
+        let reply = self.device.transact(BEGIN, &call).with_context(|| format!("start a decryption ({bindings:?})"))?;
         let mut read = Answer::new(reply.bytes());
         read.status().context("start a decryption")?;
         read.i32().context("read how the key service took the start")

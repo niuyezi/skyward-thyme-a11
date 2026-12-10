@@ -450,9 +450,9 @@ impl<'a> KeyMint<'a> {
 
     /// Open a decryption with a key naming what it is bound to one way, which
     /// says which way the phone's own storage code wrote the binding.
-    pub fn probe_binding(&self, key_blob: &[u8], nonce: &[u8], tag: i32, value: &[u8]) -> Result<i32> {
+    pub fn probe_binding(&self, key_blob: &[u8], nonce: &[u8], bindings: &[(i32, Vec<u8>)]) -> Result<i32> {
         match self {
-            KeyMint::Older(k) => k.probe_binding(key_blob, nonce, tag, value),
+            KeyMint::Older(k) => k.probe_binding(key_blob, nonce, bindings),
             KeyMint::Newer(_) => bail!("the probe is for the older key service"),
         }
     }
