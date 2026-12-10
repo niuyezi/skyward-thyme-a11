@@ -77,10 +77,9 @@ enum Value<'a> {
 }
 
 fn parameter(p: &mut Parcel, tag: i32, value: Value) {
-    // Each parameter is a structure of its own: a zero saying it is not
-    // absent, then how long it is, so the far side can step over what it
-    // does not know.
-    p.i32(0);
+    // Each parameter is a structure of its own: how long it is, so the far
+    // side can step over what it does not know, then its tag and the arm its
+    // value is written as.
     let start = p.here();
     p.i32(0);
     p.i32(tag);
