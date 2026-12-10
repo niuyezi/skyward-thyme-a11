@@ -394,14 +394,7 @@ impl<'a> Keymaster<'a> {
     /// bound to neither, or to a shorter one than the folder's hash, refuses
     /// the blob as invalid, so each way is tried before giving up.
     fn open_any(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
-        let ways = [
-            Way { mac_length: true, app: Some(app_id), app_data: false, bare: false, token: true },
-            Way { mac_length: false, app: Some(app_id), app_data: false, bare: false, token: true },
-            Way { mac_length: false, app: Some(app_id), app_data: true, bare: false, token: true },
-            Way { mac_length: false, app: Some(app_id), app_data: false, bare: true, token: true },
-            Way { mac_length: false, app: None, app_data: false, bare: false, token: true },
-            Way { mac_length: true, app: Some(app_id), app_data: false, bare: false, token: false },
-        ];
+        let ways = [Way { mac_length: true, app: Some(app_id), app_data: false, bare: false, token: true }];
         let mut refused = None;
         for way in ways {
             let note = match way.token {
@@ -483,7 +476,7 @@ impl<'a> Keymaster<'a> {
         read.status().context("start a decryption")?;
         let code = read.i32().context("read how the key service took the start")?;
         if code != 0 {
-            bail!("{}", fault(code));
+            bail!("{} (blob {}, name {}, call {})", fault(code), key_blob.len(), app_id.len(), call.dump());
         }
         // The answer is the out-parameters, then the number of the
         // operation. Step over the parameters; the number is what is kept.

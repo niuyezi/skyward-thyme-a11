@@ -223,6 +223,21 @@ impl Payload for Message {
     }
 }
 
+impl Message {
+    /// What the call is, as it goes to the driver: its values in pairs of
+    /// hex digits, and the offsets at which objects sit. Written into a log
+    /// when a service refuses a call, so the call can be read back against
+    /// the one the phone's own code makes.
+    pub fn dump(&self) -> String {
+        let mut out = String::with_capacity(self.data.len() * 2 + 32);
+        for b in &self.data {
+            out.push_str(&format!("{b:02x}"));
+        }
+        let places: Vec<String> = self.addresses.iter().map(|a| a.to_string()).collect();
+        format!("{} bytes, objects at [{}], {} pointed", out, places.join(","), self.pointed)
+    }
+}
+
 /// Reads back what a hardware service answered.
 pub struct Answer<'a> {
     data: &'a [u8],
