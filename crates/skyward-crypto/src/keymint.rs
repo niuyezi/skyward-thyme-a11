@@ -448,6 +448,15 @@ impl<'a> KeyMint<'a> {
         }
     }
 
+    /// Open a decryption with a key naming what it is bound to one way, which
+    /// says which way the phone's own storage code wrote the binding.
+    pub fn probe_binding(&self, key_blob: &[u8], nonce: &[u8], tag: i32, value: &[u8]) -> Result<i32> {
+        match self {
+            KeyMint::Older(k) => k.probe_binding(key_blob, nonce, tag, value),
+            KeyMint::Newer(_) => bail!("the probe is for the older key service"),
+        }
+    }
+
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
         match self {
             KeyMint::Newer(k) => k.gcm_decrypt(key_blob, app_id, nonce, body, note),
