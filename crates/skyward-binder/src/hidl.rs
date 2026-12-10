@@ -175,7 +175,7 @@ impl Message {
         // its fields as words, and refuses a call whose object lies across
         // one. The values before it are padded out, as the phone's own
         // library pads them.
-        while !self.data.len().is_multiple_of(WORD) {
+        while !self.data.len().is_multiple_of(WORD as usize) {
             self.data.push(0);
         }
         let which = self.addresses.len();
