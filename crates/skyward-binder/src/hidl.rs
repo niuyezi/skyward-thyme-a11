@@ -84,6 +84,15 @@ impl Message {
         self.framed(at, value.len(), value.len());
     }
 
+    /// A run of bytes as a top-level argument: one object pointing straight
+    /// at the bytes, as the phone's own library hands one over. The frame
+    /// [\ytes\] writes belongs inside a structure, where the far side reads
+    /// a vec as a pointer and a size.
+    pub fn bytes_direct(&mut self, value: &[u8]) {
+        let at = self.keep(value.to_vec());
+        self.buffer(at, value.len(), None);
+    }
+
     /// Text, which is a run of bytes with a terminator the count leaves
     /// out.
     pub fn text(&mut self, value: &str) {
