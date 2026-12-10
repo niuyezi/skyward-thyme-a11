@@ -214,6 +214,10 @@ enum Cmd {
         /// whether a refusal is about the call or about the key.
         #[arg(long)]
         selftest: bool,
+        /// Try the key the directory holds against each way its binding may
+        /// be named, and say what the key service answered to each.
+        #[arg(long)]
+        bindings: bool,
     },
     /// Say what the phone's credential service answers, which takes no
     /// credential and changes nothing.
@@ -440,6 +444,24 @@ fn main() -> Result<()> {
                     }
                 }
                 Err(e) => println!("what the key may be used for: {e:#}"),
+            }
+            if bindings {
+                // A key bound to a directory is refused as an invalid blob
+                // unless the call names the binding, so each way a build
+                // might have written it is tried and the answers compared.
+                let blob = stored.key_blob().context("this key is wrapped by a secret, not by the key service")?;
+                let nonce = [0u8; 12];
+                for (what, value) in skyward_crypto::keystore::binding_values(&key)? {
+                    for tag in [skyward_crypto::keymaster::TAG_APPLICATION_ID, skyward_crypto::keymaster::TAG_APPLICATION_DATA] {
+                        let named = if tag == skyward_crypto::keymaster::TAG_APPLICATION_ID { "id" } else { "data" };
+                        match service.probe_binding(blob, &nonce, tag, &value) {
+                            Ok(0) => println!("{what}, named as {named}: taken"),
+                            Ok(code) => println!("{what}, named as {named}: refused with {code}"),
+                            Err(e) => println!("{what}, named as {named}: {e:#}"),
+                        }
+                    }
+                }
+                return Ok(());
             }
             let raw = stored.unwrap(skyward_crypto::keystore::Unwrap::Hardware(&service))?;
             println!("{} holds a key of {} bytes", key.display(), raw.len());

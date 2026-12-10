@@ -63,7 +63,8 @@ const TAG_MIN_MAC_LENGTH: i32 = 805_306_376;
 const TAG_BLOCK_MODE: i32 = 536_870_916;
 const TAG_PADDING: i32 = 536_870_918;
 const TAG_MAC_LENGTH: i32 = 805_307_371;
-const TAG_APPLICATION_ID: i32 = -1_879_047_591;
+pub const TAG_APPLICATION_ID: i32 = -1_879_047_591;
+pub const TAG_APPLICATION_DATA: i32 = -1_879_047_492;
 const TAG_NONCE: i32 = -1_879_047_191;
 
 /// The tag's value: a number, or bytes carried beside the union. The tag
@@ -426,6 +427,26 @@ impl<'a> Keymaster<'a> {
             list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
         }
         parameters(m, &list);
+    }
+
+    /// Open a decryption with the phone's key naming what it is bound to one
+    /// way, and give back the code the key service answered with: the way it
+    /// is bound shows as the one that is not refused as an invalid blob.
+    pub fn probe_binding(&self, key_blob: &[u8], nonce: &[u8], tag: i32, value: &[u8]) -> Result<i32> {
+        let mut call = Message::call(HARDWARE_SERVICE);
+        call.i32(PURPOSE_DECRYPT);
+        call.bytes(key_blob);
+        let mut list = vec![(TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)), (TAG_PADDING, Value::Integer(PADDING_NONE))];
+        if !value.is_empty() {
+            list.push((tag, Value::Blob(value)));
+        }
+        list.push((TAG_NONCE, Value::Blob(nonce)));
+        parameters(&mut call, &list);
+        vouched(&mut call, None);
+        let reply = self.device.transact(BEGIN, &call).with_context(|| format!("start a decryption (parameter {tag:#x})"))?;
+        let mut read = Answer::new(reply.bytes());
+        read.status().context("start a decryption")?;
+        read.i32().context("read how the key service took the start")
     }
 
     /// Ask the key service to make a key of nothing: no algorithm, no

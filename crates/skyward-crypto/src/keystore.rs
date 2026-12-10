@@ -35,6 +35,26 @@ pub fn hash_with_prefix(prefix: &[u8], data: &[u8]) -> Vec<u8> {
     h.finalize().to_vec()
 }
 
+/// The hash a directory's key may have been bound to, in each way a build of
+/// the phone's own storage code might have written it, named for the
+/// diagnostic that tries them one by one against the key service.
+pub fn binding_values(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    let at = dir.join(FN_SECDISCARDABLE);
+    let data = fs::read(&at).with_context(|| format!("read {}", at.display()))?;
+    let mut joined = SECDISCARDABLE_PREFIX.to_vec();
+    joined.extend_from_slice(&data);
+    let whole = hash_with_prefix(SECDISCARDABLE_PREFIX, &data);
+    let mut half = whole.clone();
+    half.truncate(KEY_BYTES);
+    Ok(vec![
+        ("the hash, behind its prefix".to_string(), whole),
+        ("the hash of the bytes alone".to_string(), Sha512::digest(&data).to_vec()),
+        ("the hash, the prefix as it stands".to_string(), Sha512::digest(&joined).to_vec()),
+        ("the first half of the hash".to_string(), half),
+        ("nothing at all".to_string(), Vec::new()),
+    ])
+}
+
 /// Where a wrapped key's wrapping comes from.
 pub enum Unwrap<'a, K: Decryptor> {
     /// The phone's key service holds the wrapping key in hardware. Nothing
