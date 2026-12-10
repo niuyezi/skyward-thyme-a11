@@ -638,12 +638,18 @@ impl Station {
 /// has the folder the partition is mounted on, so the places are made there
 /// and are hidden once the partition is mounted over them.
 fn place_sockets() {
-    for folder in ["/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
+    let known = skyward_sys::ueventd::accounts(
+        &skyward_sys::ueventd::PASSWD_FILES.iter().chain(&skyward_sys::ueventd::GROUP_FILES).copied().collect::<Vec<_>>(),
+    );
+    let owner = known.get("system").copied();
+    for folder in ["/data/vendor/wifi", "/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
         let path = Path::new(folder);
-        if path.is_dir() {
-            continue;
-        }
-        let made = fs::create_dir_all(path).and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o777)));
+        let made = fs::create_dir_all(path)
+            .and_then(|()| match owner {
+                Some(id) => std::os::unix::fs::chown(path, Some(id), Some(id)),
+                None => Ok(()),
+            })
+            .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o770)));
         let said = match made {
             Ok(()) => format!("made {folder} for the WLAN sockets"),
             Err(e) => format!("{folder} is not made for the WLAN sockets: {e}"),
