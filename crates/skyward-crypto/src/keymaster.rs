@@ -336,12 +336,15 @@ impl<'a> Keymaster<'a> {
     }
 
     /// What the key service says a key may be used for: each entry is a tag
-    /// and the number or length that came with it.
+    /// and the number or length that came with it. The call names who is
+    /// asking and what the key is bound to, and the binding is the third of
+    /// them: a key bound to a directory is described only to a caller that
+    /// names it.
     pub fn authorizations(&self, key_blob: &[u8], app_id: &[u8]) -> Result<Vec<(i32, i64)>> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.bytes(key_blob);
-        call.bytes(app_id);
         call.bytes(&[]);
+        call.bytes(app_id);
         let reply = self.device.transact(GET_KEY_CHARACTERISTICS, &call).context("ask what the key may be used for")?;
         let mut read = Answer::new(reply.bytes());
         read.status().context("ask what the key may be used for")?;
