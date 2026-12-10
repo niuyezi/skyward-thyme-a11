@@ -77,9 +77,10 @@ enum Value<'a> {
 }
 
 fn parameter(p: &mut Parcel, tag: i32, value: Value) {
-    // Each parameter is a structure of its own: how long it is, so the far
-    // side can step over what it does not know, then its tag and the arm its
-    // value is written as.
+    // A run of parameters says each one is there, then writes it: how long
+    // it is, so the far side can step over what it does not know, its tag,
+    // and the arm its value is written as.
+    p.i32(1);
     let start = p.here();
     p.i32(0);
     p.i32(tag);
@@ -107,7 +108,7 @@ fn parameter(p: &mut Parcel, tag: i32, value: Value) {
 /// Hand over the note the secure world wrote when the user answered their
 /// screen lock. A key guarded by the screen lock is refused without it.
 fn vouched(p: &mut Parcel, note: &Token) {
-    p.i32(0);
+    p.i32(1);
     let start = p.here();
     p.i32(0);
     p.i64(note.challenge);
@@ -115,7 +116,7 @@ fn vouched(p: &mut Parcel, note: &Token) {
     p.i64(note.authenticator);
     p.i32(note.kind);
     // The time it was written is a structure of its own.
-    p.i32(0);
+    p.i32(1);
     let when = p.here();
     p.i32(0);
     p.i64(note.when);
@@ -130,7 +131,7 @@ fn vouched(p: &mut Parcel, note: &Token) {
 /// service reads one whether a key is guarded or not, and a call that leaves
 /// it out leaves the far side reading past what it was sent.
 fn unvouched(p: &mut Parcel) {
-    p.i32(0);
+    p.i32(1);
     let start = p.here();
     p.i32(0);
     p.i64(0);
@@ -138,7 +139,7 @@ fn unvouched(p: &mut Parcel) {
     p.i64(0);
     p.i32(0);
     let when = p.here();
-    p.i32(0);
+    p.i32(1);
     p.i32(0);
     p.i64(0);
     let size = (p.here() - when) as i32;
