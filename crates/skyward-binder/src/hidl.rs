@@ -76,6 +76,24 @@ impl Message {
         self.framed(at, value.len(), value.len());
     }
 
+    /// A run of bytes as a top-level argument: the count as a number, and
+    /// then the bytes themselves, padded out to the alignment the call
+    /// keeps. The far side reads such an argument in place, without the
+    /// frame an argument inside a structure is given.
+    pub fn bytes_inline(&mut self, value: &[u8], align: usize) {
+        self.pad_to(align);
+        self.data.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        self.data.extend_from_slice(value);
+        self.pad_to(align);
+    }
+
+    /// Pad the values so far out to a boundary, as the call keeps them.
+    fn pad_to(&mut self, align: usize) {
+        while align > 1 && !self.data.len().is_multiple_of(align) {
+            self.data.push(0);
+        }
+    }
+
     /// Text, which is a run of bytes with a terminator the count leaves
     /// out.
     pub fn text(&mut self, value: &str) {
