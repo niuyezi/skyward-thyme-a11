@@ -393,7 +393,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Keymint { key, alias, export, no_agree, generate, selftest } => {
+        Cmd::Keymint { key, alias, export, no_agree, generate, selftest, bindings } => {
             let binder = skyward_binder::driver::Binder::open()?;
             let hardware = skyward_binder::driver::Binder::hardware()?;
             let service = match no_agree {
