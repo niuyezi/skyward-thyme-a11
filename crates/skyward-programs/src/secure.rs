@@ -95,8 +95,15 @@ const SYSTEM_DIRECTORY_PROGRAM: &str = "/system/bin/hwservicemanager";
 
 /// The key store of a system that carries only the older kind of key
 /// service: it offers a key service of the newer kind, built on the older
-/// one, and reads back the key blobs that system wrote in that form.
-const SYSTEM_KEY_STORE_PROGRAM: &str = "/system/bin/keystore2";
+/// one, and reads back the key blobs that system wrote in that form. It is
+/// the installed system's own program, so it is named where that system is
+/// mounted.
+const SYSTEM_KEY_STORE_PROGRAM: &str = "/mnt/system/system/bin/keystore2";
+
+/// The build of Android that first has its key store offer a key service of
+/// the newer kind over the older kind. Before it a system with only the
+/// older kind has nothing to offer, and the older kind is used as it is.
+const KEY_STORE_FIRST_SDK: u32 = 31;
 
 /// Where that key store keeps its records. The data partition is of no use
 /// to a recovery, so they are kept where they last only while it runs.
@@ -263,12 +270,13 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
     start(&mut out, started(phone, keys, ready_with, registers));
 
     // A system that carries the newer kind of key service itself needs
-    // nothing more. One that carries only the older kind has no service of
-    // the newer kind: its key store offers one, built on the older kind and
-    // converting the newer kind's calls into the older kind's, which is the
-    // only thing that reads back the key blobs that system wrote. It starts
-    // once the older kind it is built on is up.
-    if keys_kind == Kind::Hidl {
+    // nothing more. One that carries only the older kind may still offer a
+    // service of the newer kind: from Android 12 its key store offers one,
+    // built on the older kind and converting the newer kind's calls into
+    // the older kind's, and that is the only thing that reads the key blobs
+    // that system wrote. Before Android 12 there is no such offer, and the
+    // older kind is used as it is.
+    if keys_kind == Kind::Hidl && from_android_12(phone) && Path::new(SYSTEM_KEY_STORE_PROGRAM).exists() {
         let service = Service {
             path: SYSTEM_KEY_STORE_PROGRAM.to_string(),
             args: vec![KEY_STORE_RECORDS.to_string()],
@@ -417,6 +425,16 @@ fn offered(phone: &Phone, (package, interface): (&str, &str)) -> Option<(String,
     }
     let version = |d: &&Described| -> Vec<u32> { d.version.iter().flat_map(|v| v.split('.')).filter_map(|n| n.parse().ok()).collect() };
     of(Kind::Hidl).max_by_key(version).map(|older| (older.name(), Kind::Hidl))
+}
+
+/// Whether the installed system is Android 12 or later, whose key store is
+/// the first to offer a key service of the newer kind over the older kind.
+fn from_android_12(phone: &Phone) -> bool {
+    phone
+        .properties
+        .get("ro.build.version.sdk")
+        .and_then(|sdk| sdk.parse::<u32>().ok())
+        .is_some_and(|sdk| sdk >= KEY_STORE_FIRST_SDK)
 }
 
 /// The name of a program's file.

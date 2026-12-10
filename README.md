@@ -6,6 +6,8 @@
 
 [kirklin/skyward](https://github.com/kirklin/skyward) 向 **小米 10S（thyme，M2102J2SC）** 的移植分支。
 
+> 移植与维护：**钮椰子**（[@niuyezi](https://github.com/niuyezi)）
+
 > **当前适配目标：安心 ROM 12.5.3.0（ANXIN 12.5.3，基于 MIUI 12.5.3 / Android 11，SDK 30）。**
 > （目前只针对这一个系统版本做适配，其他版本等待适配。）
 

@@ -6,6 +6,8 @@ English | [简体中文](README.md)
 
 A fork of [kirklin/skyward](https://github.com/kirklin/skyward) for the **Xiaomi 10S (thyme, M2102J2SC)**.
 
+> Ported and maintained by **niuyezi** ([@niuyezi](https://github.com/niuyezi)).
+
 > **Current target: AnXin ROM 12.5.3.0 (MIUI 12.5.3 / Android 11, SDK 30).**
 > (Only this one build is adapted so far; other builds are still waiting.)
 
