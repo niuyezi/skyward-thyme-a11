@@ -1,4 +1,4 @@
-//! The older layout, which the phone's hardware services still speak. A
+﻿//! The older layout, which the phone's hardware services still speak. A
 //! call in it carries plain numbers the way the newer one does, but hands
 //! anything longer over as an address: the driver copies what the address
 //! points at into the far side's own room and rewrites the address to
@@ -74,26 +74,6 @@ impl Message {
     pub fn bytes(&mut self, value: &[u8]) {
         let at = self.keep(value.to_vec());
         self.framed(at, value.len(), value.len());
-    }
-
-    /// A run of bytes as a top-level argument: one object pointing straight
-    /// at the bytes, as the phone's own library hands one over. The frame
-    /// [`bytes`] writes belongs inside a structure, where the far side reads
-    /// a vec as a pointer and a size; a top-level one is read as the
-    /// elements themselves, so a frame here is read as the elements and the
-    /// call sees a run far too short to be what it was given.
-    pub fn bytes_direct(&mut self, value: &[u8]) {
-        let at = self.keep(value.to_vec());
-        self.buffer(at, value.len(), None);
-    }
-
-    /// Text, which is a run of bytes with a terminator the count leaves
-    /// out.
-    pub fn text(&mut self, value: &str) {
-        let mut raw = value.as_bytes().to_vec();
-        raw.push(0);
-        let at = self.keep(raw);
-        self.framed(at, value.len(), value.len() + 1);
     }
 
     /// One structure by itself, holding `content` as it lies in memory: how
