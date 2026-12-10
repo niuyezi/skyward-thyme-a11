@@ -83,11 +83,10 @@ const UNION_POS: usize = 8;
 const BLOB_VEC_POS: usize = 16;
 const KEY_PARAMETER_BYTES: usize = 32;
 
-/// How a `KeyCharacteristics` lies in memory: two `vec<KeyParameter>`, each
-/// as wide as a vec is — where its elements lie, how many there are, and
-/// whether whoever holds it frees them.
+/// How one `vec<KeyParameter>` lies in memory: where its elements lie, how
+/// many there are, and whether whoever holds it frees them. A
+/// `KeyCharacteristics` holds one of these per list it answers with.
 const SOFTWARE_VEC_BYTES: usize = 16;
-const KEY_CHARACTERISTICS_BYTES: usize = 2 * SOFTWARE_VEC_BYTES;
 
 /// A key parameter's cell and the bytes its blob points at. The blob's
 /// pointer field is left at nothing; whoever writes the parameters apart
@@ -163,6 +162,25 @@ fn answered_parameters(read: &mut Answer) -> Result<Vec<(i32, i64)>> {
 fn embedded_parameters(read: &mut Answer, count: usize) -> Result<Vec<(i32, i64)>> {
     let cells = read.pointed().context("read the parameters a key answered with")?;
     elements(read, count, cells)
+}
+
+/// Read a `KeyCharacteristics` the key service answered with: the structure
+/// as it lay in the service's own memory, then as many parameter lists as it
+/// holds. A service that answers with one list and one that answers with two
+/// both come out right, since the structure says how wide it is.
+fn characteristics(read: &mut Answer, cells: &[u8]) -> Result<Vec<(i32, i64)>> {
+    if cells.is_empty() || !cells.len().is_multiple_of(SOFTWARE_VEC_BYTES) {
+        bail!("a key's parameter lists came in {} bytes", cells.len());
+    }
+    let counts: Vec<usize> = cells
+        .chunks_exact(SOFTWARE_VEC_BYTES)
+        .map(|list| u32::from_le_bytes(list[8..12].try_into().expect("four bytes")) as usize)
+        .collect();
+    let mut out = Vec::new();
+    for count in counts {
+        out.extend(embedded_parameters(read, count)?);
+    }
+    Ok(out)
 }
 
 /// How a `HardwareAuthToken` lies in memory: three eight-byte numbers, the
@@ -357,14 +375,7 @@ impl<'a> Keymaster<'a> {
         // value; each vec inside it is written as its elements' array alone,
         // with the count kept in the structure where that vec's size lies.
         let cells = read.pointed().context("read the lists a key's parameters lie in")?;
-        if cells.len() < KEY_CHARACTERISTICS_BYTES {
-            bail!("a key's parameter lists came in {} bytes", cells.len());
-        }
-        let count_at = |at: usize| u32::from_le_bytes(cells[at + 8..at + 12].try_into().expect("four bytes")) as usize;
-        let (software, hardware) = (count_at(0), count_at(SOFTWARE_VEC_BYTES));
-        let mut out = embedded_parameters(&mut read, software)?;
-        out.extend(embedded_parameters(&mut read, hardware)?);
-        Ok(out)
+        characteristics(&mut read, cells)
     }
 
     /// Undo an AES-GCM encryption the key service did with `key_blob`.
@@ -477,13 +488,8 @@ impl<'a> Keymaster<'a> {
         }
         // The answer is the key's characteristics, then the key itself.
         let cells = read.pointed().context("read the lists a key's parameters lie in")?;
-        if cells.len() < KEY_CHARACTERISTICS_BYTES {
-            bail!("a key's parameter lists came in {} bytes", cells.len());
-        }
-        let count_at = |at: usize| u32::from_le_bytes(cells[at + 8..at + 12].try_into().expect("four bytes")) as usize;
-        let (software, hardware) = (count_at(0), count_at(SOFTWARE_VEC_BYTES));
-        embedded_parameters(&mut read, software)?;
-        embedded_parameters(&mut read, hardware)?;
+        println!("the key's characteristics came in {} bytes", cells.len());
+        characteristics(&mut read, cells)?;
         Ok(read.blob().context("read the key that was made")?.to_vec())
     }
 
