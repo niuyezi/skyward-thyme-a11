@@ -126,6 +126,28 @@ fn vouched(p: &mut Parcel, note: &Token) {
     p.fill(start, size);
 }
 
+/// An empty note, written the way a note is rather than left out: the key
+/// service reads one whether a key is guarded or not, and a call that leaves
+/// it out leaves the far side reading past what it was sent.
+fn unvouched(p: &mut Parcel) {
+    p.i32(1);
+    let start = p.here();
+    p.i32(0);
+    p.i64(0);
+    p.i64(0);
+    p.i64(0);
+    p.i32(0);
+    let when = p.here();
+    p.i32(1);
+    p.i32(0);
+    p.i64(0);
+    let size = (p.here() - when) as i32;
+    p.fill(when, size);
+    p.blob(&[]);
+    let size = (p.here() - start) as i32;
+    p.fill(start, size);
+}
+
 /// What the phone says about its key hardware.
 pub struct Hardware {
     pub version: i32,
@@ -303,7 +325,7 @@ impl<'a> KeyMintDevice<'a> {
         // nothing, and is refused nothing for carrying a note either.
         match note {
             Some(note) => vouched(&mut call, note),
-            None => call.none(),
+            None => unvouched(&mut call),
         }
 
         // The decryption the service opens outlives the reply that named
