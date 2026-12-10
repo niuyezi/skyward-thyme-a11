@@ -471,7 +471,7 @@ impl<'a> Keymaster<'a> {
         call.bytes_direct(key_blob);
         Self::gcm_params(&mut call, app_id, nonce, way);
         vouched(&mut call, note);
-        let reply = self.device.transact(BEGIN, &call).context("start a decryption")?;
+        let reply = self.device.transact(BEGIN, &call).with_context(|| format!("start a decryption (call {})", call.dump()))?;
         let mut read = Answer::new(reply.bytes());
         read.status().context("start a decryption")?;
         let code = read.i32().context("read how the key service took the start")?;
