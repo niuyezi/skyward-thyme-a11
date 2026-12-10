@@ -8,6 +8,22 @@ use skyward_binder::{service, status};
 /// hardware wrapped.
 pub const SERVICE: &str = "android.hardware.security.keymint.IKeyMintDevice/default";
 
+/// The service a phone whose system carries only the older kind of key
+/// service offers instead of one of the newer kind: its key store hands out
+/// one of the newer kind, built on the older one, which reads back the key
+/// blobs that system wrote.
+pub const COMPAT: &str = "android.security.compat";
+
+/// What that service of the phone's key store is called in the terms its own
+/// interface uses.
+const COMPAT_INTERFACE: &str = "android.security.compat.IKeystoreCompatService";
+
+/// Its first method: to have a key service of the newer kind.
+const GET_KEY_MINT_DEVICE: u32 = 1;
+
+/// The level of trust a phone's own secure world is.
+const TRUSTED_ENVIRONMENT: i32 = 1;
+
 const DEVICE: &str = "android.hardware.security.keymint.IKeyMintDevice";
 const OPERATION: &str = "android.hardware.security.keymint.IKeyMintOperation";
 
@@ -120,16 +136,42 @@ pub struct Hardware {
     pub author: String,
 }
 
+/// The key service the phone's key store hands out, built on the older kind
+/// of key service and converting the newer kind's calls into the older
+/// kind's. A system that carries only the older kind is reached this way,
+/// and the blobs its own system wrote are read back through it.
+fn device_of<'a>(binder: &'a Binder, compat: Handle<'_>) -> Result<Handle<'a>> {
+    let mut call = Parcel::call(COMPAT_INTERFACE);
+    call.i32(TRUSTED_ENVIRONMENT);
+    let reply = compat.transact(GET_KEY_MINT_DEVICE, &call).context("ask the phone's key store for a key service")?;
+    let mut read = reply.read();
+    status::ok(&mut read).context("ask the phone's key store for a key service")?;
+    match read.object().context("read the key service it named")? {
+        Some(handle) => Handle::hold(binder, handle).context("hold the key service open"),
+        None => bail!("the phone's key store named no key service"),
+    }
+}
+
 /// The phone's key service of the newer kind, as this program talks to it.
 pub struct KeyMintDevice<'a> {
     device: Handle<'a>,
 }
 
 impl<'a> KeyMintDevice<'a> {
-    /// Reach the running key service, or say that none is.
+    /// Reach the running key service, or say that none is. A phone whose
+    /// system carries a service of the newer kind offers it under its own
+    /// name; one whose system carries only the older kind has no such
+    /// service, and its key store offers one built on the older kind.
     pub fn open(binder: &'a Binder) -> Result<KeyMintDevice<'a>> {
-        let device = service::find(binder, SERVICE)?
-            .with_context(|| format!("{SERVICE} is not running; the phone's key service has to be started first"))?;
+        let device = match service::find(binder, SERVICE)? {
+            Some(device) => device,
+            None => {
+                let compat = service::find(binder, COMPAT)?.with_context(|| {
+                    format!("{SERVICE} is not running and {COMPAT} offers no key service either; the phone's key service has to be started first")
+                })?;
+                device_of(binder, compat)?
+            }
+        };
         Ok(KeyMintDevice { device })
     }
 
@@ -354,9 +396,12 @@ impl<'a> KeyMint<'a> {
     /// so where neither is running.
     pub fn open(binder: &'a Binder, hardware: &'a Binder) -> Result<KeyMint<'a>> {
         // The newer kind registers with the service directory, so a phone
-        // that has it answers for its name there. The older kind is a
-        // hardware service and does not.
-        if service::declared(binder, SERVICE)? || service::find(binder, SERVICE)?.is_some() {
+        // that has it answers for its name there. A phone whose system has
+        // only the older kind answers for its key store's name instead,
+        // which hands out a service of the newer kind built on the older
+        // one. The older kind itself is a hardware service and registers
+        // with neither.
+        if service::declared(binder, SERVICE)? || service::find(binder, SERVICE)?.is_some() || service::find(binder, COMPAT)?.is_some() {
             return Ok(KeyMint::Newer(KeyMintDevice::open(binder)?));
         }
         Ok(KeyMint::Older(crate::keymaster::Keymaster::open(hardware)?))
@@ -367,7 +412,7 @@ impl<'a> KeyMint<'a> {
     /// every blob because the agreement went wrong from one turning them
     /// away for another reason.
     pub fn open_without_agreement(binder: &'a Binder, hardware: &'a Binder) -> Result<KeyMint<'a>> {
-        if service::declared(binder, SERVICE)? || service::find(binder, SERVICE)?.is_some() {
+        if service::declared(binder, SERVICE)? || service::find(binder, SERVICE)?.is_some() || service::find(binder, COMPAT)?.is_some() {
             return Ok(KeyMint::Newer(KeyMintDevice::open(binder)?));
         }
         Ok(KeyMint::Older(crate::keymaster::Keymaster::open_without_agreement(hardware)?))

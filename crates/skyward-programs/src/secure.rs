@@ -93,6 +93,24 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 /// the recovery carries itself and starts from here.
 const SYSTEM_DIRECTORY_PROGRAM: &str = "/system/bin/hwservicemanager";
 
+/// The key store of a system that carries only the older kind of key
+/// service: it offers a key service of the newer kind, built on the older
+/// one, and reads back the key blobs that system wrote in that form.
+const SYSTEM_KEY_STORE_PROGRAM: &str = "/system/bin/keystore2";
+
+/// Where that key store keeps its records. The data partition is of no use
+/// to a recovery, so they are kept where they last only while it runs.
+const KEY_STORE_RECORDS: &str = "/tmp/keystore2";
+
+/// The service that key store registers under once it is ready.
+const KEY_STORE_SERVICE: &str = "android.system.keystore2.IKeystoreService/default";
+
+/// The other service it registers, which hands out a key service of the
+/// newer kind. The directory takes a service only where it is told the
+/// phone describes it, and the recovery's is told before anything
+/// registers.
+const KEY_STORE_COMPAT: &str = "android.security.compat.IKeystoreCompatService/default";
+
 /// The folders a program's libraries are looked for in, by the partition
 /// the program is on: the recovery's own come before the vendor
 /// partition's, which carries its own copies of the lowest of them, and a
@@ -170,7 +188,9 @@ enum Ready {
 }
 
 /// What to do, in order: start the listeners and the openers of the secure
-/// world, the key service, the directory for hardware services where the
+/// world, the key service, the phone's key store where its system carries
+/// only the older kind of key service and the store is where a service of
+/// the newer kind comes from, the directory for hardware services where the
 /// phone has services of the older kind, and the credential service; on a
 /// phone with a weaver, load the driver its secure element takes, start
 /// what the weaver reaches its secure element through, serving Android's
@@ -241,6 +261,26 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
         Kind::Hidl => Vec::new(),
     };
     start(&mut out, started(phone, keys, ready_with, registers));
+
+    // A system that carries the newer kind of key service itself needs
+    // nothing more. One that carries only the older kind has no service of
+    // the newer kind: its key store offers one, built on the older kind and
+    // converting the newer kind's calls into the older kind's, which is the
+    // only thing that reads back the key blobs that system wrote. It starts
+    // once the older kind it is built on is up.
+    if keys_kind == Kind::Hidl {
+        let service = Service {
+            path: SYSTEM_KEY_STORE_PROGRAM.to_string(),
+            args: vec![KEY_STORE_RECORDS.to_string()],
+            libraries: libraries_of(SYSTEM_KEY_STORE_PROGRAM, phone.bundle.as_deref()),
+            ready_service: Some(KEY_STORE_SERVICE.to_string()),
+            registers: vec![KEY_STORE_COMPAT.to_string()],
+            user: Some("system".to_string()),
+            groups: vec!["system".to_string()],
+            ..Default::default()
+        };
+        start(&mut out, Started::from(service));
+    }
 
     let ready = |name: String, kind: Kind| match kind {
         Kind::Aidl => Ready::Service(name),
