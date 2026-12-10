@@ -76,6 +76,15 @@ impl Message {
         self.framed(at, value.len(), value.len());
     }
 
+    /// Text, which is a run of bytes with a terminator the count leaves
+    /// out.
+    pub fn text(&mut self, value: &str) {
+        let mut raw = value.as_bytes().to_vec();
+        raw.push(0);
+        let at = self.keep(raw);
+        self.framed(at, value.len(), value.len() + 1);
+    }
+
     /// One structure by itself, holding `content` as it lies in memory: how
     /// a structure with nothing of its own to point at is handed over.
     /// Answer which object it is, for any child objects it carries to name
