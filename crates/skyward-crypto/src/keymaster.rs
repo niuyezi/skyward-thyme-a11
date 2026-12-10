@@ -1,4 +1,4 @@
-//! The phone's key service of the older kind, a hardware service: the
+﻿//! The phone's key service of the older kind, a hardware service: the
 //! Keymaster that Android 11 and earlier carry, where Android 12 and later
 //! carry KeyMint. The two do the same work for this program — unwrap a key
 //! the storage hardware holds and undo an AES-GCM encryption it made — but
@@ -52,16 +52,14 @@ const KEY_REQUIRES_UPGRADE: i32 = -62;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Encoding {
     Framed,
-    Inline8,
-    Inline4,
+    Direct,
 }
 
 /// Write a run of bytes the way `encoding` says.
 fn write_bytes(call: &mut Message, value: &[u8], encoding: Encoding) {
     match encoding {
         Encoding::Framed => call.bytes(value),
-        Encoding::Inline8 => call.bytes_inline(value, 8),
-        Encoding::Inline4 => call.bytes_inline(value, 4),
+        Encoding::Direct => call.bytes_direct(value),
     }
 }
 
@@ -402,7 +400,7 @@ impl<'a> Keymaster<'a> {
     fn open_any(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
         let half = &app_id[..app_id.len().min(32)];
         let mut refused = None;
-        for encoding in [Encoding::Framed, Encoding::Inline8, Encoding::Inline4] {
+        for encoding in [Encoding::Direct, Encoding::Framed] {
             let ways: [(bool, Option<&[u8]>); 4] = [
                 (true, Some(app_id)),
                 (false, Some(app_id)),
