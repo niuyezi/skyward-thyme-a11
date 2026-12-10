@@ -46,21 +46,16 @@ const KEY_FORMAT_RAW: u32 = 3;
 /// the phone's own firmware and has to be renewed before it will be used.
 const KEY_REQUIRES_UPGRADE: i32 = -62;
 
-/// How a run of bytes is handed over in a call: as the frame an argument
-/// inside a structure is given, or in place with its count first, as a
-/// top-level argument is handed over, padded out to the call's word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Encoding {
-    Framed,
-    Direct,
-}
-
-/// Write a run of bytes the way `encoding` says.
-fn write_bytes(call: &mut Message, value: &[u8], encoding: Encoding) {
-    match encoding {
-        Encoding::Framed => call.bytes(value),
-        Encoding::Direct => call.bytes_direct(value),
-    }
+/// How one attempt at a decryption is laid out: which of the parameters the
+/// phone's storage code names the key is used with, and whether the note a
+/// screen lock leaves is handed over.
+#[derive(Clone, Copy)]
+struct Way<'a> {
+    mac_length: bool,
+    app: Option<&'a [u8]>,
+    app_data: bool,
+    bare: bool,
+    token: bool,
 }
 
 /// What a key is used for, and how, in the values the tags carry.
@@ -75,6 +70,7 @@ const TAG_BLOCK_MODE: i32 = 536_870_916;
 const TAG_PADDING: i32 = 536_870_918;
 const TAG_MAC_LENGTH: i32 = 805_307_371;
 const TAG_APPLICATION_ID: i32 = -1_879_047_591;
+const TAG_APPLICATION_DATA: i32 = -1_879_047_590;
 const TAG_NONCE: i32 = -1_879_047_191;
 
 /// The tag's value: a number, or bytes carried beside the union. The tag
@@ -398,20 +394,23 @@ impl<'a> Keymaster<'a> {
     /// bound to neither, or to a shorter one than the folder's hash, refuses
     /// the blob as invalid, so each way is tried before giving up.
     fn open_any(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
-        let half = &app_id[..app_id.len().min(32)];
+        let ways = [
+            Way { mac_length: true, app: Some(app_id), app_data: false, bare: false, token: true },
+            Way { mac_length: false, app: Some(app_id), app_data: false, bare: false, token: true },
+            Way { mac_length: false, app: Some(app_id), app_data: true, bare: false, token: true },
+            Way { mac_length: false, app: Some(app_id), app_data: false, bare: true, token: true },
+            Way { mac_length: false, app: None, app_data: false, bare: false, token: true },
+            Way { mac_length: true, app: Some(app_id), app_data: false, bare: false, token: false },
+        ];
         let mut refused = None;
-        for encoding in [Encoding::Direct, Encoding::Framed] {
-            let ways: [(bool, Option<&[u8]>); 4] = [
-                (true, Some(app_id)),
-                (false, Some(app_id)),
-                (false, Some(half)),
-                (false, None),
-            ];
-            for (mac_length, application_id) in ways {
-                match self.open_decryption(key_blob, application_id.unwrap_or(&[]), nonce, note, mac_length, application_id.is_some(), encoding) {
-                    Ok(operation) => return Ok(operation),
-                    Err(e) => refused = Some(e),
-                }
+        for way in ways {
+            let note = match way.token {
+                true => note,
+                false => None,
+            };
+            match self.open_decryption(key_blob, app_id, nonce, note, way) {
+                Ok(operation) => return Ok(operation),
+                Err(e) => refused = Some(e),
             }
         }
         Err(refused.expect("a decryption is opened one way or another"))
@@ -419,12 +418,12 @@ impl<'a> Keymaster<'a> {
 
     /// Open the decryption, renewing the key first where the running
     /// firmware has outgrown the blob the phone kept.
-    fn open_decryption(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, mac_length: bool, application_id: bool, encoding: Encoding) -> Result<u64> {
-        match self.begin(key_blob, app_id, nonce, note, mac_length, application_id, encoding) {
+    fn open_decryption(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, way: Way<'_>) -> Result<u64> {
+        match self.begin(key_blob, app_id, nonce, note, way) {
             Ok(operation) => Ok(operation),
             Err(e) if refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
                 let renewed = self.upgrade(key_blob, app_id, note).context("renew the key for the firmware running now")?;
-                self.begin(&renewed, app_id, nonce, note, mac_length, application_id, encoding)
+                self.begin(&renewed, app_id, nonce, note, way)
             }
             Err(e) => Err(e),
         }
@@ -435,14 +434,20 @@ impl<'a> Keymaster<'a> {
     /// length, the padding, what the key is bound to, and the nonce. The
     /// purpose is the call's own first value and is refused as a
     /// parameter.
-    fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8], mac_length: bool, application_id: bool) {
-        let mut list = vec![(TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM))];
-        if mac_length {
-            list.push((TAG_MAC_LENGTH, Value::Integer(128)));
+    fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8], way: Way<'_>) {
+        let mut list = Vec::new();
+        if !way.bare {
+            list.push((TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)));
+            if way.mac_length {
+                list.push((TAG_MAC_LENGTH, Value::Integer(128)));
+            }
+            list.push((TAG_PADDING, Value::Integer(PADDING_NONE)));
         }
-        list.push((TAG_PADDING, Value::Integer(PADDING_NONE)));
-        if application_id && !app_id.is_empty() {
-            list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
+        if let Some(app) = way.app {
+            list.push((TAG_APPLICATION_ID, Value::Blob(app)));
+        }
+        if way.app_data {
+            list.push((TAG_APPLICATION_DATA, Value::Blob(app_id)));
         }
         list.push((TAG_NONCE, Value::Blob(nonce)));
         parameters(m, &list);
@@ -466,11 +471,11 @@ impl<'a> Keymaster<'a> {
     /// Open a decryption with the key service. The operation is a number the
     /// key service names, not an object of its own: every later call on it
     /// goes to the same service and carries the number as a plain value.
-    fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, mac_length: bool, application_id: bool, encoding: Encoding) -> Result<u64> {
+    fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, way: Way<'_>) -> Result<u64> {
         let mut call = Message::call(HARDWARE_SERVICE);
         call.i32(PURPOSE_DECRYPT);
-        write_bytes(&mut call, key_blob, encoding);
-        Self::gcm_params(&mut call, app_id, nonce, mac_length, application_id);
+        call.bytes_direct(key_blob);
+        Self::gcm_params(&mut call, app_id, nonce, way);
         vouched(&mut call, note);
         let reply = self.device.transact(BEGIN, &call).context("start a decryption")?;
         let mut read = Answer::new(reply.bytes());
