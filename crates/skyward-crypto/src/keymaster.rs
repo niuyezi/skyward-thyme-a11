@@ -462,10 +462,13 @@ impl<'a> Keymaster<'a> {
         if code != 0 {
             bail!("{}", fault(code));
         }
-        // The answer is the key's characteristics, then the key itself.
-        let used_for = characteristics(&mut read)?;
-        println!("the key that was made may be used for {} things", used_for.len());
-        Ok(read.blob().context("read the key that was made")?.to_vec())
+        // The answer is the key itself, then what it may be used for.
+        let made = read.blob().context("read the key that was made")?.to_vec();
+        match characteristics(&mut read) {
+            Ok(used_for) => println!("the key that was made may be used for {} things", used_for.len()),
+            Err(e) => println!("what the key that was made may be used for: {e:#}"),
+        }
+        Ok(made)
     }
 
     /// Open a decryption with a key the service has just made, then with the
