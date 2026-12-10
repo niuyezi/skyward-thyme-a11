@@ -171,13 +171,6 @@ impl Message {
     /// object's address into its holder. The object is as long as the
     /// driver's own layout of it, no more.
     fn buffer(&mut self, at: u64, length: usize, inside: Option<(usize, usize)>) -> usize {
-        // An object sits on a word boundary of its own: the driver reads
-        // its fields as words, and refuses a call whose object lies across
-        // one. The values before it are padded out, as the phone's own
-        // library pads them.
-        while !self.data.len().is_multiple_of(WORD as usize) {
-            self.data.push(0);
-        }
         let which = self.addresses.len();
         self.addresses.push(self.data.len() as u64);
         self.data.extend_from_slice(&ADDRESS.to_le_bytes());
