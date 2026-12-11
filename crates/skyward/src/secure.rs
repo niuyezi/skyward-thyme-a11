@@ -159,17 +159,50 @@ fn describe_hardware(wanted: &[String]) -> Result<String> {
 /// against and give the directory they are in. A phone whose partitions
 /// need no bundle has none to open.
 pub fn libraries() -> Result<Option<PathBuf>> {
-    let Some(version) = skyward_sys::prop(VENDOR_INTERFACE) else { return Ok(None) };
     // A phone names its bundle by the version its vendor interface says,
     // or by "current" alone: the installed system's own init resolves
     // that name to the same bundle, and a phone that carries only the
-    // one name has its bundle under it.
-    for name in [format!("com.android.vndk.v{version}"), "com.android.vndk.current".to_string()] {
+    // one name has its bundle under it. The version is read from the
+    // installed system's own properties: the ones this recovery runs
+    // with are the base image's, which is another phone's, and they
+    // name another bundle than the one the installed system opens.
+    let mut names: Vec<String> = Vec::new();
+    if let Some(version) = installed_vendor_version() {
+        names.push(format!("com.android.vndk.v{version}"));
+    }
+    names.push("com.android.vndk.current".to_string());
+    for name in names {
         if let Some(at) = bundle(&name)? {
             return Ok(Some(at.join(BUNDLE_LIBS)));
         }
     }
     Ok(None)
+}
+
+/// The version of the vendor interface the installed system names in its
+/// own properties, in init's order.
+fn installed_vendor_version() -> Option<String> {
+    const FILES: [&str; 6] = [
+        "/vendor/default.prop",
+        "/vendor/build.prop",
+        "/mnt/system/system/build.prop",
+        "/mnt/system/system_ext/etc/build.prop",
+        "/mnt/product/etc/build.prop",
+        "/odm/etc/build.prop",
+    ];
+    let wanted = format!("{VENDOR_INTERFACE}=");
+    for file in FILES {
+        let Ok(text) = fs::read_to_string(file) else { continue };
+        for line in text.lines() {
+            if let Some(version) = line.trim().strip_prefix(&wanted) {
+                let version = version.trim();
+                if !version.is_empty() {
+                    return Some(version.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Open the bundle of this name where it lies, and give where it is. A
