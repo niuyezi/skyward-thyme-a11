@@ -447,45 +447,17 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
     let noted = tries.iter().filter(|(_, note)| note.is_some()).count();
     for (secret, note) in tries {
         if std::env::var_os("SKYWARD_NOTE").is_some() {
-            let swapped = note.as_ref().map(|n| Token {
-                challenge: n.challenge,
-                user: 0,
-                authenticator: n.user,
-                kind: n.kind,
-                when: n.when,
-                mac: n.mac.clone(),
-            });
-            let ids: [(&str, &[u8]); 2] = [("none", &[]), ("secret", &secret)];
-            let both = note.as_ref().map(|n| Token {
-                challenge: n.challenge,
-                user: n.user,
-                authenticator: n.user,
-                kind: n.kind,
-                when: n.when,
-                mac: n.mac.clone(),
-            });
-            let spoiled = note.as_ref().map(|n| Token {
-                challenge: n.challenge,
-                user: n.user,
-                authenticator: n.authenticator,
-                kind: n.kind,
-                when: n.when,
-                mac: vec![0u8; n.mac.len()],
-            });
-            let ways: [(&str, Option<&Token>); 5] = [
-                ("none", None),
-                ("as is", note.as_ref()),
-                ("swapped", swapped.as_ref()),
-                ("both", both.as_ref()),
-                ("spoiled mac", spoiled.as_ref()),
-            ];
-            for (what, id) in ids {
-                for (how, token) in ways {
-                    match service.gcm_decrypt(&held, id, nonce, body, token) {
-                        Ok(inner) => eprintln!("app id {what}, note {how}: opened, {} bytes", inner.len()),
-                        Err(e) => eprintln!("app id {what}, note {how}: {e:#}"),
-                    }
-                }
+            match note.as_ref() {
+                Some(n) => eprintln!(
+                    "note: challenge {} user {} authenticator {} kind {} when {} mac {}",
+                    n.challenge,
+                    n.user,
+                    n.authenticator,
+                    n.kind,
+                    n.when,
+                    n.mac.len()
+                ),
+                None => eprintln!("note: none"),
             }
         }
         let inner = match service.gcm_decrypt(&held, &[], nonce, body, note.as_ref()) {
