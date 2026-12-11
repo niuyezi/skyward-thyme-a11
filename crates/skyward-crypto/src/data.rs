@@ -446,6 +446,20 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
     let ways = tries.len();
     let noted = tries.iter().filter(|(_, note)| note.is_some()).count();
     for (secret, note) in tries {
+        if std::env::var_os("SKYWARD_NOTE").is_some() {
+            match note.as_ref() {
+                Some(n) => eprintln!(
+                    "note: challenge {} user {} authenticator {} kind {} when {} mac {}",
+                    n.challenge,
+                    n.user,
+                    n.authenticator,
+                    n.kind,
+                    n.when,
+                    n.mac.len()
+                ),
+                None => eprintln!("note: none"),
+            }
+        }
         let inner = match service.gcm_decrypt(&held, &[], nonce, body, note.as_ref()) {
             Ok(inner) => inner,
             Err(why) => { last = Some(why); continue; }
