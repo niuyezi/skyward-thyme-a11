@@ -329,6 +329,37 @@ impl<'a> KeyMintDevice<'a> {
         }
     }
 
+    /// Open a decryption with the first `count` of the parameters a
+    /// decryption is opened with, and give back the code the key service
+    /// answered with: a diagnostic, for telling apart a call the service
+    /// cannot read from one it reads and refuses.
+    pub fn probe_begin(&self, key_blob: &[u8], nonce: &[u8], note: Option<&Token>, count: usize) -> Result<i32> {
+        let mut call = Parcel::call(DEVICE);
+        call.i32(PURPOSE_DECRYPT);
+        call.blob(key_blob);
+        let list: Vec<(i32, Value)> = vec![
+            (TAG_BLOCK_MODE, Value::Enum(VALUE_BLOCK_MODE, BLOCK_MODE_GCM)),
+            (TAG_PADDING, Value::Enum(VALUE_PADDING_MODE, PADDING_NONE)),
+            (TAG_MAC_LENGTH, Value::Integer(128)),
+            (TAG_NONCE, Value::Blob(nonce)),
+        ];
+        let taken = count.min(list.len());
+        call.i32(taken as i32);
+        for (tag, value) in list.into_iter().take(taken) {
+            parameter(&mut call, tag, value);
+        }
+        match note {
+            Some(note) => vouched(&mut call, note),
+            None => unvouched(&mut call),
+        }
+        let reply = self.device.transact(BEGIN, &call).context("probe a decryption")?;
+        let mut read = reply.read();
+        if let Err(e) = status::ok(&mut read) {
+            return Ok(status::refused_with(&e).unwrap_or(-1));
+        }
+        read.i32().context("read how the key service took the probe")
+    }
+
     /// Open a decryption with the key service and keep hold of it.
     fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<Handle<'a>> {
         let mut call = Parcel::call(DEVICE);

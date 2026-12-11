@@ -447,6 +447,16 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
     let noted = tries.iter().filter(|(_, note)| note.is_some()).count();
     for (secret, note) in tries {
         if std::env::var_os("SKYWARD_NOTE").is_some() {
+            if let Some(n) = note.as_ref() {
+                for count in 0..=4 {
+                    for (how, token) in [("none", None), ("note", Some(n))] {
+                        match service.probe_begin(&held, nonce, token, count) {
+                            Ok(code) => eprintln!("params {count}, token {how}: {code}"),
+                            Err(e) => eprintln!("params {count}, token {how}: {e:#}"),
+                        }
+                    }
+                }
+            }
             match note.as_ref() {
                 Some(n) => eprintln!(
                     "note: challenge {} user {} authenticator {} kind {} when {} mac {}",
