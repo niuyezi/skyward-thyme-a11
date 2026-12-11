@@ -362,6 +362,15 @@ impl<'a> KeyMintDevice<'a> {
     }
 
     /// A key for the firmware running now, from one made under an older
+    /// build, asked for by whatever the code outside says the key is bound
+    /// to: a diagnostic, which says whether a renewal the phone's own
+    /// storage code would make goes through at all.
+    pub fn upgrade_now(&self, key_blob: &[u8], app_id: &[u8]) -> Result<Vec<u8>> {
+        self.upgrade(key_blob, |call| Self::renew_params(call, app_id))
+    }
+
+
+    /// A key for the firmware running now, from one made under an older
     /// build. What it is bound to has to be given again, as `params` write
     /// it, or the service cannot tell it is the right key.
     fn upgrade(&self, key_blob: &[u8], params: impl FnOnce(&mut Parcel)) -> Result<Vec<u8>> {
@@ -496,6 +505,16 @@ impl<'a> KeyMint<'a> {
         match self {
             KeyMint::Newer(k) => k.gcm_decrypt(key_blob, app_id, nonce, body, note),
             KeyMint::Older(k) => k.gcm_decrypt(key_blob, app_id, nonce, body, note),
+        }
+    }
+
+    /// A key for the firmware running now, from one made under an older
+    /// build, asked for by whatever the code outside says the key is bound
+    /// to: a diagnostic.
+    pub fn upgrade_now(&self, key_blob: &[u8], app_id: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            KeyMint::Newer(k) => k.upgrade_now(key_blob, app_id),
+            KeyMint::Older(_) => bail!("renewing a key is for the newer key service"),
         }
     }
 
