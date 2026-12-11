@@ -33,7 +33,7 @@ on:
       base_sha256:
         description: SHA-256 of the TWRP base image, in lowercase hex
         required: true
-        default: c2efe7e19cdba6fe083c2c0e711a85b3b9bc76ebc04e16afa85dc47ae2bbc508
+        default: 4f2dc9b09fd82c828928b09e75f6480a2ad99460a857580a87cfe98f45c6a64e
       cmdline:
         description: Command line for the image header, e.g. androidboot.force_normal_boot=0
         required: false
@@ -117,7 +117,7 @@ jobs:
 
       - name: Fetch the TWRP base image
         env:
-          BASE_URL: ${{ inputs.base_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme.img' }}
+          BASE_URL: ${{ inputs.base_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme-a13.img' }}
         run: |
           mkdir -p base
           curl -fL --retry 3 --retry-delay 5 -o base/twrp.img "$BASE_URL"
