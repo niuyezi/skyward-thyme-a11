@@ -576,7 +576,11 @@ fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<
                     &lock.enrolled,
                     &crate::user::gatekeeper_password(&stretched),
                 )?;
-                out.push((secret, Some(note)));
+                // A key the secure world did not bind to a note is tried
+                // beside it: some builds keep the user's key open to a call
+                // that carries none at all.
+                out.push((secret.clone(), Some(note)));
+                out.push((secret, None));
             } else {
                 // The phone kept no record of a screen lock beside the
                 // blob at all; its key asks for no note.
