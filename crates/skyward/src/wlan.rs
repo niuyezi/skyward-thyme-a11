@@ -638,6 +638,15 @@ impl Station {
 /// has the folder the partition is mounted on, so the places are made there
 /// and are hidden once the partition is mounted over them.
 fn place_sockets() {
+    // Once the data partition is mounted, the folders are the phone's own,
+    // made by its start with the owner and mode its own supplicant needs to
+    // bind its socket in them. A recovery that chowns them leaves that
+    // supplicant unable to bind after the phone starts, until the partition
+    // is wiped, so a mounted partition is left as it is: only a partition
+    // not mounted yet has the empty folder these are made in.
+    if skyward_block::mount::is_mount_point(Path::new("/data")).unwrap_or(false) {
+        return;
+    }
     let known = skyward_sys::ueventd::accounts(
         &skyward_sys::ueventd::PASSWD_FILES.iter().chain(&skyward_sys::ueventd::GROUP_FILES).copied().collect::<Vec<_>>(),
     );
