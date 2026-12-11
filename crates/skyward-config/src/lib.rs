@@ -211,6 +211,13 @@ pub struct Wlan {
 pub struct Write {
     pub path: String,
     pub value: String,
+    /// Other values the same file may want, tried in order where the first
+    /// is refused. A driver's switch words its values in the version of the
+    /// kernel it was built for, and a phone's own start has one version of
+    /// the words where a recovery may run on another: the one that is taken
+    /// is the one this file answers to.
+    #[serde(default)]
+    pub also: Vec<String>,
 }
 
 /// The partition holding the firmware images of a phone's processors and
@@ -837,7 +844,7 @@ mod tests {
         assert_eq!(cfg.modules.load, ["synaptics_tcm2"]);
         assert_eq!(
             cfg.touch.writes,
-            [Write { path: "/sys/class/touch/touch_dev/enable_touch_raw".into(), value: "0".into() }],
+            [Write { path: "/sys/class/touch/touch_dev/enable_touch_raw".into(), value: "0".into(), also: Vec::new() }],
             "its controller reports positions itself"
         );
         assert_eq!(cfg.firmware, Some(FirmwarePartition { partition: "modem".into() }));
@@ -1046,7 +1053,7 @@ mod tests {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         let wlan = cfg.wlan.expect("the 13 Ultra's WLAN is described");
         assert_eq!(wlan.modules, ["qca_cld3_kiwi_v2"]);
-        assert_eq!(wlan.writes, [Write { path: "/sys/kernel/cnss/fs_ready".into(), value: "1".into() }]);
+        assert_eq!(wlan.writes, [Write { path: "/sys/kernel/cnss/fs_ready".into(), value: "1".into(), also: Vec::new() }]);
         assert_eq!(wlan.firmware[0].partition, None);
         assert_eq!(wlan.firmware[1].partition.as_deref(), Some("persist"));
         assert_eq!(wlan.firmware[1].path, "kiwi_v2/wlan_mac.bin");
@@ -1062,7 +1069,7 @@ mod tests {
         assert!(cfg.modules.sources.iter().any(|s| s == "system_dlkm"), "the kernel's own modules are a source");
         let wlan = cfg.wlan.expect("the 17 Ultra's WLAN is described");
         assert_eq!(wlan.modules, ["rfkill", "qca_cld3_peach_v2"]);
-        assert_eq!(wlan.writes, [Write { path: "/sys/kernel/cnss/fs_ready".into(), value: "1".into() }]);
+        assert_eq!(wlan.writes, [Write { path: "/sys/kernel/cnss/fs_ready".into(), value: "1".into(), also: Vec::new() }]);
         assert!(wlan.firmware.is_empty(), "the vendor's own links reach its settings and persist's MAC address");
         assert_eq!(wlan.libraries, ["/system/lib64", "/vendor/lib64"], "the recovery's own libraries come first");
         assert_eq!(wlan.probe, "http://connect.rom.miui.com/generate_204", "as the stock system asks it");

@@ -711,15 +711,35 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
 
 /// Write each of `what` to its file, in the order the phone's own start
 /// writes them. A file the phone has none of is passed over, as the phone's
-/// own start passes over what it has none of.
+/// own start passes over what it has none of. A file that refuses the value
+/// is given the others kept beside it, as a driver words its switch values
+/// in the version of the kernel it was built for, and the one it answers to
+/// is not always the one the installed system writes.
 fn write_all(what: &[skyward_config::Write]) -> Result<()> {
     for w in what {
-        match fs::write(&w.path, &w.value) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                skyward_sys::kmsg(&format!("the phone has no {}, so {} is not written", w.path, w.value.trim()))?;
+        let mut last: Option<std::io::Error> = None;
+        let mut took: Option<&str> = None;
+        for value in std::iter::once(w.value.as_str()).chain(w.also.iter().map(String::as_str)) {
+            match fs::write(&w.path, value) {
+                Ok(()) => {
+                    took = Some(value);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    skyward_sys::kmsg(&format!("the phone has no {}, so {} is not written", w.path, value.trim()))?;
+                    took = Some(value);
+                    break;
+                }
+                Err(e) => last = Some(e),
             }
-            Err(e) => return Err(e).with_context(|| format!("write {} to {}", w.value.trim(), w.path)),
+        }
+        match (took, last) {
+            (Some(value), _) if value != w.value => {
+                skyward_sys::kmsg(&format!("{} takes {} rather than {}", w.path, value.trim(), w.value.trim()))?;
+            }
+            (Some(_), _) => {}
+            (None, Some(e)) => return Err(e).with_context(|| format!("write {} to {}", w.value.trim(), w.path)),
+            (None, None) => unreachable!("a write is given at least one value"),
         }
     }
     Ok(())

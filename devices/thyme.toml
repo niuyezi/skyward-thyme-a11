@@ -149,7 +149,10 @@ before = [
 module_params = { qca_cld3_qca6390 = "qdf_log_dump_at_kernel_enable=1 qdf_log_flush_timer_period=1" }
 writes = [
     { path = "/sys/devices/platform/soc/b0000000.qcom,cnss-qca6390/fs_ready", value = "1" },
-    { path = "/dev/wlan", value = "ON\n" },
+    # The word is the one this phone's own start writes; a kernel built for
+    # another version may word it otherwise, and the ones beside it are tried
+    # where the first is refused.
+    { path = "/dev/wlan", value = "ON\n", also = ["1\n", "ON"] },
 ]
 firmware = [
     # The driver's settings and the phone's own WLAN MAC, where it reads
