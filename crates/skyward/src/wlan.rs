@@ -633,25 +633,50 @@ impl Station {
     }
 }
 
-/// Make the folders the phone's WLAN daemon keeps its own sockets in, under
-/// the data partition. A recovery that has not opened that partition still
-/// has the folder the partition is mounted on, so the places are made there
-/// and are hidden once the partition is mounted over them.
-fn place_sockets() {
-    // Once the data partition is mounted, the folders are the phone's own,
-    // made by its start with the owner and mode its own supplicant needs to
-    // bind its socket in them. A recovery that chowns them leaves that
-    // supplicant unable to bind after the phone starts, until the partition
-    // is wiped, so a mounted partition is left as it is: only a partition
-    // not mounted yet has the empty folder these are made in.
-    if skyward_block::mount::is_mount_point(Path::new("/data")).unwrap_or(false) {
-        return;
+/// Make the folders the phone's WLAN daemons keep their own sockets in, under
+/// the data partition. Those folders are the phone's own, and a file a
+/// recovery leaves in them is one the phone's daemons cannot use after it
+/// starts — the supplicant of the installed system cannot bind its socket, so
+/// the phone has no WLAN until the partition is wiped. Where the partition is
+/// mounted, the folder is therefore hidden behind a memory one for as long as
+/// this recovery runs, and nothing written there outlives it. A partition not
+/// mounted yet has the empty folder it will be mounted on, and the places are
+/// made there, hidden once it is mounted over them.
+fn hide_sockets_folder() -> Result<()> {
+    const FOLDER: &str = "/data/vendor/wifi";
+    let at = Path::new(FOLDER);
+    let data = Path::new("/data");
+    let mounted = skyward_block::mount::is_mount_point(data).unwrap_or(false);
+    if !at.exists() {
+        if !mounted {
+            // The placeholder: made with the places inside it, below.
+            fs::create_dir_all(at).with_context(|| format!("make {FOLDER}"))?;
+            return Ok(());
+        }
+        // A partition with no folder of its own yet: it is made as the
+        // phone's own start makes it, and hidden at once.
+        fs::create_dir_all(at).with_context(|| format!("make {FOLDER}"))?;
+        std::os::unix::fs::chown(at, Some(WIFI), Some(WIFI)).with_context(|| format!("give {FOLDER} to the WLAN's own user"))?;
+        fs::set_permissions(at, fs::Permissions::from_mode(0o770)).with_context(|| format!("keep {FOLDER} to the WLAN's own user"))?;
     }
+    if skyward_block::mount::is_mount_point(at)? {
+        return Ok(());
+    }
+    let options = ["mode=0770".to_string(), format!("uid={WIFI}"), format!("gid={WIFI}")];
+    match skyward_block::mount::mount(Path::new("tmpfs"), at, "tmpfs", &options) {
+        Ok(()) => skyward_sys::kmsg(&format!("{FOLDER} is hidden behind a memory folder for this run"))?,
+        Err(e) => skyward_sys::kmsg(&format!("{FOLDER} is not hidden behind a memory folder: {e:#}"))?,
+    }
+    Ok(())
+}
+
+/// Make the places inside that folder, for the sockets themselves.
+fn place_sockets() {
     let known = skyward_sys::ueventd::accounts(
         &skyward_sys::ueventd::PASSWD_FILES.iter().chain(&skyward_sys::ueventd::GROUP_FILES).copied().collect::<Vec<_>>(),
     );
     let owner = known.get("system").copied();
-    for folder in ["/data/vendor/wifi", "/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
+    for folder in ["/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
         let path = Path::new(folder);
         let made = fs::create_dir_all(path)
             .and_then(|()| match owner {
@@ -677,7 +702,12 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // no folder for them to be made in: the daemon then gives up with
         // nothing but "no such file or directory", once a second, and the
         // interface never appears. Make the place it binds, as the phone's
-        // own start finds it already made.
+        // own start finds it already made — and, where the partition is
+        // mounted, behind a memory folder, so what is written there is not
+        // left in the phone's own.
+        hide_sockets_folder().unwrap_or_else(|e| {
+            let _ = skyward_sys::kmsg(&format!("the folders for the WLAN sockets are not hidden: {e:#}"));
+        });
         place_sockets();
         // The module talks to a platform driver the phone's own start brings
         // up before it; loaded where that driver has no device, this phone's

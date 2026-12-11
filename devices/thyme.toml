@@ -112,6 +112,11 @@ capabilities = ["NET_ADMIN"]
 # variants the driver may choose instead; amss20.bin and m3.bin are the
 # firmware and its M3 image; regdb.bin is the regulatory database.
 [wlan]
+# The radio stays off until the WLAN page asks for it. This phone's own system
+# does not start the chip again after a recovery has started it: a recovery
+# that is only looked at must leave the chip as the system left it, so it is
+# brought up on the page's own request and not as the recovery starts.
+auto = false
 # The firmware the driver asks for is taken from the modem partition as the
 # phone's own table mounts it, the platform driver the module registers with
 # is loaded and left to bind first, and the module then comes up with its

@@ -1669,13 +1669,13 @@ impl<'a> Pages<'a> {
         if let Some(w) = &cfg.wlan {
             self.app.state.wlan = Some(Wlan::default());
             self.app.state.wlan_disabled = w.disabled;
-            if !w.disabled {
+if !w.disabled {
                 let modules = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
                 let libraries = secure::libraries().unwrap_or_else(|e| {
                     let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
                     None
                 });
-self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+                self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
                 // The radio comes up as the recovery does, without the page
                 // being opened: what the phone needs a network for — the
                 // browser, an update, a download — is asked for from other
@@ -1683,8 +1683,15 @@ self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers
                 // step the user should not have to know about. Bringing the
                 // driver up takes the best part of a minute, so starting it
                 // here rather than when first asked for matters most.
-                skyward_sys::kmsg("the WLAN is brought up as the recovery starts")?;
-                self.wlan.as_ref().context("the WLAN worker just started")?.send(wlan::Command::On);
+                //
+                // A phone whose own system cannot start the chip again after
+                // a recovery has started it keeps this off: the page turns
+                // the radio on when it is asked for, and a recovery that is
+                // only looked at leaves the chip as the phone's start left it.
+                if w.auto {
+                    skyward_sys::kmsg("the WLAN is brought up as the recovery starts")?;
+                    self.wlan.as_ref().context("the WLAN worker just started")?.send(wlan::Command::On);
+                }
             }
         }
         self.scanned_at = Instant::now();

@@ -166,6 +166,12 @@ pub struct Stock {
 pub struct Wlan {
     /// The driver's kernel modules; what they depend on loads first.
     pub modules: Vec<String>,
+    /// Whether the radio comes up as the recovery starts, without the page
+    /// being opened. A phone whose own system does not start the chip again
+    /// after a recovery has started it keeps this off, and the radio is
+    /// brought up when the page asks for it.
+    #[serde(default = "default_true")]
+    pub auto: bool,
     /// Settings handed to a module as it is loaded, by module name, as the
     /// phone's own init passes them on its insmod line.
     #[serde(default)]
