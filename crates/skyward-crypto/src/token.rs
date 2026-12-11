@@ -53,7 +53,9 @@ impl Token {
         if raw[0] != LATEST {
             bail!("the secure world's note is written in layout {}, and Skyward reads layout {LATEST}", raw[0]);
         }
-        let own = |at: usize| i64::from_le_bytes(raw[at..at + 8].try_into().expect("eight bytes"));
+        // Every field of a note is written in the order the network uses,
+        // which is the order both parts of the secure world agree on.
+        let own = |at: usize| i64::from_be_bytes(raw[at..at + 8].try_into().expect("eight bytes"));
         Ok(Token {
             challenge: own(CHALLENGE),
             user: own(USER),
@@ -71,9 +73,9 @@ mod tests {
 
     fn note() -> Vec<u8> {
         let mut raw = vec![LATEST];
-        raw.extend_from_slice(&7i64.to_le_bytes());
-        raw.extend_from_slice(&0x253c_22c3_acbb_a741u64.to_le_bytes());
-        raw.extend_from_slice(&9i64.to_le_bytes());
+        raw.extend_from_slice(&7i64.to_be_bytes());
+        raw.extend_from_slice(&0x253c_22c3_acbb_a741u64.to_be_bytes());
+        raw.extend_from_slice(&9i64.to_be_bytes());
         raw.extend_from_slice(&1i32.to_be_bytes());
         raw.extend_from_slice(&1_700_000_000i64.to_be_bytes());
         raw.extend_from_slice(&[0xAB; MAC_BYTES]);
