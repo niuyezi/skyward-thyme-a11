@@ -460,6 +460,24 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
                 None => eprintln!("note: none"),
             }
         }
+        if std::env::var_os("SKYWARD_NOTE").is_some() {
+            match service.upgrade_now(&held, &secret) {
+                Ok(renewed) => {
+                    eprintln!("renewed to {} bytes", renewed.len());
+                    for (what, id) in [("none", &[][..]), ("secret", &secret[..])] {
+                        match service.authorizations(&renewed, id) {
+                            Ok(list) => {
+                                for (tag, value) in list {
+                                    eprintln!("  app id {what}: tag {tag:#x} = {value}");
+                                }
+                            }
+                            Err(e) => eprintln!("  app id {what}: {e:#}"),
+                        }
+                    }
+                }
+                Err(e) => eprintln!("renew: {e:#}"),
+            }
+        }
         let inner = match service.gcm_decrypt(&held, &[], nonce, body, note.as_ref()) {
             Ok(inner) => inner,
             Err(why) => { last = Some(why); continue; }
