@@ -282,7 +282,7 @@ impl<'a> KeyMintDevice<'a> {
                 // now; the one on disk is left as it is, so nothing of the
                 // phone's own is changed by reading it here.
                 let renewed = self
-                    .upgrade(key_blob, |call| Self::gcm_params(call, app_id, nonce))
+                    .upgrade(key_blob, |call| Self::renew_params(call, app_id))
                     .context("renew the key for the firmware running now")?;
                 self.begin(&renewed, app_id, nonce, note)?
             }
@@ -314,6 +314,19 @@ impl<'a> KeyMintDevice<'a> {
             parameter(call, TAG_APPLICATION_ID, Value::Blob(app_id));
         }
         parameter(call, TAG_NONCE, Value::Blob(nonce));
+    }
+
+    /// What the key service is told to renew a key: the same as a decryption
+    /// is opened with, save the nonce, which belongs to a message and not to
+    /// a key.
+    fn renew_params(call: &mut Parcel, app_id: &[u8]) {
+        call.i32(if app_id.is_empty() { 3 } else { 4 });
+        parameter(call, TAG_BLOCK_MODE, Value::Enum(VALUE_BLOCK_MODE, BLOCK_MODE_GCM));
+        parameter(call, TAG_PADDING, Value::Enum(VALUE_PADDING_MODE, PADDING_NONE));
+        parameter(call, TAG_MAC_LENGTH, Value::Integer(128));
+        if !app_id.is_empty() {
+            parameter(call, TAG_APPLICATION_ID, Value::Blob(app_id));
+        }
     }
 
     /// Open a decryption with the key service and keep hold of it.
