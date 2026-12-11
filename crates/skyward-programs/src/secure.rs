@@ -93,6 +93,26 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 /// the recovery carries itself and starts from here.
 const SYSTEM_DIRECTORY_PROGRAM: &str = "/system/bin/hwservicemanager";
 
+/// The key store the recovery's own base carries. Where the phone's system
+/// has only the older kind of key service, this one offers a key service of
+/// the newer kind built on it, and reads back the key blobs that system
+/// wrote in that form. A base that carries none leaves the older kind to be
+/// used as it is.
+const SYSTEM_KEY_STORE: &str = "/system/bin/keystore2";
+
+/// Where that key store keeps its records. The data partition is of no use
+/// to a recovery, so they are kept where they last only while it runs.
+const KEY_STORE_RECORDS: &str = "/tmp/misc/keystore";
+
+/// The service it registers under once it is ready.
+const KEY_STORE_SERVICE: &str = "android.system.keystore2.IKeystoreService/default";
+
+/// The other service it registers, which hands out a key service of the
+/// newer kind. The directory takes a service only where it is told the
+/// phone describes it, and the recovery's is told before anything
+/// registers.
+const KEY_STORE_COMPAT: &str = "android.security.compat.IKeystoreCompatService/default";
+
 /// The folders a program's libraries are looked for in, by the partition
 /// the program is on: the recovery's own come before the vendor
 /// partition's, which carries its own copies of the lowest of them, and a
@@ -243,6 +263,22 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
         Kind::Hidl => Vec::new(),
     };
     start(&mut out, started(phone, keys, ready_with, registers));
+
+    // The key store starts once the older kind it is built on is up, and
+    // only where the recovery's base carries one: a base without it leaves
+    // the older kind to be used as it is, as before.
+    if keys_kind == Kind::Hidl && Path::new(SYSTEM_KEY_STORE).exists() {
+        let service = Service {
+            path: SYSTEM_KEY_STORE.to_string(),
+            args: vec![KEY_STORE_RECORDS.to_string()],
+            ready_service: Some(KEY_STORE_SERVICE.to_string()),
+            registers: vec![KEY_STORE_COMPAT.to_string()],
+            user: Some("root".to_string()),
+            groups: vec!["keystore".to_string(), "readproc".to_string(), "log".to_string()],
+            ..Default::default()
+        };
+        start(&mut out, Started::from(service));
+    }
 
     let ready = |name: String, kind: Kind| match kind {
         Kind::Aidl => Ready::Service(name),
