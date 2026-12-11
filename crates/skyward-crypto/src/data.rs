@@ -424,6 +424,14 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
 /// asks for the note its credential service writes for the stand-in
 /// credential the phone enrolled in place of one.
 fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>, protector: Option<crate::user::Protector>) -> Result<()> {
+    // A key the phone keeps wrapped by its key service alone opens without
+    // anything the user knows, and some builds bind no secret to it at all.
+    // It is tried first, so a phone that needs no secret is opened without
+    // asking for one; the ways below are for the keys that do.
+    if open_files_by_hardware(service, user).is_ok() {
+        return Ok(());
+    }
+
     let Some(protector) = protector else {
         anyhow::ensure!(credential.is_none(), "user {user} has no synthetic password on the phone, and nothing typed opens their files");
         return open_files_without_secret(service, user);
@@ -589,6 +597,25 @@ fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<
             Ok(out)
         }
     }
+}
+
+/// Let in the key for a user's own files where the phone keeps that key
+/// wrapped by its key service alone, which needs nothing the user knows.
+fn open_files_by_hardware(service: &KeyMint, user: u32) -> Result<()> {
+    let dir = Path::new(USER_KEYS).join("ce").join(user.to_string()).join("current");
+    let stored = StoredKey::load(&dir).with_context(|| format!("read the key in {}", dir.display()))?;
+    let raw = stored.unwrap(Unwrap::Hardware(service)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
+    let mode = std::fs::read_to_string(FILE_MODE).with_context(|| format!("read {FILE_MODE}"))?;
+    let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
+    let raw = match wrapped {
+        true => service.ephemeral_storage_key(&raw).with_context(|| format!("make the key in {} usable now", dir.display()))?,
+        false => raw,
+    };
+    crate::fscrypt::add_key(Path::new(MOUNT), &raw, wrapped)?;
+    if user == OWNER {
+        show_owner_storage()?;
+    }
+    Ok(())
 }
 
 /// Let in the key for a user's own files once their synthetic password
