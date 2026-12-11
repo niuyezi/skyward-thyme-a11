@@ -670,6 +670,16 @@ fn hide_sockets_folder() -> Result<()> {
     Ok(())
 }
 
+/// Cover the folders the WLAN daemon writes under the data partition with a
+/// memory one, once that partition is mounted: a start before it was mounted
+/// wrote to the empty folder it is mounted over, and a start after it must not
+/// write to the phone's own.
+pub fn shield_data_folder() {
+    if let Err(e) = hide_sockets_folder() {
+        let _ = skyward_sys::kmsg(&format!("the folders for the WLAN sockets are not hidden: {e:#}"));
+    }
+}
+
 /// Make the places inside that folder, for the sockets themselves.
 fn place_sockets() {
     let known = skyward_sys::ueventd::accounts(

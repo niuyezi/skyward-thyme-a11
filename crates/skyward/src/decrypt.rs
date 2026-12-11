@@ -35,9 +35,19 @@ impl Decryptor {
     pub fn start(job: Job) -> Result<Decryptor> {
         let worker = Worker::start("decrypt", move |tell| {
             tell.tell(match job {
-                Job::Open => Ended::Opened(with_data_keys(data::open_without_credential)),
+                Job::Open => {
+                    let opened = with_data_keys(data::open_without_credential);
+                    if opened.is_ok() {
+                        crate::wlan::shield_data_folder();
+                    }
+                    Ended::Opened(opened)
+                }
                 Job::Unlock { closed, user, credential } => {
-                    Ended::Unlocked(with_key_service(|service| data::unlock(service, &closed, user, &credential)))
+                    let left = with_key_service(|service| data::unlock(service, &closed, user, &credential));
+                    if left.is_ok() {
+                        crate::wlan::shield_data_folder();
+                    }
+                    Ended::Unlocked(left)
                 }
             });
         })?;
