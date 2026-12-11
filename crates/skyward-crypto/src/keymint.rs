@@ -522,6 +522,16 @@ impl<'a> KeyMint<'a> {
         }
     }
 
+    /// Open a decryption with `count` of the parameters a decryption is
+    /// opened with, which says where a call carrying a token stops being
+    /// read.
+    pub fn probe_begin(&self, key_blob: &[u8], nonce: &[u8], note: Option<&Token>, count: usize) -> Result<i32> {
+        match self {
+            KeyMint::Newer(k) => k.probe_begin(key_blob, nonce, note, count),
+            KeyMint::Older(_) => bail!("the probe is for the newer key service"),
+        }
+    }
+
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
         match self {
             KeyMint::Newer(k) => k.gcm_decrypt(key_blob, app_id, nonce, body, note),
