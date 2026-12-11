@@ -464,7 +464,21 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
                 when: n.when,
                 mac: n.mac.clone(),
             });
-            let ways: [(&str, Option<&Token>); 4] = [("none", None), ("as is", note.as_ref()), ("swapped", swapped.as_ref()), ("both", both.as_ref())];
+            let spoiled = note.as_ref().map(|n| Token {
+                challenge: n.challenge,
+                user: n.user,
+                authenticator: n.authenticator,
+                kind: n.kind,
+                when: n.when,
+                mac: vec![0u8; n.mac.len()],
+            });
+            let ways: [(&str, Option<&Token>); 5] = [
+                ("none", None),
+                ("as is", note.as_ref()),
+                ("swapped", swapped.as_ref()),
+                ("both", both.as_ref()),
+                ("spoiled mac", spoiled.as_ref()),
+            ];
             for (what, id) in ids {
                 for (how, token) in ways {
                     match service.gcm_decrypt(&held, id, nonce, body, token) {
