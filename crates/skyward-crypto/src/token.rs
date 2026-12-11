@@ -50,10 +50,6 @@ impl Token {
         if raw.len() != BYTES {
             bail!("the secure world's note is {} bytes, and {BYTES} is the length of one", raw.len());
         }
-        if std::env::var_os("SKYWARD_NOTE").is_some() {
-            let hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-            eprintln!("note raw: {hex}");
-        }
         if raw[0] != LATEST {
             bail!("the secure world's note is written in layout {}, and Skyward reads layout {LATEST}", raw[0]);
         }
