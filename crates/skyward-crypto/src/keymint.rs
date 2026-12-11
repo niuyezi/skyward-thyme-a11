@@ -116,7 +116,6 @@ fn vouched(p: &mut Parcel, note: &Token) {
     p.i64(note.authenticator);
     p.i32(note.kind);
     // The time it was written is a structure of its own.
-    p.i32(1);
     let when = p.here();
     p.i32(0);
     p.i64(note.when);
@@ -139,7 +138,6 @@ fn unvouched(p: &mut Parcel) {
     p.i64(0);
     p.i32(0);
     let when = p.here();
-    p.i32(1);
     p.i32(0);
     p.i64(0);
     let size = (p.here() - when) as i32;
