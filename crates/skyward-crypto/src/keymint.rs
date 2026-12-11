@@ -112,8 +112,8 @@ fn vouched(p: &mut Parcel, note: &Token) {
     let start = p.here();
     p.i32(0);
     p.i64(note.challenge);
-    p.i64(0);
     p.i64(note.user);
+    p.i64(note.authenticator);
     p.i32(note.kind);
     // The time it was written is a structure of its own.
     let when = p.here();
