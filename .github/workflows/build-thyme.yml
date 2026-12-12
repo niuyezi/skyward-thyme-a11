@@ -1,41 +1,79 @@
-name: Build thyme (Xiaomi 10S, Android 11)
+name: Build thyme (Xiaomi 10S, Android 11-13)
 
-# thyme's recovery runs from its boot partition: Android 11 packs the
-# recovery into the boot image's ramdisk rather than a partition of its own,
-# and Xiaomi's full update package for this phone carries no recovery
-# partition for skyward-pack to take out. The image is built on a clean boot
-# partition image, which is kept as a prerelease asset rather than
-# committed: it is 192 MiB, past what a repository holds. It is a build
-# input, not a recovery version offered to the project's users.
+# thyme's recovery runs from its boot partition's ramdisk: there is no
+# recovery partition and no init_boot (handover, partition layout), and
+# nothing here assumes a vendor_boot partition either. The legs are
+# packed from the same Skyward binary; the stock base is per
+# generation, because the vendor modules a leg loads (WLAN, exfat)
+# are built for one kernel and refused by another — proven on the
+# phone 2026-12-12, when the A11 base kernel (4.19.113) under an A13
+# vendor (modules for 4.19.157) refused both modules:
 #
-# The stock boot image is fetched from the release this workflow names, its
-# SHA-256 checked, and skyward-pack builds on it with --as-boot so the
-# ramdisk's property file is left as Xiaomi wrote it: the same ramdisk also
-# starts the installed system, and ro.secure=0 would make that system
-# debuggable with adb needing no authorization.
+#   stock-a11-13   The direction: the stock firmware as the base, no
+#                  third-party image anywhere in it. Packed
+#                  `--as-boot --as-recovery --tight`, so it is a
+#                  temporary image for `fastboot boot` only — the
+#                  first stage is dropped, the header is marked
+#                  `skyward.tempboot=1`, and it carries no permanent
+#                  install. The permanent stock form waits on the
+#                  phone proving the first-stage shim's start
+#                  decision (`--init-shim`; the shim program exists
+#                  and is built by the tools job, but is not packed
+#                  into a permanent image yet), because Xiaomi's
+#                  bootloader adds
+#                  `androidboot.force_normal_boot=1` to every start
+#                  and stock init then goes into the system.
+#   stock-a13      The same stock temporary form on the Android 13
+#                  (HyperOS 1, OS1.0.4) stock boot, whose kernel
+#                  4.19.157-perf-g92c089fc2d37 is the one the A13
+#                  vendor modules were built for. For an installed
+#                  A13 system; the A11-based leg above serves A11
+#                  (and A12 until its own base is verified).
+#   legacy-twrp    The fallback kept until the stock leg is proven on
+#                  the phone: a third-party recovery's ramdisk on the
+#                  stock kernel, carrying the environment a permanent
+#                  install is made from. Deleted, in its own commit,
+#                  once the stock base has passed on the phone.
+#
+# The stock boot image is a build input kept as a prerelease asset
+# rather than committed (192 MiB). It is the Android 11 stock boot
+# (V12.5.3.0.RGACNXM, verified from the asset's own prop.default on
+# 2026-12-12; the handover's OS 1.0.4 label was wrong), and its
+# SHA-256 is pinned in BOOT_SHA256 below. The legacy leg needs the
+# same stock image (kernel,
+# partition size, rollback index, environment baseline), so it stops
+# there too. The A13 stock boot (V816.0.4.0.TGACNXM, verified from
+# the image's own prop.default and kernel string on 2026-12-12) is a
+# second build input, kept as the `stock-boot-a13` prerelease asset
+# `boot.img`, its SHA-256 pinned in BOOT_A13_SHA256 below; until that
+# asset is uploaded the stock-a13 leg stops at the fetch, and
+# fail-fast is off so the other legs still build. Later groups
+# (a14-16, a17) become legs of their own only when a stock image and
+# its verified SHA-256 exist for each; the [stock] schema already
+# names the partition and the group such a leg serves.
 #
 # Run by hand: Actions > Build thyme > Run workflow.
 on:
   workflow_dispatch:
     inputs:
       boot_asset:
-        description: Optional URL of a stock boot.img; empty uses the draft build asset
+        description: "Optional URL of the A11 stock boot.img (stock-a11-13 and legacy legs only; the stock-a13 leg always uses its pinned asset); empty uses the draft build asset"
         required: true
         default: ""
       boot_sha256:
-        description: SHA-256 of that image, in lowercase hex
+        description: SHA-256 of that image, in lowercase hex (empty uses the pinned BOOT_SHA256, see docs/BASELINE-thyme.md)
         required: true
         default: ""
       base_asset:
-        description: Optional URL of a TWRP base image; empty uses the draft build asset
+        description: "Legacy leg only: optional URL of a TWRP base image; empty uses the draft build asset. The stock leg takes no base image."
         required: true
         default: ""
       base_sha256:
-        description: SHA-256 of the TWRP base image, in lowercase hex
+        description: "Legacy leg only: SHA-256 of the TWRP base image, in lowercase hex"
         required: true
         default: 4f2dc9b09fd82c828928b09e75f6480a2ad99460a857580a87cfe98f45c6a64e
       cmdline:
-        description: Command line for the image header, e.g. androidboot.force_normal_boot=0
+        description: Extra command-line words for the image header (the stock leg's skyward.tempboot=1 mark is added by the packer)
         required: false
         default: ""
   push:
@@ -51,6 +89,16 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # The build inputs this workflow is pinned to. A workflow_dispatch input
+  # overrides these for one run; a push has no inputs, so it uses these.
+  # An empty or malformed value fails the pack job rather than building on
+  # an unchecked image. BOOT_SHA256 was verified from the release asset
+  # itself on 2026-12-12 and is recorded in docs/BASELINE-thyme.md.
+  BOOT_SHA256: bfddf26ca3552eacaeeeb4c73f2cf9042443f578eaeb90d2a043a422f08b283a
+  # The A13 (HyperOS 1 OS1.0.4) stock boot, verified 2026-12-12; see
+  # docs/BASELINE-thyme.md. Its asset is stock-boot-a13/boot.img.
+  BOOT_A13_SHA256: c96d171afc58e81ceba3a2fb79916b5e785ce875c3e497d5772f2e22b5b506eb
+  BASE_SHA256: 4f2dc9b09fd82c828928b09e75f6480a2ad99460a857580a87cfe98f45c6a64e
 
 jobs:
   tools:
@@ -61,12 +109,21 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
+      # It stands where `init` stands in a permanent stock image and
+      # runs before any library is there to load, so it is linked
+      # statically. Built and carried now; packing a permanent stock
+      # image with it waits on the phone proving the start decision.
+      - name: Build the first-stage shim, static
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-init-shim --target-dir target/init-shim
       - name: Build the packer
         run: cargo build --release -p skyward-pack
       - name: Gather them
         run: |
           mkdir tools
           cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
+          cp target/init-shim/aarch64-linux-android/release/init-shim tools/
       - uses: actions/upload-artifact@v7
         with:
           name: thyme-tools
@@ -75,9 +132,30 @@ jobs:
           retention-days: 1
 
   pack:
-    name: Pack the recovery
+    name: Pack the recovery (${{ matrix.leg }})
     needs: [tools]
     runs-on: ubuntu-24.04
+    strategy:
+      # One leg failing — the legacy base's asset gone, say — must not
+      # take the other leg's image with it.
+      fail-fast: false
+      matrix:
+        include:
+          - leg: stock-a11-13
+            suffix: stock-a11-13-tempboot
+            legacy: false
+            boot_url: https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot/boot.img
+            boot_sha256: bfddf26ca3552eacaeeeb4c73f2cf9042443f578eaeb90d2a043a422f08b283a
+          - leg: stock-a13
+            suffix: stock-a13-tempboot
+            legacy: false
+            boot_url: https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot-a13/boot.img
+            boot_sha256: c96d171afc58e81ceba3a2fb79916b5e785ce875c3e497d5772f2e22b5b506eb
+          - leg: legacy-twrp
+            suffix: legacy-twrp
+            legacy: true
+            boot_url: https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot/boot.img
+            boot_sha256: bfddf26ca3552eacaeeeb4c73f2cf9042443f578eaeb90d2a043a422f08b283a
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -85,37 +163,57 @@ jobs:
           name: thyme-tools
           path: tools
       - name: Make the tools runnable
-        run: chmod +x tools/skyward tools/skyward-pack
+        run: chmod +x tools/skyward tools/skyward-pack tools/init-shim
 
       - name: Fetch the stock boot image
         env:
-          BOOT_URL: ${{ inputs.boot_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot/boot.img' }}
+          LEG: ${{ matrix.leg }}
+          BOOT_URL: ${{ matrix.boot_url }}
+          OVERRIDE_URL: ${{ inputs.boot_asset }}
         run: |
+          # The dispatch override names the A11 stock image; the A13
+          # leg keeps its own pinned asset whatever was passed.
+          if [ "$LEG" != "stock-a13" ] && [ -n "$OVERRIDE_URL" ]; then
+            BOOT_URL="$OVERRIDE_URL"
+          fi
           mkdir -p stock
           curl -fL --retry 3 --retry-delay 5 -o stock/boot.img "$BOOT_URL"
           ls -l stock/boot.img
 
-      - name: Check the image's SHA-256
+      - name: Check the stock image's SHA-256
         env:
-          WANT: ${{ inputs.boot_sha256 }}
+          LEG: ${{ matrix.leg }}
+          PINNED: ${{ matrix.boot_sha256 }}
+          OVERRIDE_SHA: ${{ inputs.boot_sha256 }}
         run: |
+          WANT="$PINNED"
+          if [ "$LEG" != "stock-a13" ] && [ -n "$OVERRIDE_SHA" ]; then
+            WANT="$OVERRIDE_SHA"
+          fi
           got=$(sha256sum stock/boot.img | cut -d' ' -f1)
           echo "sha256 = $got"
-          if [ -n "$WANT" ]; then
-            echo "$WANT  stock/boot.img" | sha256sum --check --status \
-              || { echo "::error::the image's SHA-256 is $got, not $WANT"; exit 1; }
-            echo "the SHA-256 is the one given"
-          else
-            echo "::warning::no SHA-256 given; the image was not checked"
+          if ! printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::no usable SHA-256 for the stock boot image (got '$WANT'); pass boot_sha256 to workflow_dispatch, or record the verified value in BOOT_SHA256 and docs/BASELINE-thyme.md. The image is not packed unchecked."
+            exit 1
           fi
+          echo "$WANT  stock/boot.img" | sha256sum --check --status \
+            || { echo "::error::the image's SHA-256 is $got, not $WANT"; exit 1; }
+          echo "the SHA-256 is the one given"
 
       - name: Say what the stock image holds
         run: |
           tools/skyward-pack list stock/boot.img | head -20
+          echo "--- the entries the stock base rests on ---"
+          tools/skyward-pack list stock/boot.img \
+            | grep -E 'first_stage_ramdisk|system/bin/(init|recovery|servicemanager|hwservicemanager|adbd|logd)$|prop\.default$|sepolicy$' \
+            | head -20 || true
           echo "---"
           tools/skyward-pack cat stock/boot.img prop.default | grep -E '^ro\.(build|system|vendor)\.' | head -20 || true
 
-      - name: Fetch the TWRP base image
+      # The legacy leg alone takes a third-party base image; the stock
+      # leg fetches none and is packed on the stock image only.
+      - name: Fetch the TWRP base image (legacy leg)
+        if: matrix.legacy
         env:
           BASE_URL: ${{ inputs.base_asset || 'https://github.com/niuyezi/skyward-thyme-a11/releases/download/twrp-base/twrp-thyme-a13.img' }}
         run: |
@@ -123,22 +221,27 @@ jobs:
           curl -fL --retry 3 --retry-delay 5 -o base/twrp.img "$BASE_URL"
           ls -l base/twrp.img
 
-      - name: Check the base image's SHA-256
+      - name: Check the base image's SHA-256 (legacy leg)
+        if: matrix.legacy
         env:
-          WANT: ${{ inputs.base_sha256 }}
+          WANT: ${{ inputs.base_sha256 || env.BASE_SHA256 }}
         run: |
           got=$(sha256sum base/twrp.img | cut -d' ' -f1)
           echo "sha256 = $got"
-          if [ -n "$WANT" ]; then
-            echo "$WANT  base/twrp.img" | sha256sum --check --status \
-              || { echo "::error::the base's SHA-256 is $got, not $WANT"; exit 1; }
-            echo "the SHA-256 is the one given"
-          else
-            echo "::warning::no SHA-256 given for the base; the image was not checked"
+          if ! printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::no usable SHA-256 for the TWRP base image (got '$WANT'); pass base_sha256 to workflow_dispatch, or record the verified value in BASE_SHA256 and docs/BASELINE-thyme.md. The image is not packed unchecked."
+            exit 1
           fi
+          echo "$WANT  base/twrp.img" | sha256sum --check --status \
+            || { echo "::error::the base's SHA-256 is $got, not $WANT"; exit 1; }
+          echo "the SHA-256 is the one given"
 
-      - name: Pack the one image
+      - name: Pack the ${{ matrix.leg }} image
         id: pack
+        env:
+          LEGACY: ${{ matrix.legacy }}
+          SUFFIX: ${{ matrix.suffix }}
+          CMDLINE: ${{ inputs.cmdline }}
         run: |
           set -o pipefail
           # Each pack is run through `say`, which keeps what it printed and,
@@ -154,22 +257,49 @@ jobs:
           }
           version="${GITHUB_SHA::7}"
           mkdir -p out
-          # The one image a user runs: a start from memory on the third-party
-          # base whose init brings it up in the recovery from `fastboot boot`
-          # with no key held and no misc write. It carries the recovery
-          # environment — the difference between its own ramdisk and the
-          # stock one — so from inside it can put that into the ramdisk the
-          # phone's boot partition holds, rebuild the image around it, foot
-          # it again and write it back: a start from memory made permanent
-          # with no second kernel, no computer and no second file to choose
-          # between.
-          image="skyward-$version-thyme"
-          say tools/skyward-pack recovery             --stock stock/boot.img             --twrp-base base/twrp.img             --binary tools/skyward             --config devices/thyme.toml             --font resources/fonts/MiSansVF.ttf             --mono resources/fonts/KirkMono-Regular.ttf             --mono-license resources/fonts/KirkMono-OFL.txt             --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg             --partition boot             --embed "stock/boot.img"             --out "out/$image.img"
+          image="skyward-$version-thyme-$SUFFIX"
+          args=(
+            --stock stock/boot.img
+            --binary tools/skyward
+            --config devices/thyme.toml
+            --font resources/fonts/MiSansVF.ttf
+            --mono resources/fonts/KirkMono-Regular.ttf
+            --mono-license resources/fonts/KirkMono-OFL.txt
+            --magisk resources/magisk/Magisk.apk resources/magisk/MagiskAlpha.apk resources/magisk/KitsuneMask.apk
+            --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip
+            --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg
+            --partition boot
+            --out "out/$image.img"
+          )
+          if [ "$LEGACY" = "true" ]; then
+            # The fallback image a user runs today: a start from memory
+            # on the third-party base whose init brings it up in the
+            # recovery from `fastboot boot`, carrying the recovery
+            # environment — the difference between its own ramdisk and
+            # the stock one — so from inside it can make itself
+            # permanent in the boot partition.
+            args+=(--twrp-base base/twrp.img --embed stock/boot.img)
+          else
+            # The stock base, temporary form: stock kernel, stock init
+            # and userspace, Skyward as the recovery program. The
+            # first stage is dropped so stock init runs the recovery
+            # whatever the bootloader asked for, the header is marked
+            # skyward.tempboot=1, and no permanent install is carried:
+            # flashing this would leave a phone that only ever starts
+            # into the recovery, so it is `fastboot boot` only until
+            # the shim makes the permanent stock form.
+            args+=(--as-boot --as-recovery --tight)
+          fi
+          if [ -n "$CMDLINE" ]; then
+            args+=(--cmdline "$CMDLINE")
+          fi
+          say tools/skyward-pack recovery "${args[@]}"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Check the image can be read back
         env:
           IMAGE: ${{ steps.pack.outputs.image }}
+          LEGACY: ${{ matrix.legacy }}
         run: |
           echo "=== $IMAGE ==="
           tools/skyward-pack list "out/$IMAGE.img" | tail -3
@@ -179,6 +309,25 @@ jobs:
           tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml'
           echo "--- carries the recovery environment? (1 = yes) ---"
           tools/skyward-pack list "out/$IMAGE.img" | grep -c env-ramdisk.cpio.gz || true
+          if [ "$LEGACY" = "true" ]; then
+            # The legacy image is the one that can make itself permanent.
+            tools/skyward-pack list "out/$IMAGE.img" | grep -q env-ramdisk.cpio.gz
+          else
+            # The stock temporary image: marked as a start from memory
+            # in Skyward's own word, no first stage left to switch to,
+            # no permanent install carried, and the recovery's own
+            # properties in the one file only a recovery start reads.
+            grep -a -q 'skyward\.tempboot=1' "out/$IMAGE.img"
+            if tools/skyward-pack list "out/$IMAGE.img" | grep -q 'first_stage_ramdisk'; then
+              echo "::error::the stock temporary image still holds a first stage"
+              exit 1
+            fi
+            if tools/skyward-pack list "out/$IMAGE.img" | grep -q env-ramdisk.cpio.gz; then
+              echo "::error::the stock temporary image carries a permanent install"
+              exit 1
+            fi
+            tools/skyward-pack cat "out/$IMAGE.img" prop.default | grep -qx 'ro.secure=0'
+          fi
           ls -l "out/$IMAGE.img"
 
       - name: Record the image's SHA-256
@@ -186,10 +335,11 @@ jobs:
           IMAGE: ${{ steps.pack.outputs.image }}
         run: sha256sum "out/$IMAGE.img" | tee out/SHA256SUMS
 
-
       - uses: actions/upload-artifact@v7
         with:
-          name: skyward-thyme
-          path: out/*.img
+          name: skyward-thyme-${{ matrix.leg }}
+          path: |
+            out/*.img
+            out/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
