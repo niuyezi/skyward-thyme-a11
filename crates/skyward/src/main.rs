@@ -973,6 +973,31 @@ fn recovery() -> Result<()> {
         std::fs::set_permissions(skyward_sys::RUN, std::fs::Permissions::from_mode(0o755))
             .with_context(|| format!("open {} to the recovery's other users", skyward_sys::RUN))?;
         skyward_sys::keep_log(Path::new(skyward_sys::LOG))?;
+        // On a stock base the policy in the ramdisk is the phone's own,
+        // written for its own recovery, and this recovery does far more
+        // than that one: it mounts the slot's partitions, loads modules,
+        // starts the phone's programs as their own users and drives the
+        // panel itself. A third-party base carries a policy with the
+        // recovery's domain permissive, which is how the same build lit
+        // the screen there. Ask for permissive here, as that base's init
+        // leaves it, and say in the log whether the policy allowed it:
+        // refused, the denials that follow in the kernel log name what
+        // the stock policy still bars.
+        match std::fs::write("/sys/fs/selinux/enforce", "0") {
+            Ok(()) => skyward_sys::kmsg("selinux is permissive for this recovery start")?,
+            Err(e) => skyward_sys::kmsg(&format!("selinux stays enforcing: {e}"))?,
+        }
+        // The panel is lit before anything that can wait: the phone's own
+        // recovery script writes the backlight on init where it is read,
+        // and a start that then waits on a partition or a service with
+        // the panel dark is told from a start that never came up only by
+        // the computer finding adbd. A node that is not there is the
+        // pages' to report, as before.
+        if let Ok(dirs) = std::fs::read_dir("/sys/class/backlight") {
+            for dir in dirs.flatten() {
+                let _ = std::fs::write(dir.path().join("brightness"), "200");
+            }
+        }
         // A recovery that ended with a function of its own in the port took
         // the port with it; going through "none" takes that function off.
         // The port is not always answerable here: it may already rest at
@@ -1050,7 +1075,12 @@ fn recovery() -> Result<()> {
             // shared blocks, which writes to the slot's own.
             let mut programs = cfg.services.clone();
             if !matches!(request.work, bcb::Work::Fastboot | bcb::Work::WipeAb { .. } | bcb::Work::UnshareBlocks) {
+                // The pages come after this, so a start that waits here
+                // is a dark panel with adbd up; the log says it reached
+                // here, and the next line says it got through.
+                skyward_sys::kmsg("mounting the slot's partitions and bringing its programs up")?;
                 programs.extend(prepare(&cfg, booted_slot()?)?);
+                skyward_sys::kmsg("the slot's partitions and programs are up, opening the pages")?;
             }
             let root = Path::new("/");
             // A normal recovery start opens its data partition on the decrypt

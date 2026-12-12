@@ -1433,7 +1433,9 @@ impl<'a> Pages<'a> {
             skyward_info::DeviceInfo::of_config(cfg, battery)
         });
         let fonts = Fonts::load(font, 0, mono)?;
+        skyward_sys::kmsg("opening the panel on /dev/dri/card0")?;
         let mut surface = KmsSurface::open_capped("/dev/dri/card0", cfg.display.refresh_hz)?;
+        skyward_sys::kmsg(&format!("the panel is open: {}", surface.describe()))?;
         let (w, h) = surface.size();
         // A touch controller that follows the panel wakes as the panel goes
         // from rest to running, and at no other time. The recovery service
