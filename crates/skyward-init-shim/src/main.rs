@@ -103,6 +103,14 @@ fn decide(cmdline: &str, bootconfig: &str, bcb: &str) -> Start {
     Start::System
 }
 
+/// The kernel modules a first stage loads in recovery, in list
+/// order: one name per line, comments and blanks skipped. The list
+/// is `modules.load.recovery` when the ramdisk carries it, else
+/// `modules.load` — the choice `LoadKernelModules` makes.
+fn module_names(list: &str) -> Vec<&str> {
+    list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect()
+}
+
 /// The argument the stock init is handed for a start: none for the
 /// system, whose first stage mounts and switches root as stock, and
 /// `selinux_setup` for the recovery, past the first stage that
@@ -149,16 +157,25 @@ mod sys {
 
     fn mount_with(source: &str, at: &str, kind: &str, flags: libc::c_ulong, data: Option<&str>) {
         // Already mounted is as good as mounted here; anything else
-        // leaves the reads below to fail into a system start.
+        // leaves the reads below to fail into a system start. A
+        // failure is said in the kernel log either way: a mount that
+        // silently did not happen — its folder missing from the
+        // ramdisk, say — is a black screen with no other witness.
         let data = data.map(c);
-        unsafe {
+        let rc = unsafe {
             libc::mount(
                 c(source).as_ptr(),
                 c(at).as_ptr(),
                 c(kind).as_ptr(),
                 flags,
                 data.as_ref().map_or(std::ptr::null(), |d| d.as_ptr().cast()),
-            );
+            )
+        };
+        if rc != 0 {
+            let errno = std::io::Error::last_os_error();
+            if errno.raw_os_error() != Some(libc::EBUSY) {
+                kmsg(&format!("mount {kind} on {at} failed: {errno}"));
+            }
         }
     }
 
@@ -181,10 +198,17 @@ mod sys {
             let groups = [3009 as libc::gid_t];
             libc::setgroups(groups.len(), groups.as_ptr());
         }
-        // Single-threaded, before any other thread exists.
+        // Single-threaded, before any other thread exists. The
+        // first stage clears the kernel's environment and sets only
+        // PATH; the started-at word it hands the second stage is a
+        // boot-clock count, not a placeholder.
         unsafe {
+            libc::clearenv();
             std::env::set_var("PATH", "/sbin:/system/sbin:/system/bin:/system/xbin");
-            std::env::set_var("FIRST_STAGE_STARTED_AT", "0");
+            let mut ts: libc::timespec = std::mem::zeroed();
+            libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts);
+            let ns = ts.tv_sec as i128 * 1_000_000_000 + ts.tv_nsec as i128;
+            std::env::set_var("FIRST_STAGE_STARTED_AT", ns.to_string());
         }
         // The devtmpfs the start was read under gives way to the
         // tmpfs the first stage mounts; ueventd populates it.
@@ -200,7 +224,16 @@ mod sys {
             let _ = fs::create_dir(dir);
         }
         mount_with("tmpfs", "/debug_ramdisk", "tmpfs", libc::MS_NOEXEC | libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755,uid=0,gid=0"));
-        mount_with("tmpfs", "/second_stage_resources", "tmpfs", libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755,uid=0,gid=0"));
+        // The ramdisk holds no such folder (checked on the A13
+        // stock image), so the mount had nowhere to land and failed
+        // silently; make the folder first, as the build that packs
+        // a second-stage resource would have.
+        let _ = fs::create_dir("/second_stage_resources");
+        mount_with("tmpfs", "/second_stage_resources", "tmpfs", libc::MS_NOEXEC | libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755,uid=0,gid=0"));
+        // Where the first stage keeps the mainline sepolicy for the
+        // second stage to find.
+        let _ = fs::create_dir("/dev/selinux");
+        unsafe { libc::chmod(c("/dev/selinux").as_ptr(), 0o744) };
         mknod("/dev/kmsg", 0o600, 1, 11);
         mknod("/dev/random", 0o666, 1, 8);
         mknod("/dev/urandom", 0o666, 1, 9);
@@ -250,6 +283,62 @@ mod sys {
         }
     }
 
+    /// The modules the first stage loads before handing over, from
+    /// the vendor ramdisk's list. Skipping them leaves whatever
+    /// they drive — display, touch — dark while the recovery runs
+    /// blind. A module that refuses is logged and passed over, as
+    /// modprobe passes over one already built in.
+    fn load_modules() {
+        let list = ["/lib/modules/modules.load.recovery", "/lib/modules/modules.load"]
+            .iter()
+            .find_map(|path| fs::read_to_string(path).ok());
+        let Some(list) = list else {
+            kmsg("no module list in the ramdisk, loading none");
+            return;
+        };
+        for name in super::module_names(&list) {
+            let path = format!("/lib/modules/{name}");
+            match fs::File::open(&path) {
+                Ok(file) => {
+                    use std::os::unix::io::AsRawFd;
+                    let rc = unsafe {
+                        libc::syscall(libc::SYS_finit_module, file.as_raw_fd(), c("").as_ptr(), 0)
+                    };
+                    if rc != 0 {
+                        kmsg(&format!("module {name} not loaded: {}", std::io::Error::last_os_error()));
+                    }
+                }
+                Err(e) => kmsg(&format!("module {name} not opened: {e}")),
+            }
+        }
+    }
+
+    /// The first stage leaves stdio on /dev/null, then points
+    /// stdout and stderr at the kernel log for the exec: stdio
+    /// still on the console the kernel handed over is an SELinux
+    /// denial waiting for the second stage.
+    fn stdio_to_kmsg() {
+        unsafe {
+            let null = libc::open(c("/dev/null").as_ptr(), libc::O_RDWR);
+            if null >= 0 {
+                libc::dup2(null, 0);
+                libc::dup2(null, 1);
+                libc::dup2(null, 2);
+                if null > 2 {
+                    libc::close(null);
+                }
+            }
+            let kmsg = libc::open(c("/dev/kmsg").as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+            if kmsg >= 0 {
+                libc::dup2(kmsg, 1);
+                libc::dup2(kmsg, 2);
+                if kmsg > 2 {
+                    libc::close(kmsg);
+                }
+            }
+        }
+    }
+
     pub fn run(args: &[String]) -> libc::c_int {
         mount_with("proc", "/proc", "proc", 0, Some("hidepid=2,gid=3009"));
         mount("sysfs", "/sys", "sysfs");
@@ -262,7 +351,11 @@ mod sys {
         match over {
             // Past the first stage: set up what it would have, and
             // leave the mounts up for the second stage.
-            Some(_) => first_stage_setup(),
+            Some(_) => {
+                first_stage_setup();
+                load_modules();
+                stdio_to_kmsg();
+            }
             // Leave the mounts to the stock init, which makes its own.
             None => {
                 unmount("/dev");
@@ -345,6 +438,12 @@ mod tests {
         assert_eq!(bcb_command(&raw), "boot-recovery");
         assert_eq!(bcb_command(&[]), "");
         assert_eq!(bcb_command(&[0xff; 40]), "");
+    }
+
+    #[test]
+    fn a_module_list_is_read_in_order_without_its_comments() {
+        assert_eq!(module_names("a.ko\n# note\n\n b.ko \n"), vec!["a.ko", "b.ko"]);
+        assert!(module_names("").is_empty());
     }
 
     #[test]
