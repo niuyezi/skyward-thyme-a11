@@ -7,10 +7,20 @@
 //! partition. This shim reads the start for itself — the mark a
 //! temporary image carries, a recovery request the system left in
 //! misc, the mode the bootloader named — and hands over to the stock
-//! init either way: as it stands for a system start, and with the
-//! first stage hidden for a recovery start, which is how the stock
-//! init knows to run the ramdisk's own recovery instead of switching
-//! to the installed system.
+//! init either way: as it stands for a system start, and past its
+//! first stage for a recovery start. Hiding `first_stage_ramdisk`
+//! does not do that — proven on thyme 2026-12-12, when a temporary
+//! image with the folder dropped still booted the system: with
+//! `androidboot.force_normal_boot=1` on the command line (which
+//! Xiaomi's bootloader adds to a `fastboot boot` start) the stock
+//! first stage recreates the folder, switches root to it, mounts
+//! the installed system from the vendor ramdisk's fstab and boots
+//! it. The folder is not the decision; the word is, and the word
+//! cannot be taken off `/proc/cmdline` — the first stage remounts
+//! proc before reading it. So a recovery start here does the
+//! first stage's own filesystem setup itself and hands over to the
+//! stock init at `selinux_setup`, the step the first stage would
+//! have exec'd after skipping the mount in recovery mode.
 //!
 //! Anything it cannot read is a system start: a phone that boots its
 //! system is recoverable, one that loops into a broken recovery is
@@ -93,6 +103,17 @@ fn decide(cmdline: &str, bootconfig: &str, bcb: &str) -> Start {
     Start::System
 }
 
+/// The argument the stock init is handed for a start: none for the
+/// system, whose first stage mounts and switches root as stock, and
+/// `selinux_setup` for the recovery, past the first stage that
+/// `force_normal_boot=1` would turn into a system start.
+fn hand_over(start: Start) -> Option<&'static str> {
+    match start {
+        Start::System => None,
+        Start::Recovery(_) => Some("selinux_setup"),
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn main() {
     eprintln!("init-shim runs only on the phone, as the ramdisk's first program");
@@ -112,22 +133,83 @@ unsafe extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_char) -
 
 #[cfg(target_os = "android")]
 mod sys {
-    use super::{bcb_command, decide, Start};
+    use super::{bcb_command, decide, hand_over};
     use skyward_config::ramdisk;
     use std::ffi::CString;
     use std::fs;
     use std::io::{Read, Write};
-    use std::path::Path;
 
     fn c(text: &str) -> CString {
         CString::new(text).expect("no NUL in a path or a word")
     }
 
     fn mount(source: &str, at: &str, kind: &str) {
+        mount_with(source, at, kind, 0, None);
+    }
+
+    fn mount_with(source: &str, at: &str, kind: &str, flags: libc::c_ulong, data: Option<&str>) {
         // Already mounted is as good as mounted here; anything else
         // leaves the reads below to fail into a system start.
+        let data = data.map(c);
         unsafe {
-            libc::mount(c(source).as_ptr(), c(at).as_ptr(), c(kind).as_ptr(), 0, std::ptr::null());
+            libc::mount(
+                c(source).as_ptr(),
+                c(at).as_ptr(),
+                c(kind).as_ptr(),
+                flags,
+                data.as_ref().map_or(std::ptr::null(), |d| d.as_ptr().cast()),
+            );
+        }
+    }
+
+    fn mknod(path: &str, mode: libc::mode_t, major: u32, minor: u32) {
+        unsafe {
+            libc::mknod(c(path).as_ptr(), libc::S_IFCHR | mode, libc::makedev(major, minor));
+        }
+    }
+
+    /// The filesystem setup the stock first stage does before it
+    /// execs `selinux_setup`, done here because that exec is made
+    /// from here: tmpfs `/dev` with its nodes, proc, sysfs and
+    /// selinuxfs, and the staging tmpfs mounts the second stage
+    /// expects to find. The mounts stay up across the exec, as they
+    /// would across the first stage's own.
+    fn first_stage_setup() {
+        unsafe {
+            libc::umask(0);
+            // AID_READPROC, the group the first stage leaves itself in.
+            let groups = [3009 as libc::gid_t];
+            libc::setgroups(groups.len(), groups.as_ptr());
+        }
+        // Single-threaded, before any other thread exists.
+        unsafe {
+            std::env::set_var("PATH", "/sbin:/system/sbin:/system/bin:/system/xbin");
+            std::env::set_var("FIRST_STAGE_STARTED_AT", "0");
+        }
+        // The devtmpfs the start was read under gives way to the
+        // tmpfs the first stage mounts; ueventd populates it.
+        unmount("/dev");
+        mount_with("tmpfs", "/dev", "tmpfs", libc::MS_NOSUID, Some("mode=0755"));
+        for dir in ["/dev/pts", "/dev/socket", "/dev/dm-user"] {
+            let _ = fs::create_dir(dir);
+        }
+        mount("devpts", "/dev/pts", "devpts");
+        mount("selinuxfs", "/sys/fs/selinux", "selinuxfs");
+        mount_with("tmpfs", "/mnt", "tmpfs", libc::MS_NOEXEC | libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755,uid=0,gid=1000"));
+        for dir in ["/mnt/vendor", "/mnt/product"] {
+            let _ = fs::create_dir(dir);
+        }
+        mount_with("tmpfs", "/debug_ramdisk", "tmpfs", libc::MS_NOEXEC | libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755,uid=0,gid=0"));
+        mount_with("tmpfs", "/second_stage_resources", "tmpfs", libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755,uid=0,gid=0"));
+        mknod("/dev/kmsg", 0o600, 1, 11);
+        mknod("/dev/random", 0o666, 1, 8);
+        mknod("/dev/urandom", 0o666, 1, 9);
+        mknod("/dev/ptmx", 0o666, 5, 2);
+        mknod("/dev/null", 0o666, 1, 3);
+        // As the first stage leaves them: not for unprivileged eyes.
+        unsafe {
+            libc::chmod(c("/proc/cmdline").as_ptr(), 0o440);
+            libc::chmod(c("/proc/bootconfig").as_ptr(), 0o440);
         }
     }
 
@@ -169,32 +251,30 @@ mod sys {
     }
 
     pub fn run(args: &[String]) -> libc::c_int {
-        mount("proc", "/proc", "proc");
+        mount_with("proc", "/proc", "proc", 0, Some("hidepid=2,gid=3009"));
         mount("sysfs", "/sys", "sysfs");
         mount("devtmpfs", "/dev", "devtmpfs");
         let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
         let bootconfig = fs::read_to_string("/proc/bootconfig").unwrap_or_default();
         let start = decide(&cmdline, &bootconfig, &bcb());
         kmsg(&format!("start read as {start:?}"));
-        if let Start::Recovery(_) = start {
-            // Hide the first stage for this start alone: the stock
-            // init then runs the ramdisk's own recovery instead of
-            // switching to the installed system. The ramdisk root is
-            // the kernel's tmpfs, so the rename lasts one start.
-            let first = Path::new("/").join(ramdisk::FIRST_STAGE);
-            if first.exists() {
-                let hidden = Path::new("/.skyward-first-stage-hidden");
-                if let Err(e) = fs::rename(&first, hidden) {
-                    kmsg(&format!("the first stage could not be hidden: {e}"));
-                }
+        let over = hand_over(start);
+        match over {
+            // Past the first stage: set up what it would have, and
+            // leave the mounts up for the second stage.
+            Some(_) => first_stage_setup(),
+            // Leave the mounts to the stock init, which makes its own.
+            None => {
+                unmount("/dev");
+                unmount("/sys");
+                unmount("/proc");
             }
         }
-        // Leave the mounts to the stock init, which makes its own.
-        unmount("/dev");
-        unmount("/sys");
-        unmount("/proc");
         let init = c(&format!("/{}", ramdisk::STOCK_INIT));
-        let mut argv: Vec<CString> = vec![c("init")];
+        let mut argv: Vec<CString> = vec![c("/system/bin/init")];
+        if let Some(word) = over {
+            argv.push(c(word));
+        }
         argv.extend(args.iter().map(|a| c(a)));
         let pointers: Vec<*const libc::c_char> = argv.iter().map(|a| a.as_ptr()).chain([std::ptr::null()]).collect();
         unsafe {
@@ -218,6 +298,12 @@ mod tests {
         assert_eq!(decide("", "skyward.tempboot = \"1\"\n", ""), Start::Recovery("skyward.tempboot=1"));
         // A value the packer refuses to write is not the mark.
         assert_eq!(decide("skyward.tempboot=0", "", ""), Start::System);
+    }
+
+    #[test]
+    fn a_recovery_start_is_handed_past_the_first_stage() {
+        assert_eq!(hand_over(Start::Recovery("skyward.tempboot=1")), Some("selinux_setup"));
+        assert_eq!(hand_over(Start::System), None);
     }
 
     #[test]

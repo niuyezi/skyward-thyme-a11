@@ -364,7 +364,7 @@ fn main() -> Result<()> {
                 }
                 rd.add(paths::INIT, 0o755, program)?;
             }
-            if as_recovery {
+            if as_recovery && init_shim.is_none() {
                 rd.remove_tree(paths::FIRST_STAGE)?;
             }
             // The property file, and only it: see `prop_default` for the
@@ -650,7 +650,14 @@ impl Mode {
         if self.as_recovery {
             ensure!(!self.embed, "--as-recovery is a temporary image only and may not --embed the environment a permanent install is made from: the difference cannot carry the first stage's removal, and an install from it would leave a phone that starts only into the recovery");
             ensure!(self.tight, "--as-recovery is a temporary image only and must be --tight: an image laid out over the whole partition invites the flash that would leave a phone that starts only into the recovery");
-            ensure!(!self.shim, "--init-shim and --as-recovery are the two ways of telling the starts apart, permanent and temporary: pack one, not both");
+            // With a shim the temporary image is the permanent form
+            // plus the tempboot mark: the shim reads the mark and
+            // hands the start past the first stage. Without one,
+            // dropping the first stage is all this switch does — and
+            // on thyme that alone still boots the system, because
+            // `force_normal_boot=1` makes the stock first stage
+            // recreate the folder and switch root to it (proven
+            // 2026-12-12); the shim is the way that works there.
         }
         if self.shim {
             ensure!(self.as_boot, "--init-shim stands in a boot partition's ramdisk and asks for --as-boot, whose property policy it keeps");
@@ -935,7 +942,7 @@ ro.vendor.build.security_patch=2026-10-01\nro.vendor.build.security_patch_level=
         assert!(temporary.check("boot", true).is_ok(), "the first stage is there to drop");
         assert!(Mode { embed: true, ..temporary }.check("boot", true).is_err(), "a temporary image carries no permanent install");
         assert!(Mode { tight: false, ..temporary }.check("boot", true).is_err(), "a temporary image is not laid out over the partition");
-        assert!(Mode { shim: true, ..temporary }.check("boot", true).is_err(), "one way of telling the starts apart, not both");
+        assert!(Mode { shim: true, ..temporary }.check("boot", true).is_ok(), "the shim reads the tempboot mark and hands the start past the first stage");
         // Unsaid is refused, on either base that could mean it.
         assert!(mode().check("boot", true).is_err(), "a stock boot image without --as-boot");
         assert!(mode().check("recovery", false).is_ok(), "a recovery partition's own image, as upstream packs it");
@@ -952,6 +959,12 @@ ro.vendor.build.security_patch=2026-10-01\nro.vendor.build.security_patch_level=
     fn a_start_from_memory_is_marked_in_skywards_own_word() {
         let temporary = Mode { as_boot: true, as_recovery: true, tight: true, ..mode() };
         assert_eq!(effective_cmdline(None, &temporary).unwrap().as_deref(), Some("skyward.tempboot=1"));
+        // The temporary form that boots the recovery on thyme: the
+        // shim stands at `init`, reads the mark, and hands the start
+        // past the first stage `force_normal_boot=1` would divert.
+        let shimmed = Mode { shim: true, ..temporary };
+        assert!(shimmed.check("boot", true).is_ok());
+        assert_eq!(effective_cmdline(None, &shimmed).unwrap().as_deref(), Some("skyward.tempboot=1"));
         assert_eq!(
             effective_cmdline(Some("console=tty0"), &temporary).unwrap().as_deref(),
             Some("console=tty0 skyward.tempboot=1"),
