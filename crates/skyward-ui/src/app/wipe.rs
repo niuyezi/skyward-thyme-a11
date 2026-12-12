@@ -138,6 +138,45 @@ mod tests {
     use crate::app::testing::*;
 
     #[test]
+    fn the_home_page_tells_what_the_recovery_started_without_until_it_comes() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        let to_the_log = |app: &mut App| app.frame(&f, &i).hits.iter().filter(|h| h.action == Action::Open(Screen::Logs)).count();
+        assert_eq!(to_the_log(&mut app), 0);
+        app.started_without(Missing::Vibration);
+        app.started_without(Missing::Details);
+        app.started_without(Missing::Details);
+        assert_eq!(to_the_log(&mut app), 2, "each is told once, with the way to the log");
+        app.came(Missing::Details);
+        assert_eq!(app.state.missing, [Missing::Vibration]);
+        assert_eq!(to_the_log(&mut app), 1);
+    }
+
+    #[test]
+    fn backups_in_internal_storage_stay_when_it_is_wiped_unless_the_switch_is_turned_off() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Wipe, &f, &i);
+        let keep = Action::Toggle(Switch::KeepBackups);
+        let offered = |app: &mut App| app.frame(&f, &i).hits.iter().any(|h| h.action == keep);
+        assert!(!offered(&mut app), "with no backups found there is nothing to keep");
+        assert!(!app.state.keeps_backups());
+        let backup = |place, size| BackupEntry {
+            place,
+            name: "20261021-200110".into(),
+            held: Ok(Held { made: 1, size, parts: [true; 5], device: "thyme".into(), system: None, slot: None, left_out: Vec::new() }),
+        };
+        app.set_backups(vec![backup(Place::UsbDrive, 141_000_000)]);
+        assert!(!offered(&mut app), "a backup on the USB drive is not in what is wiped");
+        app.set_backups(vec![backup(Place::Storage, 6_200_000_000), backup(Place::Storage, 800_000_000), backup(Place::UsbDrive, 141_000_000)]);
+        assert_eq!(app.state.storage_backups(), (2, 7_000_000_000));
+        assert!(offered(&mut app));
+        assert!(app.state.keeps_backups(), "kept until told otherwise");
+        tap(&mut app, &f, &i, keep);
+        assert!(!app.state.keeps_backups());
+        assert!(offered(&mut app), "the switch stays, to be turned on again");
+    }
+
+    #[test]
     fn the_cant_start_page_retries_looks_around_or_erases() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::CantStart, W, H, PPD);

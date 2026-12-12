@@ -19,8 +19,8 @@ pub(super) fn info() -> DeviceInfo {
         model: "Xiaomi 13 Ultra".into(),
         codename: "ishtar".into(),
         soc: None,
-        cpu: Cpu { cores: 8, max_khz: Some(3_187_200) },
-        ram_kib: 15_556_972,
+        cpu: Some(Cpu { cores: 8, max_khz: Some(3_187_200) }),
+        ram_kib: Some(15_556_972),
         panel: Some((W, H)),
         screen: Some(6.73),
         os_version: None,
@@ -28,8 +28,8 @@ pub(super) fn info() -> DeviceInfo {
         locale: None,
         time_zone: None,
         security_patch: None,
-        kernel: "5.15.178".into(),
-        storage: Storage { total: 496_550_785_024, free: None },
+        kernel: Some("5.15.178".into()),
+        storage: Some(Storage { total: 496_550_785_024, free: None }),
         battery: None,
         slot: None,
         snapshot: SnapshotState::None,
@@ -177,8 +177,9 @@ pub(super) fn scroll_to(app: &mut App, f: &Fonts, to: f32, now: u64) {
     assert!((app.top().1 - to).abs() < 0.01, "{} {to}", app.top().1);
 }
 
-/// A screen the home page's rows fit on with a little room to spare.
-pub(super) const SNUG: u32 = 3000;
+/// A screen the home page's rows fit on with a little room to spare:
+/// the modules row the home page gained put its last row past 3000.
+pub(super) const SNUG: u32 = 3120;
 
 /// The installing page, opened from the install page, with the
 /// installer started and waiting for the computer.

@@ -433,9 +433,23 @@ pub struct Target {
 
 /// The partition the file `file_name` is named for: its name without
 /// what follows its last dot and without a slot's suffix, so that both
-/// `vendor_dlkm.img` and `vendor_dlkm_b.img` name vendor_dlkm.
+/// `vendor_dlkm.img` and `vendor_dlkm_b.img` name vendor_dlkm. A name
+/// wrapped in more than one such ending — a backup's `dtbo_b.img.lz4`,
+/// or a file cut in pieces and numbered, `boot.img.000` — sheds each
+/// ending in turn, so the slot's suffix is reached. An ending that is
+/// part of the name as the phone writes it stays: `system_a.sparse.img`
+/// names `system_a.sparse`, no partition the phone has, and says nothing.
 pub fn named(file_name: &str) -> &str {
-    let stem = file_name.rsplit_once('.').map_or(file_name, |(stem, _)| stem);
+    let mut stem = file_name;
+    loop {
+        let Some((head, last)) = stem.rsplit_once('.') else { break };
+        let cut = last.len() == 3 && last.bytes().all(|b| b.is_ascii_digit());
+        if stem == file_name || cut || matches!(last, "img" | "lz4" | "gz" | "xz" | "zst") {
+            stem = head;
+        } else {
+            break;
+        }
+    }
     [Slot::A, Slot::B].iter().find_map(|slot| stem.strip_suffix(slot.suffix())).unwrap_or(stem)
 }
 
@@ -910,6 +924,8 @@ mod tests {
         // A backup's file names the part it keeps, with its slot.
         assert_eq!(named("boot_a.img"), "boot");
         assert_eq!(named("dtbo_b.img.lz4"), "dtbo");
+        assert_eq!(named("boot.img.000"), "boot", "a cut file's number comes off with its extension");
+        assert_eq!(named("modem.img.gz"), "modem");
 
         let dir = phone(&[
             "boot_a", "boot_b", "recovery_a", "recovery_b", "vbmeta_a", "vbmeta_b", "vbmeta_system_a", "vbmeta_system_b", "modem_a", "modem_b",

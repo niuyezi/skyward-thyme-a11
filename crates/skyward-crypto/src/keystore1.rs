@@ -74,23 +74,33 @@ mod tests {
         raw
     }
 
+    /// A store holding one key file where the key service keeps it:
+    /// `user_<user>/1000_USRPKEY_<alias>` under the store.
+    fn store(name: &str, contents: &[u8]) -> PathBuf {
+        let store = std::env::temp_dir().join(format!("skyward-keystore1-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        let user = store.join("user_0");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("1000_USRPKEY_synthetic_password_2f6a49a84bc74855"), contents).unwrap();
+        store
+    }
+
     #[test]
     fn a_key_of_the_phones_own_encryption_is_read_as_it_lies() {
-        let at = std::env::temp_dir().join(format!("skyward-keystore1-{}-{}.blob", std::process::id(), line!()));
-        std::fs::write(&at, written(&[0x85, 0x1a, 0x4b, 0x4d], b"")).unwrap();
-        let key = key_blob(at.parent().unwrap(), 0, "synthetic_password_2f6a49a84bc74855").unwrap();
+        let store = store("as-it-lies", &written(&[0x85, 0x1a, 0x4b, 0x4d], b""));
+        let key = key_blob(&store, 0, "synthetic_password_2f6a49a84bc74855").unwrap();
         assert_eq!(key, vec![0x85, 0x1a, 0x4b, 0x4d]);
-        let _ = std::fs::remove_file(&at);
+        let _ = std::fs::remove_dir_all(&store);
     }
 
     #[test]
     fn a_key_held_under_something_over_it_is_refused() {
-        let at = std::env::temp_dir().join(format!("skyward-keystore1-{}-{}.blob", std::process::id(), line!()));
         let mut over = written(&[1, 2, 3], b"");
         over[2] |= 0b1;
-        std::fs::write(&at, over).unwrap();
-        let refused = key_blob(at.parent().unwrap(), 0, "synthetic_password_2f6a49a84bc74855");
-        assert!(refused.is_err(), "a key held under the master key is not read as it lies");
-        let _ = std::fs::remove_file(&at);
+        let store = store("held-under", &over);
+        let refused = key_blob(&store, 0, "synthetic_password_2f6a49a84bc74855");
+        let _ = std::fs::remove_dir_all(&store);
+        let said = format!("{:#}", refused.unwrap_err());
+        assert!(said.contains("held under something"), "a key held under the master key is not read as it lies: {said}");
     }
 }

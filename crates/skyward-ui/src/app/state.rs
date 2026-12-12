@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// Something the recovery started without, as it could not be opened or
+/// read: the pages come up all the same, and the home page tells of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// The vibration motor.
+    Vibration,
+    /// The panel's backlight, so its brightness stays as it is.
+    Brightness,
+    /// The settings kept from the starts before.
+    Settings,
+    /// The phone's details, but for what its configuration tells.
+    Details,
+}
+
 /// Choices the pages show and the user changes, and where installing
 /// stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +34,14 @@ pub struct State {
     /// How long the screen stays on with nothing touched, by its place in
     /// [`SCREEN_OFF`].
     pub screen_off: usize,
+    /// A double tap on a blank part of the page turns the panel off,
+    /// as a launcher's does; on unless turned off.
+    pub double_tap_sleep: bool,
+    /// A double tap on the dark panel lights it again. Off unless
+    /// turned on: whether the touch controller reports touches while
+    /// the panel is dark is the phone's to say, and keeping it able
+    /// to costs power while dark.
+    pub double_tap_wake: bool,
     /// The clock and the times on the pages keep the time zone the
     /// installed system is set to, where that is known.
     pub follow_system_zone: bool,
@@ -44,6 +66,11 @@ pub struct State {
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
+    /// Wiping internal storage leaves the backups kept in it.
+    pub keep_backups: bool,
+    /// What the recovery started without, in the order the home page tells
+    /// of it.
+    pub missing: Vec<Missing>,
     /// The phone has a cache partition, which the wipe page then offers.
     pub cache_partition: bool,
     /// How many folders of its own the phone keeps logs in on the data
@@ -120,6 +147,33 @@ pub struct State {
     /// lock its users' own files wait on.
     pub data: Data,
     pub code: String,
+    /// Whether the screen lock typed now is to be kept for the starts to
+    /// come (in plain text on /metadata, as its row says), whether one is
+    /// kept already, and whether turning keeping on is waiting for the
+    /// second tap that confirms the plain-text warning. Off unless asked.
+    pub keep_lock: bool,
+    pub kept_lock: bool,
+    pub keep_lock_asking: bool,
+    /// Whether a Wi-Fi password typed now is kept for the starts to
+    /// come, whether a kept network joins by itself as the recovery
+    /// starts, and how many networks are kept. Keeping is off unless
+    /// asked; joining a kept one at startup is on until turned off.
+    pub remember_wifi: bool,
+    pub auto_wifi: bool,
+    pub wifi_saved: usize,
+    /// The networks kept, without their passwords, newest first.
+    pub saved_wifi: Vec<SavedWifi>,
+    /// The root solution the installed system runs and the modules it
+    /// serves, as the runtime last read them, or why it could not; none
+    /// until it has, and nothing is listed before the owner's files open.
+    pub modules: Option<Result<Store, String>>,
+    /// What a place is opened to choose: a package, or a module zip.
+    pub choosing: Wanted,
+    /// A module being installed from a zip, as its page shows it.
+    pub module_job: Option<ModuleJob>,
+    /// The page the decrypt page leads on to once the owner's files are
+    /// open: the modules page, which is read from behind the lock.
+    pub decrypt_after: Option<Screen>,
     /// What is typed in the search field.
     pub search: String,
     /// The on-screen keyboard's layer.
@@ -228,6 +282,8 @@ impl Default for State {
             brightness: SLIDER_START,
             // Two minutes.
             screen_off: 3,
+            double_tap_sleep: true,
+            double_tap_wake: false,
             follow_system_zone: true,
             time_zone: listed(FIRST_ZONE).expect("the first zone is one listed"),
             system_zone: None,
@@ -238,6 +294,8 @@ impl Default for State {
             file_transfer: true,
             reboot: 0,
             wipe: [false; WIPES.len()],
+            keep_backups: true,
+            missing: Vec::new(),
             cache_partition: false,
             phone_logs: 0,
             pattern: Vec::new(),
@@ -269,6 +327,17 @@ impl Default for State {
             next_slot: None,
             data: Data::Closed,
             code: String::new(),
+            keep_lock: false,
+            kept_lock: false,
+            keep_lock_asking: false,
+            remember_wifi: false,
+            auto_wifi: true,
+            wifi_saved: 0,
+            saved_wifi: Vec::new(),
+            modules: None,
+            choosing: Wanted::Package,
+            module_job: None,
+            decrypt_after: None,
             search: String::new(),
             layer: Layer::Letters,
             held: None,
@@ -316,6 +385,19 @@ impl Default for State {
 }
 
 impl State {
+    /// The backups found in internal storage: how many, and the bytes
+    /// those that read take.
+    pub fn storage_backups(&self) -> (usize, u64) {
+        let there = self.backups.iter().filter(|b| b.place == Place::Storage);
+        there.fold((0, 0), |(n, bytes), b| (n + 1, bytes + b.held.as_ref().map_or(0, |h| h.size)))
+    }
+
+    /// Whether wiping internal storage leaves its backups: there are some,
+    /// and the wipe page's switch keeps them.
+    pub fn keeps_backups(&self) -> bool {
+        self.keep_backups && self.storage_backups().0 > 0
+    }
+
     /// The key of the on-screen keyboard a finger holds down.
     pub fn key_held(&self) -> Option<Cap> {
         match self.held {

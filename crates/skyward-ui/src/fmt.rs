@@ -323,7 +323,14 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
         BackupRefusal::OtherPhone(device) => refused::other_phone(l, device),
         BackupRefusal::Resized(name) => refused::resized(l, name),
         BackupRefusal::OlderAndroid { was, now } => refused::older_android(l, was, now),
+        BackupRefusal::LowCharge { level, charging } => low_charge(l, *level, *charging),
     }
+}
+
+/// A battery too low to write the phone's partitions on: how low it is, and
+/// how far to charge it.
+pub fn low_charge(l: Lang, level: u8, charging: bool) -> String {
+    texts::install::refused::battery(l, level, skyward_install::least_charge(charging))
 }
 
 /// What the update page says of an update standing so, and the line under

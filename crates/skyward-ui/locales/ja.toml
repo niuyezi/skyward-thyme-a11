@@ -413,6 +413,11 @@ ip_address = "IP アドレス"
 subnet_mask = "サブネットマスク"
 router = "ルーター"
 forget = "ネットワークを削除"
+disconnect = "接続を解除"
+saved = "保存済み"
+out_of_range = "圏外"
+saved_networks = "保存済みネットワーク"
+hidden_network = "非表示のネットワーク"
 generation = "Wi-Fi {n}"
 off = "オフ"
 turning_on = "オンにしています"
@@ -420,6 +425,11 @@ connecting = "接続中"
 not_connected = "未接続"
 needs_login = "このネットワークは、インターネットに接続する前にブラウザでのログインが必要ですが、Skyward にはログインに使うブラウザがありません。スマートフォンのテザリングなど、ログインが不要なネットワークを使用してください。"
 offline = "このネットワークはインターネットに接続できません：{why}"
+auto_connect = "起動時に接続"
+auto_connect_note = "保存したパスワードがある場合、起動時に最も電波の強い保存済みネットワークへ接続します。"
+remember = "パスワードを記憶"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "非常に強い"
@@ -560,6 +570,8 @@ merge = "スライドしてマージ"
 fix = "スライドして修復"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "スライドしてすべて無効にする"
+install_module = "スライドしてインストール"
 
 [page]
 home = "ホーム"
@@ -591,7 +603,18 @@ filesystems = "ファイルシステム"
 
 browser = "ブラウザー"
 browser_downloads = "ダウンロード"
+root_modules = "モジュール"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "バイブレーションは使用できません"
+brightness = "明るさを変更できません"
+settings = "設定を読み取れませんでした"
+details = "このデバイスの情報を読み取れませんでした"
+why = "原因はログに記録されています"
 
 [skyward_update]
 updating = "アップデート中"
@@ -618,6 +641,10 @@ light_mode = "ライトモード"
 dark_mode = "ダークモード"
 brightness = "明るさ"
 screen_brightness = "画面の明るさ"
+double_tap_sleep = "ダブルタップで消灯"
+double_tap_sleep_note = "ページの空白をダブルタップして画面を消します。"
+double_tap_wake = "ダブルタップで点灯"
+double_tap_wake_note = "暗い画面をダブルタップして再び点灯します。タッチパネルが起きたままになり、電力を使います。"
 vibration = "バイブレーション"
 touch_vibration = "タッチバイブレーション"
 vibration_intensity = "バイブレーションの強さ"
@@ -626,6 +653,17 @@ file_transfer = "ファイル転送"
 file_transfer_note = "オンにすると、内部ストレージの復号後に、パソコンから内部ストレージのファイルを管理できます。"
 debugging = "デバッグ"
 about = "情報"
+security = "セキュリティ"
+forget_lock = "記憶したパスワードを削除"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "記憶したパスワードを削除しました"
+no_lock = "記憶したパスワードはありません"
+forget_wifi = "保存した Wi-Fi ネットワークを削除"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "保存した Wi-Fi ネットワークを削除しました"
+no_wifi = "保存した Wi-Fi ネットワークはありません"
 
 [reboot]
 to = "再起動先"
@@ -683,6 +721,12 @@ to_see_files = "復号するとデバイス内のファイルを表示できま�
 wrong_credential = "ロック画面のパスワードが違います"
 key_service_gone = "鍵サービスが応答しません。しばらくしてからもう一度お試しください"
 key_refused = "鍵サービスが要求を拒否しました。しばらくしてからもう一度お試しください"
+remember = "パスワードを記憶"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "保存したパスワードが違ったため削除しました"
 
 [install]
 current_system = "現在のシステム"
@@ -857,9 +901,19 @@ everything = "すべての内容"
 stays = "システムとインストール済みのアップデートは残ります。消去後はデバイスの再設定が必要です。"
 note = "アプリのデータやアプリのキャッシュを消去するには、先に data パーティションの復号が必要です。消去した内容は元に戻せません。"
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "バックアップを残す"
+
+[wipe.backups_go]
+other = "内部ストレージにある {n} 件のバックアップ（{size}）も消去されます。残すには、先に Skyward/backups をパソコンまたは USB ドライブにコピーしてください。"
+
+[wipe.backups_kept]
+other = "Skyward/backups 内のバックアップ {n} 件、{size}"
+
 [wipe.what]
 app_data = "/data/data、/data/user、/data/user_de と、内部ストレージの Android/data、Android/media。アプリは初回インストール時の状態に戻ります"
-media = "/data/media（/sdcard 内の写真、動画、ファイル）"
+media = "/data/media（/sdcard 内の写真、動画、ファイル。Skyward/backups 内のバックアップを含む）"
+media_keeping = "/data/media（/sdcard 内の写真、動画、ファイル。Skyward/backups は除く）"
 app_caches = "各アプリのデータ内の cache と code_cache、Android/data 内の cache。アプリが必要に応じて作り直します"
 system_caches = "/data/system/package_cache、/data/resource-cache、/data/cache。次回の起動時に作り直されます"
 art = "/data/dalvik-cache、/data/misc/apexdata/com.android.art/dalvik-cache、/data/ota。次回の起動時に再コンパイルされるため、起動に時間がかかります"
@@ -914,6 +968,8 @@ license = "raisensu opunsosu"
 fonts = "fonto shotai toufuku"
 
 browser = "burauza web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "バックアップ内容"
 boot_holds = "boot、init_boot、vendor_boot、dtbo、vbmeta、recovery"
@@ -933,6 +989,18 @@ verify = "完了後に検証"
 verify_note = "バックアップのファイルが完全か確認します"
 note = "バックアップは Skyward/backups フォルダに、開始日時を名前にして保存されます。"
 
+[backup.left_out]
+title = "このバックアップに含まれない項目"
+no_key = "起動のたびに暗号化し直される項目"
+changed = "バックアップ中に変更された項目"
+failed = "読み取れなかった項目"
+
+[backup.left_out.more]
+other = "ほか {n} 項目"
+
+[backup.left_out.note]
+other = "{n} 項目はこのバックアップに含まれず、復元してもこのデバイスの現在の状態のまま変更されません。バックアップのフォルダ内の backup.toml に一覧が記載されています。"
+
 [restore]
 backups = "バックアップ"
 none = "バックアップなし"
@@ -947,6 +1015,7 @@ overwrites = "復元すると、選択した部分の現在の内容がバック
 data_note = "data パーティションにはアプリとそのデータ、アカウント、設定が、内部ストレージの Android フォルダとともに復元され、内部ストレージの個人ファイル、画面ロック、指紋は変更されません。バックアップ後に出荷時リセットなどで data パーティションが作り直されている場合、一部のアプリではもう一度ログインする必要があります。"
 media_note = "内部ストレージにはバックアップのファイルが復元されます。同じ名前のファイルは置き換えられ、その他のファイルは変更されません。"
 other_version = "このバックアップは {was} のもので、このデバイスは現在 {now} です。ブートパーティションとシステムパーティションの一方だけを復元すると、デバイスが起動しなくなる可能性があります。"
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "バックアップを削除"
 ask_delete = "このバックアップを削除しますか？元に戻せません。"
 
@@ -1284,6 +1353,10 @@ name_slash = "名前に「/」は使えません"
 name_taken = "このフォルダにはすでに「{name}」があります"
 renamed = "名前を変更しました"
 made = "作成しました"
+new_file_read_only = "この場所は読み取り専用のため、ファイルを作成できません"
+new_folder_read_only = "この場所は読み取り専用のため、フォルダを作成できません"
+new_file_failed = "ファイルを作成できませんでした：{why}"
+new_folder_failed = "フォルダを作成できませんでした：{why}"
 inside_itself = "「{name}」をそれ自身の中には入れられません"
 already_there = "「{name}」はすでにこのフォルダにあります"
 copied = "コピーしました"
@@ -1398,3 +1471,36 @@ download_state_cancelled = "キャンセル済み"
 [lock]
 hint = "スライドしてロック解除"
 slide = "スライド"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "モジュールを読み込み中…"
+unreadable = "モジュールを読み込めません"
+no_root = "root ソリューションなし"
+no_root_note = "モジュールを提供する root ソリューションがシステムにありません。先に Magisk、KernelSU、APatch のいずれかを導入してください。"
+none = "モジュールがありません"
+left_out = "無効"
+to_remove = "削除予定"
+disable_all_note = "モジュールが原因でシステムが起動しないときのためのものです。モジュールはそのまま残り、有効に戻すと再び提供されます。"
+removed = "削除"
+install = "モジュールをインストール"
+choose_in_storage = "内部ストレージのモジュールを選択"
+choose_on_usb_drive = "USB ドライブのモジュールを選択"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "モジュールを展開中"
+installed = "モジュールをインストールしました"
+failed = "モジュールをインストールできませんでした"
+
+[root_modules.count]
+other = "{n} 個のモジュール"

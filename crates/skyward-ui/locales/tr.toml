@@ -416,6 +416,11 @@ ip_address = "IP adresi"
 subnet_mask = "Alt ağ maskesi"
 router = "Yönlendirici"
 forget = "Ağı unut"
+disconnect = "Bağlantıyı kes"
+saved = "Kaydedildi"
+out_of_range = "Kapsama alanı dışında"
+saved_networks = "Kayıtlı ağlar"
+hidden_network = "Gizli ağ"
 generation = "Wi-Fi {n}"
 off = "Kapalı"
 turning_on = "Açılıyor"
@@ -423,6 +428,11 @@ connecting = "Bağlanıyor"
 not_connected = "Bağlı değil"
 needs_login = "Bu ağ, internete erişmeden önce tarayıcıda oturum açılmasını gerektiriyor ve Skyward'da oturum açılabilecek bir tarayıcı yok. Bunun yerine oturum açma gerektirmeyen bir ağ kullanın; örneğin bir telefonun hotspot'u."
 offline = "Bu ağ internete erişemiyor: {why}"
+auto_connect = "Başlangıçta bağlan"
+auto_connect_note = "Kayıtlı bir parola varsa başlangıçta en güçlü hatırlanan ağa bağlanır."
+remember = "Parolayı hatırla"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "Mükemmel"
@@ -565,6 +575,8 @@ merge = "Birleştirmek için kaydırın"
 fix = "Düzeltmek için kaydırın"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "Hepsini kapatmak için kaydırın"
+install_module = "Yüklemek için kaydırın"
 
 [page]
 home = "Ana sayfa"
@@ -596,7 +608,18 @@ filesystems = "Dosya sistemleri"
 
 browser = "Tarayıcı"
 browser_downloads = "İndirilenler"
+root_modules = "Modüller"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Titreşim kullanılamıyor"
+brightness = "Parlaklık değiştirilemiyor"
+settings = "Ayarlar okunamadı"
+details = "Bu telefonun bilgileri okunamadı"
+why = "Nedeni günlükte yazıyor"
 
 [skyward_update]
 updating = "Güncelleniyor"
@@ -623,6 +646,10 @@ light_mode = "Açık mod"
 dark_mode = "Koyu mod"
 brightness = "Parlaklık"
 screen_brightness = "Ekran parlaklığı"
+double_tap_sleep = "Uyutmak için çift dokun"
+double_tap_sleep_note = "Ekranı kapatmak için boş bir alana çift dokun."
+double_tap_wake = "Uyandırmak için çift dokun"
+double_tap_wake_note = "Yeniden yakmak için karanlık ekrana çift dokun. Dokunmatik panel uyanık kalır ve daha çok güç kullanır."
 vibration = "Titreşim"
 touch_vibration = "Dokunma titreşimi"
 vibration_intensity = "Titreşim şiddeti"
@@ -631,6 +658,17 @@ file_transfer = "Dosya aktarımı"
 file_transfer_note = "Açıkken, şifresi çözüldükten sonra dahili depolamadaki dosyalar bilgisayardan yönetilebilir."
 debugging = "Hata ayıklama"
 about = "Hakkında"
+security = "Güvenlik"
+forget_lock = "Saklanan parolayı sil"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "Saklanan parola silindi"
+no_lock = "Saklanan parola yok"
+forget_wifi = "Saklanan Wi-Fi ağlarını sil"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "Saklanan Wi-Fi ağları silindi"
+no_wifi = "Saklanan Wi-Fi ağı yok"
 
 [reboot]
 to = "Hedef"
@@ -688,6 +726,12 @@ to_see_files = "Telefonun dosyalarını görmek için şifreyi çözün"
 wrong_credential = "Bu, ekran kilidi parolası değil"
 key_service_gone = "Anahtar hizmeti yanıt vermiyor; birazdan tekrar deneyin"
 key_refused = "Anahtar hizmeti isteği reddetti; birazdan tekrar deneyin"
+remember = "Parolayı hatırla"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "Saklanan parola yanlıştı ve silindi"
 
 [install]
 current_system = "Geçerli sistem"
@@ -862,9 +906,21 @@ everything = "Her şey"
 stays = "Sistem ve yüklü güncellemeler kalır. Sonrasında telefonun yeniden kurulması gerekir."
 note = "Uygulama verilerini veya uygulama önbelleklerini temizlemek için önce data bölümünün şifresi çözülmelidir. Temizlenenler geri getirilemez."
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "Yedekleri koru"
+
+[wipe.backups_go]
+one = "Dahili depolamadaki {n} yedek de ({size}) temizlenir. Onu korumak için önce Skyward/backups klasörünü bir bilgisayara veya USB belleğe kopyalayın."
+other = "Dahili depolamadaki {n} yedek de ({size}) temizlenir. Onları korumak için önce Skyward/backups klasörünü bir bilgisayara veya USB belleğe kopyalayın."
+
+[wipe.backups_kept]
+one = "Skyward/backups içinde {n} yedek, {size}"
+other = "Skyward/backups içinde {n} yedek, {size}"
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de ile dahili depolamadaki Android/data ve Android/media. Uygulamalar ilk yüklendikleri duruma döner"
-media = "/data/media: /sdcard içindeki fotoğraflar, videolar ve dosyalar"
+media = "/data/media: /sdcard içindeki fotoğraflar, videolar ve dosyalar; Skyward/backups içindeki yedekler dahil"
+media_keeping = "/data/media: /sdcard içindeki fotoğraflar, videolar ve dosyalar; Skyward/backups hariç"
 app_caches = "Her uygulamanın verilerindeki cache ve code_cache ile Android/data içindeki cache. Uygulamalar gerektikçe bunları yeniden oluşturur"
 system_caches = "/data/system/package_cache, /data/resource-cache ve /data/cache; sonraki açılışta yeniden oluşturulur"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache ve /data/ota; sonraki açılışta yeniden derlenir ve o açılış daha uzun sürer"
@@ -920,6 +976,8 @@ license = "lisans acik kaynak"
 fonts = "yazi tipi arayuz"
 
 browser = "tarayici web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "İçerik"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta ve recovery"
@@ -939,6 +997,20 @@ verify = "Bitince doğrula"
 verify_note = "Yedek dosyalarının eksiksiz olduğunu denetler"
 note = "Yedekler, başladıkları zamana göre adlandırılarak Skyward/backups klasörüne kaydedilir."
 
+[backup.left_out]
+title = "Bu yedekte olmayanlar"
+no_key = "Her açılışta yeniden şifrelenenler"
+changed = "Yedekleme sırasında değişenler"
+failed = "Okunamayanlar"
+
+[backup.left_out.more]
+one = "ve {n} öğe daha"
+other = "ve {n} öğe daha"
+
+[backup.left_out.note]
+one = "{n} öğe bu yedekte yok; geri yükleme onu bu telefonda olduğu gibi bırakır. Yedeğin klasöründeki backup.toml bu öğeyi listeler."
+other = "{n} öğe bu yedekte yok; geri yükleme onları bu telefonda olduğu gibi bırakır. Yedeğin klasöründeki backup.toml hepsini listeler."
+
 [restore]
 backups = "Yedekler"
 none = "Yedek yok"
@@ -953,6 +1025,7 @@ overwrites = "Geri yükleme, seçilen kısımların şu anki içeriğinin üzeri
 data_note = "Yedekteki uygulamalar ve verileri, hesaplar ve ayarlar, dahili depolamadaki Android klasörüyle birlikte data bölümüne geri yüklenir; dahili depolamadaki kendi dosyalarınız, ekran kilidi ve parmak izleri olduğu gibi kalır. data bölümü yedekten sonra, fabrika ayarlarına sıfırlamada olduğu gibi yeniden oluşturulduysa bazı uygulamalarda yeniden oturum açmanız gerekir."
 media_note = "Yedekteki dosyalar dahili depolamaya geri yüklenir: aynı adlı dosyaların üzerine yazılır, diğer dosyalar olduğu gibi kalır."
 other_version = "Bu yedek {was} sürümünden alınmış, bu telefonda ise {now} çalışıyor. Önyükleme ve sistem bölümlerinden yalnızca birini geri yüklemek telefonun açılmasını engelleyebilir."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Yedeği sil"
 ask_delete = "Bu yedek silinsin mi? Geri getirilemez."
 
@@ -1291,6 +1364,10 @@ name_slash = "Ad “/” içeremez"
 name_taken = "Bu klasörde “{name}” zaten var"
 renamed = "Yeniden adlandırıldı"
 made = "Oluşturuldu"
+new_file_read_only = "Bu konum salt okunur, burada dosya oluşturulamaz"
+new_folder_read_only = "Bu konum salt okunur, burada klasör oluşturulamaz"
+new_file_failed = "Dosya oluşturulamadı: {why}"
+new_folder_failed = "Klasör oluşturulamadı: {why}"
 inside_itself = "“{name}” kendi içine konulamaz"
 already_there = "“{name}” zaten bu klasörde"
 copied = "Kopyalandı"
@@ -1405,3 +1482,37 @@ download_state_cancelled = "İptal edildi"
 [lock]
 hint = "Kilidi açmak için kaydırın"
 slide = "Kaydır"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Modüller okunuyor…"
+unreadable = "Modüller okunamıyor"
+no_root = "Root çözümü yok"
+no_root_note = "Sistemde modülleri sunan bir root çözümü yok: önce Magisk, KernelSU veya APatch kurun."
+none = "Modül yok"
+left_out = "Kapatıldı"
+to_remove = "Kaldırılacak"
+disable_all_note = "Bir modülün sistemi açılmaz bıraktığı durum için: her modül olduğu yerde kalır ve yeniden açıldığında sunulur."
+removed = "Kaldır"
+install = "Modül yükle"
+choose_in_storage = "Dahili depolamadan modül seçin"
+choose_on_usb_drive = "USB bellekten modül seçin"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Modül açılıyor"
+installed = "Modül yüklendi"
+failed = "Modül yüklenemedi"
+
+[root_modules.count]
+one = "{n} modül"
+other = "{n} modül"

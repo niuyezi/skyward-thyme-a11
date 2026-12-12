@@ -55,6 +55,19 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// Keep a Wi-Fi password typed for the starts to come; off unless
+    /// asked. Missing in an older file reads as off.
+    #[serde(default)]
+    pub remember_wifi: bool,
+    /// Join a kept Wi-Fi network as the recovery starts; on unless
+    /// turned off, so a file that does not name it keeps it on through
+    /// the default settings.
+    pub auto_wifi: bool,
+    /// Double-tap blank to sleep, on unless turned off; double-tap
+    /// the dark panel to wake, off unless turned on. A file that
+    /// names neither reads those defaults.
+    pub double_tap_sleep: bool,
+    pub double_tap_wake: bool,
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
@@ -134,6 +147,10 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            remember_wifi: state.remember_wifi,
+            auto_wifi: state.auto_wifi,
+            double_tap_sleep: state.double_tap_sleep,
+            double_tap_wake: state.double_tap_wake,
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
@@ -196,6 +213,10 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.remember_wifi = self.remember_wifi;
+        state.auto_wifi = self.auto_wifi;
+        state.double_tap_sleep = self.double_tap_sleep;
+        state.double_tap_wake = self.double_tap_wake;
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
         state.backup = picked(&self.backup.parts, &PARTS);

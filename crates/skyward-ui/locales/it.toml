@@ -419,6 +419,11 @@ ip_address = "Indirizzo IP"
 subnet_mask = "Maschera di sottorete"
 router = "Router"
 forget = "Elimina rete"
+disconnect = "Disconnetti"
+saved = "Salvata"
+out_of_range = "Fuori portata"
+saved_networks = "Reti salvate"
+hidden_network = "Rete nascosta"
 generation = "Wi-Fi {n}"
 off = "Disattivato"
 turning_on = "Attivazione in corso"
@@ -426,6 +431,11 @@ connecting = "Connessione in corso"
 not_connected = "Non connesso"
 needs_login = "Questa rete richiede l'accesso da un browser prima di raggiungere Internet, e Skyward non ha un browser con cui accedere. Usa una rete che non richiede l'accesso, ad esempio l'hotspot di un telefono."
 offline = "Questa rete non raggiunge Internet: {why}"
+auto_connect = "Connetti all'avvio"
+auto_connect_note = "Con una password salvata, si collega all'avvio alla rete memorizzata più forte."
+remember = "Ricorda la password"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "Eccellente"
@@ -570,6 +580,8 @@ merge = "Scorri per unire"
 fix = "Scorri per correggere"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "Scorri per disattivarli tutti"
+install_module = "Scorri per installare"
 
 [page]
 home = "Home"
@@ -601,7 +613,18 @@ filesystems = "File system"
 
 browser = "Browser"
 browser_downloads = "Download"
+root_modules = "Moduli"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Vibrazione non disponibile"
+brightness = "Impossibile modificare la luminosità"
+settings = "Impostazioni non lette"
+details = "Dati di questo telefono non letti"
+why = "Il log indica il motivo"
 
 [skyward_update]
 updating = "Aggiornamento in corso"
@@ -628,6 +651,10 @@ light_mode = "Modalità chiara"
 dark_mode = "Modalità scura"
 brightness = "Luminosità"
 screen_brightness = "Luminosità schermo"
+double_tap_sleep = "Doppio tocco per spegnere"
+double_tap_sleep_note = "Tocca due volte una zona vuota per spegnere lo schermo."
+double_tap_wake = "Doppio tocco per accendere"
+double_tap_wake_note = "Tocca due volte lo schermo spento per riaccenderlo. Il pannello touch resta sveglio e consuma di più."
 vibration = "Vibrazione"
 touch_vibration = "Vibrazione al tocco"
 vibration_intensity = "Intensità vibrazione"
@@ -636,6 +663,17 @@ file_transfer = "Trasferimento file"
 file_transfer_note = "Se attivo, un computer può gestire i file nella memoria interna, una volta decriptata."
 debugging = "Debug"
 about = "Informazioni"
+security = "Sicurezza"
+forget_lock = "Elimina la password memorizzata"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "La password memorizzata è stata eliminata"
+no_lock = "Nessuna password memorizzata"
+forget_wifi = "Elimina le reti Wi-Fi memorizzate"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "Le reti Wi-Fi memorizzate sono state eliminate"
+no_wifi = "Nessuna rete Wi-Fi memorizzata"
 
 [reboot]
 to = "Riavvia in"
@@ -693,6 +731,12 @@ to_see_files = "Decripta per vedere i file del telefono"
 wrong_credential = "Quella non è la password di blocco"
 key_service_gone = "Il servizio delle chiavi non risponde; riprova tra poco"
 key_refused = "Il servizio delle chiavi ha rifiutato la richiesta; riprova tra poco"
+remember = "Ricorda la password"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "La password memorizzata non era giusta ed è cancellata"
 
 [install]
 current_system = "Sistema attuale"
@@ -867,9 +911,23 @@ everything = "Tutto"
 stays = "Il sistema e gli aggiornamenti installati restano. Dopo, il telefono va configurato di nuovo."
 note = "Per cancellare i dati o le cache delle app, la partizione data va prima decriptata. Ciò che viene cancellato non può essere recuperato."
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "Conserva i backup"
+
+[wipe.backups_go]
+one = "Viene cancellato anche {n} backup nella memoria interna ({size}). Per conservarlo, copia prima Skyward/backups su un computer o un'unità USB."
+many = "Vengono cancellati anche {n} backup nella memoria interna ({size}). Per conservarli, copia prima Skyward/backups su un computer o un'unità USB."
+other = "Vengono cancellati anche {n} backup nella memoria interna ({size}). Per conservarli, copia prima Skyward/backups su un computer o un'unità USB."
+
+[wipe.backups_kept]
+one = "{n} backup in Skyward/backups, {size}"
+many = "{n} backup in Skyward/backups, {size}"
+other = "{n} backup in Skyward/backups, {size}"
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de, e Android/data e Android/media nella memoria interna. Le app tornano com'erano appena installate"
-media = "/data/media: le foto, i video e i file in /sdcard"
+media = "/data/media: le foto, i video e i file in /sdcard, compresi i backup in Skyward/backups"
+media_keeping = "/data/media: le foto, i video e i file in /sdcard, tranne Skyward/backups"
 app_caches = "cache e code_cache nei dati di ogni app, e cache in Android/data. Le app le ricreano quando servono"
 system_caches = "/data/system/package_cache, /data/resource-cache e /data/cache, ricreate al prossimo avvio"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache e /data/ota, ricompilate al prossimo avvio, che quindi dura di più"
@@ -926,6 +984,8 @@ license = "licenza licenze codice aperto"
 fonts = "carattere caratteri tipo"
 
 browser = "browser web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "Contenuto"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta e recovery"
@@ -945,6 +1005,22 @@ verify = "Verifica al termine"
 verify_note = "Controlla che i file del backup siano integri"
 note = "I backup vanno nella cartella Skyward/backups e prendono il nome dal momento in cui sono iniziati."
 
+[backup.left_out]
+title = "Fuori da questo backup"
+no_key = "Nuova criptazione a ogni avvio"
+changed = "Modifiche durante il backup"
+failed = "Lettura non riuscita"
+
+[backup.left_out.more]
+one = "e {n} altro"
+many = "e altri {n}"
+other = "e altri {n}"
+
+[backup.left_out.note]
+one = "{n} elemento non è in questo backup, e il ripristino lo lascia com'è su questo telefono. Il file backup.toml nella cartella del backup lo indica."
+many = "{n} elementi non sono in questo backup, e il ripristino li lascia come sono su questo telefono. Il file backup.toml nella cartella del backup li elenca tutti."
+other = "{n} elementi non sono in questo backup, e il ripristino li lascia come sono su questo telefono. Il file backup.toml nella cartella del backup li elenca tutti."
+
 [restore]
 backups = "Backup"
 none = "Nessun backup"
@@ -959,6 +1035,7 @@ overwrites = "Il ripristino sovrascrive con il backup il contenuto attuale delle
 data_note = "La partizione data riottiene app e relativi dati, account e impostazioni, con la cartella Android della memoria interna, mentre i tuoi file nella memoria interna, blocco schermo e impronte restano come sono. Se dopo il backup la partizione data è stata ricreata, come avviene con un ripristino di fabbrica, dovrai accedere di nuovo ad alcune app."
 media_note = "La memoria interna riottiene i file del backup: i file con lo stesso nome vengono sostituiti, gli altri restano come sono."
 other_version = "Questo backup proviene da {was}, mentre questo telefono usa {now}. Ripristinare solo una tra le partizioni di avvio e quelle di sistema potrebbe impedire l'avvio del telefono."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Elimina backup"
 ask_delete = "Eliminare questo backup? Non potrà essere recuperato."
 
@@ -1298,6 +1375,10 @@ name_slash = "Un nome non può contenere “/”"
 name_taken = "Questa cartella contiene già “{name}”"
 renamed = "Rinominato"
 made = "Creato"
+new_file_read_only = "Questa posizione è di sola lettura: impossibile creare un file qui"
+new_folder_read_only = "Questa posizione è di sola lettura: impossibile creare una cartella qui"
+new_file_failed = "Impossibile creare il file: {why}"
+new_folder_failed = "Impossibile creare la cartella: {why}"
 inside_itself = "“{name}” non può essere messo dentro se stesso"
 already_there = "“{name}” è già in questa cartella"
 copied = "Copiato"
@@ -1412,3 +1493,38 @@ download_state_cancelled = "Annullato"
 [lock]
 hint = "Scorri per sbloccare"
 slide = "Scorri"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Lettura dei moduli…"
+unreadable = "Impossibile leggere i moduli"
+no_root = "Nessuna soluzione root"
+no_root_note = "Nel sistema non c'è una soluzione root che serva i moduli: installa prima Magisk, KernelSU o APatch."
+none = "Nessun modulo"
+left_out = "Disattivato"
+to_remove = "Sarà rimosso"
+disable_all_note = "Per un sistema che un modulo impedisce di avviare: tutti i moduli restano dove sono e tornano a essere serviti quando li riattivi."
+removed = "Rimuovi"
+install = "Installa un modulo"
+choose_in_storage = "Scegli un modulo nella memoria interna"
+choose_on_usb_drive = "Scegli un modulo sull'unità USB"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Estrazione del modulo"
+installed = "Modulo installato"
+failed = "Non è stato possibile installare il modulo"
+
+[root_modules.count]
+one = "{n} modulo"
+many = "{n} moduli"
+other = "{n} moduli"

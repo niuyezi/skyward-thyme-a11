@@ -30,6 +30,7 @@ use skyward_net::github::{Build, Newest};
 use skyward_net::release::{Release, Unanswered};
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Joined, Network, Power, Stage as Joining, Traffic, Wlan};
+use skyward_root::{Module, Store};
 use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
 mod act;
@@ -45,6 +46,7 @@ mod install;
 mod keys;
 mod magisk;
 mod manager;
+mod modules;
 mod mount;
 mod nav;
 mod newentry;
@@ -72,6 +74,7 @@ pub use frame::*;
 pub use install::*;
 pub use magisk::*;
 pub use manager::*;
+pub use modules::*;
 pub use mount::*;
 pub use newentry::*;
 pub use prefs::*;
@@ -204,6 +207,12 @@ pub enum Screen {
     /// A network added by hand: its name, how it is protected and its
     /// password, typed on the screen's keyboard.
     WlanAdd,
+    /// The root solution the installed system runs, and the modules it
+    /// serves from the data partition.
+    Modules,
+    /// Installing a module from the zip chosen, without running the
+    /// script it brings, and how it ended.
+    ModuleInstall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +245,10 @@ pub enum Confirm {
     Avb,
     /// Do to the partition the filesystem page shows what it chose.
     Filesystem,
+    /// Leave every module out of the next start.
+    DisableModules,
+    /// Install the module from the zip the modules page holds.
+    InstallModule,
 }
 
 /// What a control does when touched.
@@ -275,6 +288,22 @@ pub enum Action {
     BrowserClearDownloads,
     /// Open the folder the browser saves what it downloads into.
     BrowserOpenDownloadsDir,
+    /// Keep the screen lock typed now for the starts to come, or stop
+    /// keeping one. Turning it on takes two taps: the first shows the
+    /// plain-text warning, the second confirms it.
+    Remember,
+    /// Take the screen lock the recovery keeps away, from the settings.
+    ForgetKept,
+    /// Take every Wi-Fi network kept away, from the settings.
+    ForgetWifi,
+    /// Serve the module at this index, or leave it out of the next start.
+    ModuleServed(usize),
+    /// Have the module at this index taken away at the next start, or not.
+    ModuleRemoved(usize),
+    /// Choose a module zip in this place.
+    ModuleFile(Place),
+    /// Stop installing the module under way.
+    StopModuleInstall,
     /// A swipe-to-confirm track; dragging the knob to the far end confirms.
     Confirm(Confirm),
     /// The pattern grid on the unlock page.
@@ -397,8 +426,18 @@ pub enum Action {
     /// The network chosen: its password again once refused, its details
     /// otherwise.
     OpenJoined,
-    /// Leave the network joined, and forget it.
+    /// Disconnect from the network joined; what is kept of it stays
+    /// kept, so a later start may join it again.
     LeaveNetwork,
+    /// Forget the network the details page is of: its kept password
+    /// goes, and where it is the one joined, it is left too.
+    ForgetNetwork,
+    /// Open the details of the kept network at this place among those
+    /// kept, which a scan does not see.
+    SavedDetails(usize),
+    /// Join the network the details page is of with the password kept
+    /// for it, asked for by name where it hides its name.
+    ConnectSaved,
     /// Look for the networks in range again.
     Rescan,
     /// Open the page that adds a network by hand.
@@ -522,7 +561,16 @@ pub enum Effect {
     /// Open the own files of `user` with what they entered at their screen
     /// lock, telling what still waits with [`App::data_waiting`] or why it
     /// did not open with [`App::unlock_failed`].
-    Unlock { user: u32, code: String },
+    Unlock { user: u32, code: String, keep: bool },
+    /// Take the screen lock kept on /metadata away, telling how it went
+    /// with [`App::lock_deleted`] or a report of why it did not.
+    ForgetSecret,
+    /// Take every Wi-Fi network kept on /metadata away, telling how it
+    /// went with [`App::wifi_forgotten`] or a report of why it did not.
+    ForgetWifi,
+    /// Forget the kept network `ssid`, its password with it, so no start
+    /// joins it by itself again.
+    ForgetNetwork { ssid: Vec<u8> },
     /// Hand the USB port back from fastboot to adb, bring up what the
     /// recovery runs from the slot's partitions, then show its pages with
     /// [`App::enter_recovery`].
@@ -626,8 +674,28 @@ pub enum Effect {
     /// [`App::set_wlan`].
     Wlan(bool),
     ScanWlan,
-    JoinWlan { ssid: Vec<u8>, name: String, security: Security, password: Secret },
+    JoinWlan { ssid: Vec<u8>, name: String, security: Security, password: Secret, remember: bool, hidden: bool },
+    /// Join the kept network `ssid` with the password kept for it.
+    JoinSaved { ssid: Vec<u8> },
     LeaveWlan,
+    /// Read the root solution and the modules it serves, telling them with
+    /// [`App::set_modules`].
+    ReadModules,
+    /// Serve the module `id` or leave it out of the next start, telling
+    /// how it went with [`App::set_modules`] or [`App::modules_failed`].
+    SetModuleServed { id: String, served: bool },
+    /// Have the solution take the module `id` away at the next start, or
+    /// keep it, telling how it went as [`Effect::SetModuleServed`] does.
+    SetModuleRemoved { id: String, removed: bool },
+    /// Leave every module out of the next start, telling how it went as
+    /// [`Effect::SetModuleServed`] does.
+    DisableModules,
+    /// Install the module in the zip at `path` in `place`, without
+    /// running the script it brings, telling how it goes with
+    /// [`App::module_unpacked`] and [`App::module_install_ended`].
+    InstallModule { place: Place, path: String },
+    /// Stop installing the module under way.
+    StopModuleInstall,
     /// Ask the update server for the newest system, telling what it
     /// answered with [`App::update_checked`].
     CheckUpdate,
@@ -646,6 +714,18 @@ pub enum Effect {
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,
+}
+
+/// One tap of a possible double tap: where it landed and lifted, on
+/// which page (none on the dark panel) and at what scroll.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tap {
+    x: f32,
+    y: f32,
+    down: u64,
+    up: u64,
+    screen: Option<Screen>,
+    scroll: f32,
 }
 
 enum Drag {
@@ -1207,6 +1287,13 @@ pub struct App {
     /// while other pages show.
     term: Option<Term>,
     display_on: bool,
+    /// The last blank or dark tap that could be half of a double tap,
+    /// and the tap now down that could become one.
+    tap_candidate: Option<Tap>,
+    tap_down: Option<Tap>,
+    /// When the panel went dark, so a double tap cannot light it
+    /// again in the same motion that put it out.
+    dark_since: Option<u64>,
     /// The panel was dark and has been lit again: the lock screen stands
     /// over the page until its knob is slid to the end of its track.
     locked: bool,
@@ -1320,6 +1407,9 @@ impl App {
             glow: None,
             term: None,
             display_on: true,
+            tap_candidate: None,
+            tap_down: None,
+            dark_since: None,
             locked: false,
             unlock: 0.0,
             active: None,

@@ -59,6 +59,7 @@ impl App {
     /// Work which needs internal storage asks for decryption again; USB
     /// installs, mounts, the terminal and the other pages do not.
     pub(super) fn skip_decrypt(&mut self) {
+        self.state.decrypt_after = None;
         self.unlock_at_start = false;
         self.leave(true);
         if self.stack.len() > 1 {
@@ -90,6 +91,14 @@ impl App {
         };
         self.state.code.clear();
         self.release_start();
+        // The page the decrypt page was opened for shows once the
+        // owner's files are open; the runtime reads it as it arrives.
+        if waiting.is_none()
+            && let Some(after) = self.state.decrypt_after.take()
+            && self.screen() == Screen::Decrypt
+        {
+            self.open(after);
+        }
         self.refresh();
     }
 
@@ -103,6 +112,52 @@ impl App {
                 self.stack.drain(..self.stack.len() - 1);
             }
         }
+    }
+
+    /// The screen lock typed is kept, or one kept before is: the switch
+    /// that asks for it says so.
+    pub fn set_kept(&mut self, kept: bool) {
+        self.state.kept_lock = kept;
+        self.state.keep_lock = kept;
+        self.state.keep_lock_asking = false;
+        self.refresh();
+    }
+
+    /// The screen lock kept is being tried: the page draws it as checking,
+    /// and takes nothing typed meanwhile.
+    pub fn lock_checking(&mut self) {
+        if let Data::Locked { user, keys, .. } = self.state.data {
+            self.state.data = Data::Locked { user, keys, checking: true };
+            self.refresh();
+        }
+    }
+
+    /// The screen lock kept is gone, taken away from the settings or by
+    /// turning its switch off: none is asked for at the next start.
+    pub fn lock_deleted(&mut self, now: u64) {
+        self.state.kept_lock = false;
+        self.state.keep_lock = false;
+        self.state.keep_lock_asking = false;
+        self.refresh();
+        let said = self.state.lang.pick(texts::settings::LOCK_DELETED);
+        self.say(said, now);
+    }
+
+    /// What was kept opened nothing, and is gone: the page asks for it
+    /// again, and says why. It is tried once only, never again.
+    pub fn lock_forgotten(&mut self, now: u64) {
+        self.state.kept_lock = false;
+        self.state.keep_lock = false;
+        self.state.keep_lock_asking = false;
+        if let Data::Locked { checking, .. } = &mut self.state.data {
+            *checking = false;
+        }
+        if self.screen() != Screen::Decrypt {
+            self.open(Screen::Decrypt);
+        }
+        self.refresh();
+        let said = self.state.lang.pick(texts::decrypt::LOCK_FORGOTTEN);
+        self.say(said, now);
     }
 
     /// The data partition did not open, and why.
@@ -136,7 +191,7 @@ impl App {
         let Data::Locked { user, keys, .. } = self.state.data else { unreachable!("only a screen lock waiting takes what is entered") };
         self.state.data = Data::Locked { user, keys, checking: true };
         self.refresh();
-        vec![Effect::Unlock { user, code }]
+        vec![Effect::Unlock { user, code, keep: self.state.keep_lock }]
     }
 
     /// Add the dot under the finger to the pattern being drawn.
@@ -268,7 +323,7 @@ mod tests {
         tap(&mut app, &f, &i, Action::Type(Cap::Backspace));
         assert_eq!(app.state.code, "123");
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert_eq!(fx, vec![Effect::Unlock { user: 0, code: "123".into() }]);
+        assert_eq!(fx, vec![Effect::Unlock { user: 0, code: "123".into(), keep: false }]);
         assert_eq!(app.state.code, "", "what was typed is gone once it is sent");
         assert_eq!(app.state.data, Data::Locked { user: 0, keys: Keys::Digits, checking: true });
         assert!(!keys_shown(&mut app, &f, &i), "nothing more is taken while it is checked");
@@ -301,7 +356,7 @@ mod tests {
             app.touch(Touch::Move(dots[which].0, dots[which].1 - scroll), &f, 0);
         }
         let fx = app.touch(Touch::Up, &f, 0);
-        assert_eq!(fx, vec![Effect::Unlock { user: 0, code: "1258".into() }], "the dots counted from one across the rows");
+        assert_eq!(fx, vec![Effect::Unlock { user: 0, code: "1258".into(), keep: false }], "the dots counted from one across the rows");
         assert!(app.state.pattern.is_empty(), "the grid is cleared once it is sent");
         assert!(app.frame(&f, &i).hits.iter().all(|h| h.action != Action::Pattern), "nothing more is drawn while it is checked");
     }
@@ -329,5 +384,74 @@ mod tests {
         app.data_failed("KeyMint is not running".into());
         assert_eq!(tap(&mut app, &f, &i, Action::OpenData), vec![Effect::OpenData]);
         assert_eq!(app.state.data, Data::Opening);
+    }
+
+    #[test]
+    fn the_screen_lock_is_kept_only_when_asked_for_twice() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        app.data_waiting(Some((0, Keys::Digits)));
+        // Off to begin with, and what is typed is not kept.
+        assert!(!app.state.keep_lock, "the switch is not on unless asked for");
+        assert_eq!(app.unlock("1234".into()), vec![Effect::Unlock { user: 0, code: "1234".into(), keep: false }]);
+        app.data_waiting(Some((0, Keys::Digits)));
+        // The first tap only arms the plain-text warning; the second
+        // confirms it, and only then is the code kept.
+        tap(&mut app, &f, &i, Action::Remember);
+        assert!(!app.state.keep_lock && app.state.keep_lock_asking, "one tap does not keep it");
+        tap(&mut app, &f, &i, Action::Remember);
+        assert!(app.state.keep_lock && !app.state.keep_lock_asking);
+        assert_eq!(app.unlock("1234".into()), vec![Effect::Unlock { user: 0, code: "1234".into(), keep: true }]);
+    }
+
+    #[test]
+    fn turned_off_the_lock_kept_is_taken_away_and_a_wrong_one_is_forgotten() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        app.data_waiting(Some((0, Keys::Digits)));
+        app.set_kept(true);
+        assert!((app.state.keep_lock, app.state.kept_lock) == (true, true), "a lock is kept, and the switch says so");
+        assert_eq!(tap(&mut app, &f, &i, Action::Remember), vec![Effect::ForgetSecret], "off takes the one kept away");
+        assert!(!app.state.keep_lock, "the switch is off at once");
+        app.set_kept(false);
+        assert!(!app.state.kept_lock, "and nothing is kept once it has been taken away");
+        // One that opened nothing is taken away too, and the page asks
+        // again saying why.
+        app.set_kept(true);
+        app.data_waiting(Some((0, Keys::Digits)));
+        app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: true };
+        app.lock_forgotten(1000);
+        assert!((app.state.keep_lock, app.state.kept_lock) == (false, false));
+        assert_eq!(toast(&app), Some("保存的密码不对，已删除"));
+    }
+
+    #[test]
+    fn the_password_kept_is_deleted_from_the_settings() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Settings, &f, &i);
+        app.set_kept(true);
+        assert_eq!(tap(&mut app, &f, &i, Action::ForgetKept), vec![Effect::ForgetSecret]);
+        app.lock_deleted(0);
+        assert!(!app.state.kept_lock);
+        assert_eq!(toast(&app), Some("已删除记住的密码"));
+        assert!(
+            app.frame(&f, &i).hits.iter().any(|h| h.action == Action::ForgetKept),
+            "the row stays with nothing to take away"
+        );
+        assert!(tap(&mut app, &f, &i, Action::ForgetKept).is_empty(), "nothing is taken away");
+        assert_eq!(toast(&app), Some("没有记住的密码"));
+    }
+
+    #[test]
+    fn a_screen_lock_being_checked_takes_nothing_typed() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        app.data_waiting(Some((0, Keys::Digits)));
+        app.lock_checking();
+        assert!(matches!(app.state.data, Data::Locked { checking: true, .. }));
+        assert!(
+            !app.frame(&f, &i).hits.iter().any(|h| matches!(h.action, Action::Type(_))),
+            "the pad is drawn, and takes nothing, while the kept one is tried"
+        );
     }
 }

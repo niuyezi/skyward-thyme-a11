@@ -479,6 +479,11 @@ ip_address = "IP address"
 subnet_mask = "Subnet mask"
 router = "Router"
 forget = "Forget network"
+disconnect = "Disconnect"
+saved = "Saved"
+out_of_range = "Out of range"
+saved_networks = "Saved networks"
+hidden_network = "Hidden network"
 generation = "Wi-Fi {n}"
 # What the home page says beside its WLAN entry.
 off = "Off"
@@ -490,6 +495,11 @@ needs_login = "This network needs a sign-in in a browser before it reaches the i
 offline = "This network doesn't reach the internet: {why}"
 
 # A signal's strength in words.
+auto_connect = "Connect at startup"
+auto_connect_note = "With a saved password, joins the strongest remembered network when the recovery starts."
+remember = "Remember the password"
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
+
 [wlan.signal]
 excellent = "Excellent"
 good = "Good"
@@ -647,6 +657,9 @@ turn_off = "Slide to turn off"
 
 # What pages are called, both on the rows that open them and in their own
 # titles.
+disable_modules = "Slide to turn them all off"
+install_module = "Slide to install"
+
 [page]
 home = "Home"
 wlan = "Wi-Fi"
@@ -677,10 +690,21 @@ filesystems = "Filesystems"
 
 browser = "Browser"
 browser_downloads = "Downloads"
+root_modules = "Modules"
+
 [home]
 # Under the word that the second system did not start.
 
 # What the settings page says beside its Skyward update entry.
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Vibration isn't available"
+brightness = "Brightness can't be changed"
+settings = "Settings weren't read"
+details = "This phone's details weren't read"
+why = "The log says why"
+
 [skyward_update]
 updating = "Updating"
 updated = "Updated"
@@ -706,6 +730,10 @@ light_mode = "Light mode"
 dark_mode = "Dark mode"
 brightness = "Brightness"
 screen_brightness = "Screen brightness"
+double_tap_sleep = "Double-tap to sleep"
+double_tap_sleep_note = "Double-tap a blank part of a page to turn the screen off."
+double_tap_wake = "Double-tap to wake"
+double_tap_wake_note = "Double-tap the dark screen to light it again. The touch panel stays awake while dark, which uses more power."
 vibration = "Vibration"
 touch_vibration = "Touch vibration"
 vibration_intensity = "Vibration intensity"
@@ -716,6 +744,16 @@ debugging = "Debugging"
 about = "About"
 
 # Where the phone can restart to.
+security = "Security"
+forget_lock = "Delete the kept password"
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "The kept password is gone"
+no_lock = "No password is kept"
+forget_wifi = "Delete the kept Wi-Fi networks"
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "The kept Wi-Fi networks are gone"
+no_wifi = "No Wi-Fi network is kept"
+
 [reboot]
 to = "Reboot to"
 next_boot = "Next boot"
@@ -780,6 +818,11 @@ key_refused = "The key service refused the request; try again in a moment"
 
 # The install page: the system on the phone now, and where a package can
 # come from.
+remember = "Remember the password"
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "The kept password did not work and is gone"
+
 [install]
 current_system = "Current system"
 security_patch = "Security patch"
@@ -972,9 +1015,25 @@ stays = "The system and installed updates stay. The phone has to be set up again
 note = "Wiping app data or app caches needs the data partition decrypted first. What is wiped can't be brought back."
 
 # Exactly what each choice of the wipe page erases.
+# The switch under internal storage, where it holds backups.
+keep_backups = "Keep backups"
+
+[wipe.backups_go]
+one = "{n} backup in internal storage ({size}) is wiped too. To keep it, copy Skyward/backups to a computer or a USB drive first."
+other = "{n} backups in internal storage ({size}) are wiped too. To keep them, copy Skyward/backups to a computer or a USB drive first."
+
+# Under the switch that keeps them: the `n` backups in internal storage.
+
+[wipe.backups_kept]
+one = "{n} backup in Skyward/backups, {size}"
+other = "{n} backups in Skyward/backups, {size}"
+
+# Exactly what each choice of the wipe page erases.
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de, and Android/data and Android/media in internal storage. Apps go back to how they were first installed"
-media = "/data/media: the photos, videos and files in /sdcard"
+media = "/data/media: the photos, videos and files in /sdcard, the backups in Skyward/backups among them"
+media_keeping = "/data/media: the photos, videos and files in /sdcard, except Skyward/backups"
 app_caches = "cache and code_cache in each app's data, and cache in Android/data. Apps make them again as they need them"
 system_caches = "/data/system/package_cache, /data/resource-cache and /data/cache, made again at the next start"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache and /data/ota, compiled again at the next start, which then takes longer"
@@ -1040,6 +1099,8 @@ fonts = "font misans kirkmono"
 
 # The backup page: what to take, where it goes, and how.
 browser = "browser web webkit http"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "Contents"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta and recovery"
@@ -1061,6 +1122,26 @@ verify_note = "Checks the backup's files are whole"
 note = "Backups go in the Skyward/backups folder, named by when they began."
 
 # The restore page: the backups found, and one of them.
+[backup.left_out]
+title = "Not in this backup"
+no_key = "Encrypted anew at each start"
+changed = "Changed during the backup"
+failed = "Couldn't be read"
+
+# After the paths listed for one reason, how many more there are.
+
+[backup.left_out.more]
+one = "and {n} more"
+other = "and {n} more"
+
+# How many entries the backup left out in all.
+
+[backup.left_out.note]
+one = "{n} item isn't in this backup, and restoring leaves it as it is on this phone. backup.toml in the backup's folder lists it."
+other = "{n} items aren't in this backup, and restoring leaves them as they are on this phone. backup.toml in the backup's folder lists them all."
+
+# The restore page: the backups found, and one of them.
+
 [restore]
 backups = "Backups"
 none = "No backups"
@@ -1075,6 +1156,7 @@ overwrites = "Restoring writes the backup over what the parts chosen hold now."
 data_note = "The data partition gets its apps and their data, accounts and settings back, with internal storage's Android folder; your own files in internal storage, the screen lock and fingerprints stay as they are. If the data partition was made anew after the backup, as a factory reset does, some apps need signing in to again."
 media_note = "Internal storage gets the backup's files back: a file of the same name is replaced, and the others stay as they are."
 other_version = "This backup is from {was}, and this phone runs {now}. Restoring only one of the boot and system partitions may keep the phone from starting."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Delete backup"
 ask_delete = "Delete this backup? It can't be brought back."
 
@@ -1444,6 +1526,10 @@ name_slash = "A name can't hold “/”"
 name_taken = "This folder already has “{name}”"
 renamed = "Renamed"
 made = "Made it"
+new_file_read_only = "A file can't be made here: this location is read-only"
+new_folder_read_only = "A folder can't be made here: this location is read-only"
+new_file_failed = "Couldn't make the file: {why}"
+new_folder_failed = "Couldn't make the folder: {why}"
 inside_itself = "“{name}” can't go inside itself"
 already_there = "“{name}” is already in this folder"
 copied = "Copied"
@@ -1569,3 +1655,31 @@ download_state_cancelled = "Cancelled"
 [lock]
 hint = "Slide to unlock"
 slide = "Slide"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Reading the modules…"
+unreadable = "The modules can't be read"
+no_root = "No root solution"
+no_root_note = "Nothing in the system serves modules: install Magisk, KernelSU or APatch to have them."
+none = "No modules"
+left_out = "Left out"
+to_remove = "To be removed"
+disable_all_note = "For a system a module keeps from starting: every module stays where it is, and is served again once turned on."
+removed = "Remove"
+install = "Install a module"
+choose_in_storage = "Choose a module in internal storage"
+choose_on_usb_drive = "Choose a module on the USB drive"
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+script_not_run = "The module's script does not run"
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+merging = "Merged at next start"
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Unpacking the module"
+installed = "Module installed"
+failed = "The module couldn't be installed"
+
+[root_modules.count]
+one = "{n} module"
+other = "{n} modules"

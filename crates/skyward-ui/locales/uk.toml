@@ -422,6 +422,11 @@ ip_address = "IP-адреса"
 subnet_mask = "Маска підмережі"
 router = "Маршрутизатор"
 forget = "Забути мережу"
+disconnect = "Від’єднатися"
+saved = "Збережено"
+out_of_range = "Поза зоною дії"
+saved_networks = "Збережені мережі"
+hidden_network = "Прихована мережа"
 generation = "Wi-Fi {n}"
 off = "Вимкнено"
 turning_on = "Увімкнення"
@@ -429,6 +434,11 @@ connecting = "Підключення"
 not_connected = "Не підключено"
 needs_login = "Щоб ця мережа дала доступ до інтернету, потрібно ввійти через браузер, а в Skyward браузера немає. Скористайтеся мережею, що не потребує входу, наприклад точкою доступу телефона."
 offline = "Ця мережа не має доступу до інтернету: {why}"
+auto_connect = "Підключатися під час запуску"
+auto_connect_note = "Із збереженим паролем підключається під час запуску до найсильнішої з запам'ятованих мереж."
+remember = "Запам'ятати пароль"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "Відмінний"
@@ -575,6 +585,8 @@ merge = "Проведіть, щоб об’єднати"
 fix = "Проведіть, щоб виправити"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "Проведіть, щоб вимкнути всі"
+install_module = "Проведіть, щоб установити"
 
 [page]
 home = "Головна"
@@ -606,7 +618,18 @@ filesystems = "Файлові системи"
 
 browser = "Браузер"
 browser_downloads = "Завантаження"
+root_modules = "Модулі"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Вібрація недоступна"
+brightness = "Яскравість не можна змінити"
+settings = "Налаштування не прочитано"
+details = "Відомості про цей телефон не прочитано"
+why = "Причину вказано в журналі"
 
 [skyward_update]
 updating = "Оновлюється"
@@ -633,6 +656,10 @@ light_mode = "Світла тема"
 dark_mode = "Темна тема"
 brightness = "Яскравість"
 screen_brightness = "Яскравість екрана"
+double_tap_sleep = "Подвійний дотик — вимкнути"
+double_tap_sleep_note = "Двічі торкніться порожнього місця, щоб вимкнути екран."
+double_tap_wake = "Подвійний дотик — увімкнути"
+double_tap_wake_note = "Двічі торкніться темного екрана, щоб увімкнути його. Сенсор лишається активним і споживає більше енергії."
 vibration = "Вібрація"
 touch_vibration = "Вібрація під час дотику"
 vibration_intensity = "Інтенсивність вібрації"
@@ -641,6 +668,17 @@ file_transfer = "Передавання файлів"
 file_transfer_note = "Коли ввімкнено, комп’ютер може керувати файлами у внутрішній пам’яті після її розшифрування."
 debugging = "Налагодження"
 about = "Відомості"
+security = "Безпека"
+forget_lock = "Вилучити збережений пароль"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "Збережений пароль вилучено"
+no_lock = "Збереженого пароля немає"
+forget_wifi = "Вилучити збережені мережі Wi-Fi"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "Збережені мережі Wi-Fi вилучено"
+no_wifi = "Збережених мереж Wi-Fi немає"
 
 [reboot]
 to = "Перезапустити в"
@@ -698,6 +736,12 @@ to_see_files = "Розшифруйте, щоб побачити файли те�
 wrong_credential = "Це не пароль блокування екрана"
 key_service_gone = "Служба ключів не відповідає; спробуйте ще раз за мить"
 key_refused = "Служба ключів відхилила запит; спробуйте ще раз за мить"
+remember = "Запам'ятати пароль"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "Збережений пароль не підійшов і вилучений"
 
 [install]
 current_system = "Поточна система"
@@ -872,9 +916,25 @@ everything = "Усе"
 stays = "Система та встановлені оновлення залишаються. Після цього телефон доведеться налаштувати заново."
 note = "Щоб очистити дані додатків або кеш додатків, спершу потрібно розшифрувати розділ data. Очищене не можна повернути."
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "Залишити резервні копії"
+
+[wipe.backups_go]
+one = "{n} резервна копія у внутрішній пам’яті ({size}) теж видаляється. Щоб зберегти папку Skyward/backups, спершу скопіюйте її на комп’ютер або USB-накопичувач."
+few = "{n} резервні копії у внутрішній пам’яті ({size}) теж видаляються. Щоб зберегти папку Skyward/backups, спершу скопіюйте її на комп’ютер або USB-накопичувач."
+many = "{n} резервних копій у внутрішній пам’яті ({size}) теж видаляються. Щоб зберегти папку Skyward/backups, спершу скопіюйте її на комп’ютер або USB-накопичувач."
+other = "{n} резервної копії у внутрішній пам’яті ({size}) теж видаляються. Щоб зберегти папку Skyward/backups, спершу скопіюйте її на комп’ютер або USB-накопичувач."
+
+[wipe.backups_kept]
+one = "{n} резервна копія в Skyward/backups, {size}"
+few = "{n} резервні копії в Skyward/backups, {size}"
+many = "{n} резервних копій у Skyward/backups, {size}"
+other = "{n} резервної копії в Skyward/backups, {size}"
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de, а також Android/data та Android/media у внутрішній пам’яті. Додатки повертаються до стану одразу після встановлення"
-media = "/data/media: фото, відео та файли в /sdcard"
+media = "/data/media: фото, відео та файли в /sdcard, зокрема резервні копії в Skyward/backups"
+media_keeping = "/data/media: фото, відео та файли в /sdcard, крім Skyward/backups"
 app_caches = "cache і code_cache в даних кожного додатка та cache в Android/data. Додатки створюють їх знову за потреби"
 system_caches = "/data/system/package_cache, /data/resource-cache і /data/cache, що створюються знову під час наступного запуску"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache і /data/ota, що компілюються знову під час наступного запуску, тому він триває довше"
@@ -932,6 +992,8 @@ license = "litsenziia litsenzii"
 fonts = "shryft shryfty"
 
 browser = "brauzer web internet"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "Вміст"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta і recovery"
@@ -951,6 +1013,24 @@ verify = "Перевіряти наприкінці"
 verify_note = "Перевіряє цілісність файлів резервної копії"
 note = "Резервні копії зберігаються в папці Skyward/backups і називаються за часом початку копіювання."
 
+[backup.left_out]
+title = "Не ввійшло до цієї резервної копії"
+no_key = "Шифрується заново за кожного запуску"
+changed = "Змінилося під час резервного копіювання"
+failed = "Не вдалося прочитати"
+
+[backup.left_out.more]
+one = "і ще {n}"
+few = "і ще {n}"
+many = "і ще {n}"
+other = "і ще {n}"
+
+[backup.left_out.note]
+one = "{n} елемент не ввійшов до цієї резервної копії й під час відновлення залишиться на телефоні як є. Пропущене перелічено у файлі backup.toml у папці резервної копії."
+few = "{n} елементи не ввійшли до цієї резервної копії й під час відновлення залишаться на телефоні як є. Пропущене перелічено у файлі backup.toml у папці резервної копії."
+many = "{n} елементів не ввійшли до цієї резервної копії й під час відновлення залишаться на телефоні як є. Пропущене перелічено у файлі backup.toml у папці резервної копії."
+other = "{n} елемента не ввійшли до цієї резервної копії й під час відновлення залишаться на телефоні як є. Пропущене перелічено у файлі backup.toml у папці резервної копії."
+
 [restore]
 backups = "Резервні копії"
 none = "Резервних копій немає"
@@ -965,6 +1045,7 @@ overwrites = "Відновлення записує резервну копію 
 data_note = "Розділ data отримує назад додатки та їхні дані, облікові записи й налаштування разом із папкою Android у внутрішній пам’яті, а ваші файли у внутрішній пам’яті, блокування екрана й відбитки пальців залишаються як є. Якщо після резервного копіювання розділ data було створено заново, як під час скидання налаштувань, у деякі додатки доведеться ввійти знову."
 media_note = "У внутрішню пам’ять повертаються файли з резервної копії: файли з такими самими назвами замінюються, решта залишаються як є."
 other_version = "Цю резервну копію створено в системі {was}, а на телефоні зараз {now}. Якщо відновити лише завантажувальні або лише системні розділи, телефон може не запуститися."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Видалити копію"
 ask_delete = "Видалити цю резервну копію? Повернути її буде неможливо."
 
@@ -1305,6 +1386,10 @@ name_slash = "Назва не може містити «/»"
 name_taken = "У цій папці вже є «{name}»"
 renamed = "Перейменовано"
 made = "Створено"
+new_file_read_only = "Це місце доступне лише для читання, створити тут файл не можна"
+new_folder_read_only = "Це місце доступне лише для читання, створити тут папку не можна"
+new_file_failed = "Не вдалося створити файл: {why}"
+new_folder_failed = "Не вдалося створити папку: {why}"
 inside_itself = "«{name}» не можна помістити всередину себе"
 already_there = "«{name}» вже є в цій папці"
 copied = "Скопійовано"
@@ -1419,3 +1504,39 @@ download_state_cancelled = "Скасовано"
 [lock]
 hint = "Проведіть, щоб розблокувати"
 slide = "Проведіть"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Читання модулів…"
+unreadable = "Не вдається прочитати модулі"
+no_root = "Немає root-рішення"
+no_root_note = "У системі немає root-рішення, яке обслуговує модулі: спершу встановіть Magisk, KernelSU або APatch."
+none = "Модулів немає"
+left_out = "Вимкнено"
+to_remove = "Буде вилучено"
+disable_all_note = "Для випадку, коли модуль не дає системі завантажитися: усі модулі лишаються на місці й знову працюють після ввімкнення."
+removed = "Вилучити"
+install = "Установити модуль"
+choose_in_storage = "Вибрати модуль у внутрішній пам’яті"
+choose_on_usb_drive = "Вибрати модуль на USB-накопичувачі"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Розпакування модуля"
+installed = "Модуль установлено"
+failed = "Модуль не вдалося встановити"
+
+[root_modules.count]
+one = "{n} модуль"
+few = "{n} модулі"
+many = "{n} модулів"
+other = "{n} модуля"

@@ -8,10 +8,11 @@ use skyward_net::reach::Reach;
 use skyward_net::release::{Release, Unanswered};
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Joined, Link, Network, Power, Stage as Joining, Traffic, Wlan};
+use skyward_root::{Installed, Module, Solution, Store};
 use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, DownloadEnd,
     DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key, Keys,
-    MountFailure, MountRow, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
+    ModuleJob, ModuleStage, MountFailure, MountRow, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
     TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
 };
 use skyward_ui::canvas::Drawn;
@@ -87,6 +88,26 @@ Info: checkpoint state = 46 :  crc compacted_summary orphan_inodes sudden-power-
 [FSCK] other corrupted bugs                          [Fail]\n\
 \n\
 Done: 38.204116 secs\n";
+
+/// The modules a phone with Magisk serves, one of them left out and one
+/// with an update staged for the next start.
+fn phone_modules() -> Store {
+    let module = |id: &str, name: &str, version: &str, disabled: bool, merging: bool| Module {
+        id: id.into(),
+        name: name.into(),
+        version: Some(version.into()),
+        author: Some("someone".into()),
+        description: Some("What the module says of itself, on its card.".into()),
+        disabled,
+        merging,
+        size: 1 << 20,
+        ..Module::default()
+    };
+    Store {
+        installed: Some(Installed { solution: Solution::Magisk, version: Some("27.0".into()), version_code: Some(27000) }),
+        modules: vec![module("busybox", "Busybox", "1.36", false, false), module("zram", "Zram", "1.2", true, true)],
+    }
+}
 
 /// The 13 Ultra's partitions as the filesystem page lists them, its data
 /// partition open or closed.
@@ -325,7 +346,7 @@ fn main() -> Result<()> {
 
     // The pages the remaining features open, each with what it would show.
     let made = |place, made, size, parts, system: &str| {
-        let held = Held { made, size, parts, device: cfg.device.codename.clone(), system: Some(system.into()), slot: Some(Slot::B) };
+        let held = Held { made, size, parts, device: cfg.device.codename.clone(), system: Some(system.into()), slot: Some(Slot::B), left_out: Vec::new() };
         BackupEntry { place, name: fmt::stamp(made, State::default().zone()), held: Ok(held) }
     };
     let backups = vec![
@@ -406,9 +427,9 @@ fn main() -> Result<()> {
     };
     let usb_page = Screen::Choose(Place::UsbDrive);
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
-        app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
+        app.state.adding = Some(Adding { name: name.into(), security, hidden: false, field, choosing });
     };
-    let pages: [PageShot; 176] = [
+    let pages: [PageShot; 180] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -530,7 +551,7 @@ fn main() -> Result<()> {
             app.state.backup_job = job(false, plan(), Some(BackupAt { item: 11, done: 300_000_000, of: 1_420_455_936, checking: true }), None)
         }),
         ("103-backup-job-light-saved", Screen::BackupJob, false, &|app| {
-            app.state.backup_job = job(false, plan(), None, Some(BackupEnd::Saved("20261021-200110".into())))
+            app.state.backup_job = job(false, plan(), None, Some(BackupEnd::Saved { name: "20261021-200110".into(), left_out: Vec::new() }))
         }),
         ("104-backup-job-light-room", Screen::BackupJob, false, &|app| {
             let room = BackupRefusal::Room { needed: 52_400_000_000, free: 31_200_000_000 };
@@ -1000,6 +1021,18 @@ fn main() -> Result<()> {
         ("99-erase-dark-locked", Screen::Erase, true, &|app| {
             app.erase_started(false, false, vec![Part::AppData, Part::AppCaches]);
             app.erase_ended(Err(EraseStop::Locked(vec![0, 999])), 0);
+        }),
+        ("205-modules-light", Screen::Modules, false, &|app| app.set_modules(Ok(phone_modules()))),
+        ("206-modules-dark", Screen::Modules, true, &|app| app.set_modules(Ok(phone_modules()))),
+        ("207-modules-light-no-root", Screen::Modules, false, &|app| app.set_modules(Ok(Store::default()))),
+        ("208-module-install-light-ready", Screen::ModuleInstall, false, &|app| {
+            app.state.module_job = Some(ModuleJob {
+                place: Place::Storage,
+                path: "Download/zram.zip".into(),
+                name: "zram.zip".into(),
+                stage: ModuleStage::Ready,
+                stopping: false,
+            });
         }),
     ];
     for (name, screen, dark, set) in pages {
@@ -1539,8 +1572,8 @@ fn nezha(cfg: &DeviceConfig) -> DeviceInfo {
         model: "Xiaomi 17 Ultra by Leica".into(),
         codename: cfg.device.codename.clone(),
         soc: cfg.device.soc.clone(),
-        cpu: Cpu { cores: 8, max_khz: Some(4_608_000) },
-        ram_kib: 15_472_464,
+        cpu: Some(Cpu { cores: 8, max_khz: Some(4_608_000) }),
+        ram_kib: Some(15_472_464),
         panel: Some((cfg.display.width, cfg.display.height)),
         screen: cfg.display.diagonal,
         os_version: Some("OS4.0.4.0.XPACNXM".into()),
@@ -1548,8 +1581,8 @@ fn nezha(cfg: &DeviceConfig) -> DeviceInfo {
         locale: Some("zh-CN".into()),
         time_zone: Some("Asia/Shanghai".into()),
         security_patch: Some(PatchLevel { year: 2026, month: 10, day: 1 }),
-        kernel: "6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k".into(),
-        storage: Storage { total: 1_039_535_157_248, free: Some(620_652_802_048) },
+        kernel: Some("6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k".into()),
+        storage: Some(Storage { total: 1_039_535_157_248, free: Some(620_652_802_048) }),
         battery: Some(Battery {
             level: 95,
             charge: Charge::Charging,

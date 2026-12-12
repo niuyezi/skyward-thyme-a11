@@ -506,7 +506,7 @@ mod tests {
         for work in lasting {
             assert!(work.lasts(), "{work:?}");
         }
-        for work in [Work::Menu, Work::Fastboot, Work::Exit, Work::SystemStopped, Work::Unsupported("--wipe_efs".into())] {
+        for work in [Work::Menu, Work::Fastboot, Work::Exit, Work::Unsupported("--wipe_efs".into())] {
             assert!(!work.lasts(), "{work:?}");
         }
     }

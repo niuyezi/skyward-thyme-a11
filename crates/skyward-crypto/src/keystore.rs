@@ -282,7 +282,7 @@ mod tests {
         // metadata key written by it opens.
         for kind in ["nopassword", "none"] {
             fs::write(dir.join(FN_STRETCHING), kind).unwrap();
-            assert!(!refusal(&dir).contains("stretch"), "{}", refusal(&dir));
+            assert!(StoredKey::load(&dir).is_ok(), "{kind} passes the secret through and is read");
         }
         // A secret stretched with scrypt needs a screen lock, which the
         // metadata key is not guarded by.

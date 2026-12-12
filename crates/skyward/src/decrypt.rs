@@ -38,14 +38,14 @@ impl Decryptor {
                 Job::Open => {
                     let opened = with_data_keys(data::open_without_credential);
                     if opened.is_ok() {
-                        crate::wlan::shield_data_folder();
+                        shield_after_opening();
                     }
                     Ended::Opened(opened)
                 }
                 Job::Unlock { closed, user, credential } => {
                     let left = with_key_service(|service| data::unlock(service, &closed, user, &credential));
                     if left.is_ok() {
-                        crate::wlan::shield_data_folder();
+                        shield_after_opening();
                     }
                     Ended::Unlocked(left)
                 }
@@ -62,6 +62,21 @@ impl Decryptor {
     /// How the job ended, once it has.
     pub fn ended(&self) -> Option<Ended> {
         self.worker.events().pop()
+    }
+}
+
+/// Hide the WLAN socket folder now that the data partition is mounted,
+/// and say how that went. A folder that could not be hidden is not
+/// written in: bringing the WLAN up refuses on the same check, so the
+/// phone's own folder is left as the phone made it either way.
+fn shield_after_opening() {
+    match crate::wlan::shield_data_folder() {
+        Ok(shield) => {
+            let _ = skyward_sys::kmsg(&format!("the WLAN socket folder is {}", shield.said()));
+        }
+        Err(e) => {
+            let _ = skyward_sys::kmsg(&format!("the WLAN socket folder is not hidden, so the WLAN is not brought up: {e:#}"));
+        }
     }
 }
 

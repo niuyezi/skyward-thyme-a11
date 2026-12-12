@@ -6,14 +6,57 @@ use super::*;
 impl App {
     pub fn touch(&mut self, ev: Touch, f: &Fonts, now: u64) -> Vec<Effect> {
         // A finger on the dark panel lights nothing, as on the phone's own
-        // system, where the power key lights it.
+        // system, where the power key lights it, unless double-tap to
+        // wake is on and the touch controller still reports touches
+        // while dark. The first 600 ms dark never count, so the motion
+        // that put the panel out cannot light it again.
         if !self.display_on {
+            if !self.state.double_tap_wake || self.dark_since.is_some_and(|at| now.saturating_sub(at) < 600) {
+                self.tap_candidate = None;
+                self.tap_down = None;
+                return Vec::new();
+            }
+            let slop = self.theme().m.dp(8.0);
+            match ev {
+                Touch::Down(x, y) => {
+                    if let Some(tap) = self.tap_candidate
+                        && self.double_tap(&tap, x, y, now, None, 0.0)
+                    {
+                        self.wake(now);
+                        // As the power key lighting it: the lock screen
+                        // stands over the page.
+                        self.locked = true;
+                        self.unlock = 0.0;
+                        self.drag = Drag::Held;
+                        return Vec::new();
+                    }
+                    self.tap_down = Some(Tap { x, y, down: now, up: now, screen: None, scroll: 0.0 });
+                }
+                Touch::Move(x, y) => {
+                    if self.tap_down.is_some_and(|t| (x - t.x).abs() > slop || (y - t.y).abs() > slop) {
+                        self.tap_down = None;
+                        self.tap_candidate = None;
+                    }
+                }
+                Touch::Up => {
+                    if let Some(mut tap) = self.tap_down.take()
+                        && now.saturating_sub(tap.down) <= 250
+                    {
+                        tap.up = now;
+                        self.tap_candidate = Some(tap);
+                    } else {
+                        self.tap_candidate = None;
+                    }
+                }
+            }
             return Vec::new();
         }
         // The lock screen takes the finger itself: only its knob, slid to
         // the end of its track, takes it away, and nothing under it is
         // pressed meanwhile. It appears with the lit panel, without a wait.
         if self.lock_shown() {
+            self.tap_candidate = None;
+            self.tap_down = None;
             return self.touch_locked(ev, now);
         }
         if self.locked {
@@ -24,6 +67,8 @@ impl App {
         // A finger on the charging screen sends it away for the page, and
         // does nothing else until it lifts.
         if self.charge_shown() {
+            self.tap_candidate = None;
+            self.tap_down = None;
             if matches!(ev, Touch::Down(..)) {
                 self.dismiss_charging(now);
                 self.drag = Drag::Waking;
@@ -32,6 +77,8 @@ impl App {
         }
         // A finger landing just after the panel lit only keeps it awake.
         if matches!(ev, Touch::Down(..)) && self.just_woke(now) {
+            self.tap_candidate = None;
+            self.tap_down = None;
             self.stir(now);
             self.drag = Drag::Waking;
             return Vec::new();
@@ -73,6 +120,8 @@ impl App {
                 // doing: a finger landing there leaves a gliding or springing
                 // page alone until it drags the page, and presses nothing.
                 if at_edge.is_some() && self.in_motion(now) {
+                    self.tap_candidate = None;
+                    self.tap_down = None;
                     self.drag = Drag::Press { x, y, action: None, edge: at_edge, at: now };
                     return fx;
                 }
@@ -81,12 +130,16 @@ impl App {
                 let glided = self.glide.take().filter(|(glide, ..)| !glide.at(now).1);
                 let history = self.frame.as_ref().and_then(|fr| fr.scrollback).filter(|(r, _)| r.contains(x, y + scroll));
                 if let (Some(_), Some((_, pitch))) = (glided, history) {
+                    self.tap_candidate = None;
+                    self.tap_down = None;
                     self.drag = Drag::History { last: y, carry: 0.0, pitch };
                     return fx;
                 }
                 // Anywhere else it stops such a page and holds it; the
                 // control under the finger is not pressed.
                 if self.catch(now) {
+                    self.tap_candidate = None;
+                    self.tap_down = None;
                     self.drag = Drag::Scroll { last: y };
                     return fx;
                 }
@@ -120,6 +173,34 @@ impl App {
                         .map(|h| (h.action, h.rect))
                 };
                 let action = hit.map(|h| h.0);
+                // A blank part of the page: nothing under the finger,
+                // not the bar, an edge, a docked or pinned strip, or a
+                // scrollback, on a page a double tap may sleep from.
+                let blank = action.is_none()
+                    && at_edge.is_none()
+                    && on_dock.is_none()
+                    && on_strip.is_none()
+                    && history.is_none()
+                    && y >= widgets::bar_bottom(&t)
+                    && self.double_tap_sleep_page();
+                if blank {
+                    if let Some(tap) = self.tap_candidate
+                        && self.double_tap(&tap, x, y, now, Some(self.screen()), scroll)
+                    {
+                        // The second landing puts the panel out; the
+                        // finger lifting on the dark panel counts for
+                        // nothing, inside the dark guard.
+                        self.sleep(now);
+                        self.drag = Drag::Held;
+                        return fx;
+                    }
+                    self.tap_down = Some(Tap { x, y, down: now, up: now, screen: Some(self.screen()), scroll });
+                } else {
+                    // A button, a row, a slider, a pattern, the
+                    // keyboard: none of it is half of a double tap.
+                    self.tap_candidate = None;
+                    self.tap_down = None;
+                }
                 // A row of the page darkens behind its words a moment after
                 // the finger lands on it, if the finger stays.
                 let row = hit
@@ -183,6 +264,8 @@ impl App {
                         _ => Drag::Press { x: x0, y: y0, action, edge: at_edge, at },
                     };
                     if !matches!(self.drag, Drag::Press { .. }) {
+                        self.tap_candidate = None;
+                        self.tap_down = None;
                         self.let_row_go(now);
                     }
                 }
@@ -239,7 +322,21 @@ impl App {
                     }
                     fx.extend(self.act(a, now));
                 }
-                Drag::Press { x, y, action: None, .. } if self.screen() == Screen::Editor => self.place_caret(f, x, y + scroll),
+                Drag::Press { x, y, action: None, .. } => {
+                    if self.screen() == Screen::Editor {
+                        self.place_caret(f, x, y + scroll);
+                    }
+                    if let Some(mut tap) = self.tap_down.take()
+                        && now.saturating_sub(tap.down) <= 250
+                        && tap.screen == Some(self.screen())
+                        && (tap.scroll - scroll).abs() < 0.5
+                    {
+                        tap.up = now;
+                        self.tap_candidate = Some(tap);
+                    } else {
+                        self.tap_candidate = None;
+                    }
+                }
                 Drag::History { pitch, .. } => {
                     // A finger lifted while still moving sends the rows
                     // gliding on.
@@ -401,6 +498,8 @@ impl App {
     /// goes down first waits [`CHORD_MS`] for the other, or until it is let
     /// go, and then does what it does alone, as pressed when it went down.
     pub fn key(&mut self, key: Key, now: u64) -> Vec<Effect> {
+        self.tap_candidate = None;
+        self.tap_down = None;
         // Any button stops a gliding page, and brings a sliding one to rest.
         self.fling = None;
         self.end_turn();
@@ -684,8 +783,13 @@ mod tests {
         let t = Theme::light(W, H, PPD);
         let mut app = App::new(Screen::Settings, W, H, PPD);
         let mut c = Canvas::new(W, H);
-        let row = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Toggle(Switch::Vibrate)).expect("on the settings page").rect;
-        let (x, y) = (W as f32 * 0.6, row.y + row.h / 2.0);
+        // The switches the settings page gained put this row below
+        // the fold; bring it into view as a finger would.
+        let (_, y) = spot(&mut app, &f, &i, Action::Toggle(Switch::Vibrate));
+        if y > H as f32 * 0.9 {
+            scroll_to(&mut app, &f, y - H as f32 * 0.8, 0);
+        }
+        let (x, y) = (W as f32 * 0.6, spot(&mut app, &f, &i, Action::Toggle(Switch::Vibrate)).1);
         tap_at(&mut app, &f, &i, Action::Toggle(Switch::Vibrate), 1000);
         assert!(!app.state.vibrate, "the tap worked the switch");
         app.compose(&mut c, &f, &i, "12:00", 1040);

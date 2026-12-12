@@ -23,6 +23,8 @@ members = [
     "crates/skyward-lp",
     "crates/skyward-bootimg",
     "crates/skyward-browser",
+    "crates/skyward-root",
+    "crates/skyward-init-shim",
 ]
 
 [workspace.package]

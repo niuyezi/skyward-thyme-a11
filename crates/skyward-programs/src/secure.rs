@@ -93,12 +93,111 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 /// the recovery carries itself and starts from here.
 const SYSTEM_DIRECTORY_PROGRAM: &str = "/system/bin/hwservicemanager";
 
-/// The key store the recovery's own base carries. Where the phone's system
-/// has only the older kind of key service, this one offers a key service of
-/// the newer kind built on it, and reads back the key blobs that system
-/// wrote in that form. A base that carries none leaves the older kind to be
-/// used as it is.
-const SYSTEM_KEY_STORE: &str = "/system/bin/keystore2";
+/// The key store of the installed system, where Android 12 and later keep
+/// it: the system partition is mounted at `/mnt/system` and keeps its own
+/// files under `system/` there, as the folders of its libraries below say.
+/// Where the phone's vendor has only the older kind of key service, this
+/// one offers a key service of the newer kind built on it, and reads back
+/// the key blobs that system wrote in that form. It is the one to start:
+/// it is of the installed system's own generation, libraries and all, so
+/// no base image has to carry a copy of another generation's.
+const INSTALLED_KEY_STORE: &str = "/mnt/system/system/bin/keystore2";
+
+/// The key store the recovery's own base carries, where it carries one.
+/// It is only a fallback for a system of Android 12 or later whose own
+/// could not be found where it is mounted — an older base image built on
+/// another recovery's ramdisk, which brought its own — and never the one
+/// an Android 11 system is given: that system has no key store of this
+/// kind, its blobs are read through the older key service directly, and
+/// starting a newer generation's store over it would put a compat service
+/// in front of a key service that needs none.
+const BASE_KEY_STORE: &str = "/system/bin/keystore2";
+
+/// Where the key store a recovery starts came from, for the log: the
+/// installed system's own, the base image's as a fallback, or none, where
+/// the older key service is used as it is (or the phone has the newer
+/// kind natively and needs no compat at all).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyStoreSource {
+    Installed,
+    Base,
+    None,
+}
+
+impl KeyStoreSource {
+    /// The word the log names the source by.
+    pub fn said(self) -> &'static str {
+        match self {
+            KeyStoreSource::Installed => "installed",
+            KeyStoreSource::Base => "base",
+            KeyStoreSource::None => "none",
+        }
+    }
+
+    /// The program started, where one is.
+    pub fn path(self) -> Option<&'static str> {
+        match self {
+            KeyStoreSource::Installed => Some(INSTALLED_KEY_STORE),
+            KeyStoreSource::Base => Some(BASE_KEY_STORE),
+            KeyStoreSource::None => None,
+        }
+    }
+
+    /// The folders its libraries are looked for in. The installed system's
+    /// store runs on its own system's libraries — the bootstrap folder,
+    /// the system's, and system_ext's, then the bundle the partitions
+    /// were built against, as [`libraries_of`] gives a program of the
+    /// system partition — so its compat libraries are of its own
+    /// generation. The base image's runs on the folders its loader looks
+    /// in when nothing names it others, which is where it ran before it
+    /// was named any: its own generation's libraries, not the installed
+    /// system's, which may have none of the compat ones it asks for.
+    fn libraries(self, bundle: Option<&Path>) -> Vec<String> {
+        match self {
+            KeyStoreSource::Installed => libraries_of(INSTALLED_KEY_STORE, bundle),
+            KeyStoreSource::Base => BASE_LIBRARIES.iter().map(|l| l.to_string()).collect(),
+            KeyStoreSource::None => Vec::new(),
+        }
+    }
+}
+
+/// The folders the base image's key store finds its libraries in: the ones
+/// Android's loader looks in when nothing names it others.
+const BASE_LIBRARIES: [&str; 3] = ["/system/lib64", "/odm/lib64", "/vendor/lib64"];
+
+/// Which key store to start over a key service of the older kind, from
+/// whether each is there and the installed system's SDK level where it
+/// could be read. The installed system's own is taken wherever it is
+/// there. An Android 11 system (SDK 30 or below) is given none, whatever
+/// either place carries: it has no store of this kind and is read through
+/// the older key service directly. Only a system of Android 12 or later
+/// whose own store was not found falls back to the base image's; where
+/// the SDK level could not be read, that fallback is kept too, as it is
+/// the only compat an Android 12 or 13 system whose store was missed has,
+/// and the source is logged so the log says which was started.
+fn key_store_source_of(installed: bool, base: bool, sdk: Option<u32>) -> KeyStoreSource {
+    if sdk.is_some_and(|sdk| sdk <= 30) {
+        return KeyStoreSource::None;
+    }
+    match (installed, base) {
+        (true, _) => KeyStoreSource::Installed,
+        (false, true) => KeyStoreSource::Base,
+        (false, false) => KeyStoreSource::None,
+    }
+}
+
+/// Where the key store among `steps` came from, by the program they start:
+/// what the log is told before they are done.
+pub fn key_store_source(steps: &[Step]) -> KeyStoreSource {
+    for program in programs(steps) {
+        match program.service.path.as_str() {
+            INSTALLED_KEY_STORE => return KeyStoreSource::Installed,
+            BASE_KEY_STORE => return KeyStoreSource::Base,
+            _ => {}
+        }
+    }
+    KeyStoreSource::None
+}
 
 /// Where that key store keeps its records. The data partition is of no use
 /// to a recovery, so they are kept where they last only while it runs.
@@ -264,20 +363,29 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
     };
     start(&mut out, started(phone, keys, ready_with, registers));
 
-    // The key store starts once the older kind it is built on is up, and
-    // only where the recovery's base carries one: a base without it leaves
-    // the older kind to be used as it is, as before.
-    if keys_kind == Kind::Hidl && Path::new(SYSTEM_KEY_STORE).exists() {
-        let service = Service {
-            path: SYSTEM_KEY_STORE.to_string(),
-            args: vec![KEY_STORE_RECORDS.to_string()],
-            ready_service: Some(KEY_STORE_SERVICE.to_string()),
-            registers: vec![KEY_STORE_COMPAT.to_string()],
-            user: Some("root".to_string()),
-            groups: vec!["keystore".to_string(), "readproc".to_string(), "log".to_string()],
-            ..Default::default()
-        };
-        start(&mut out, Started::from(service));
+    // The key store starts once the older kind it is built on is up. Which
+    // one is probed where it stands: the installed system's own first, the
+    // base image's only as a fallback, and none for an Android 11 system,
+    // whose SDK level the installed system's own properties give. The
+    // compat service it registers is told of before it starts, as the
+    // directory takes a service only where it is told the phone describes
+    // it, whichever store it is.
+    if keys_kind == Kind::Hidl {
+        let sdk = phone.properties.get("ro.build.version.sdk").and_then(|sdk| sdk.trim().parse().ok());
+        let source = key_store_source_of(Path::new(INSTALLED_KEY_STORE).exists(), Path::new(BASE_KEY_STORE).exists(), sdk);
+        if let Some(path) = source.path() {
+            let service = Service {
+                path: path.to_string(),
+                args: vec![KEY_STORE_RECORDS.to_string()],
+                libraries: source.libraries(phone.bundle.as_deref()),
+                ready_service: Some(KEY_STORE_SERVICE.to_string()),
+                registers: vec![KEY_STORE_COMPAT.to_string()],
+                user: Some("root".to_string()),
+                groups: vec!["keystore".to_string(), "readproc".to_string(), "log".to_string()],
+                ..Default::default()
+            };
+            start(&mut out, Started::from(service));
+        }
     }
 
     let ready = |name: String, kind: Kind| match kind {
@@ -511,4 +619,64 @@ fn started(phone: &Phone, program: &Program, ready: Ready, registers: Vec<String
         capabilities: program.capabilities.clone().unwrap_or_default(),
     };
     Started { service, sockets: program.sockets.clone(), environment: program.environment.clone(), anew: false }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_installed_systems_key_store_is_taken_before_the_bases() {
+        assert_eq!(key_store_source_of(true, true, Some(33)), KeyStoreSource::Installed);
+        assert_eq!(key_store_source_of(true, false, Some(32)), KeyStoreSource::Installed);
+        assert_eq!(KeyStoreSource::Installed.path(), Some("/mnt/system/system/bin/keystore2"));
+        assert_eq!(KeyStoreSource::Installed.said(), "installed");
+    }
+
+    #[test]
+    fn an_android_11_system_is_given_no_key_store() {
+        // Whatever either place carries: A11 has no store of this kind,
+        // and a base image of a newer generation must not put its compat
+        // in front of the older key service A11 is read through directly.
+        assert_eq!(key_store_source_of(false, true, Some(30)), KeyStoreSource::None);
+        assert_eq!(key_store_source_of(true, true, Some(30)), KeyStoreSource::None);
+        assert_eq!(key_store_source_of(false, false, Some(30)), KeyStoreSource::None);
+        assert_eq!(KeyStoreSource::None.path(), None);
+        assert_eq!(KeyStoreSource::None.said(), "none");
+    }
+
+    #[test]
+    fn the_bases_key_store_is_only_a_fallback() {
+        assert_eq!(key_store_source_of(false, true, Some(31)), KeyStoreSource::Base);
+        assert_eq!(key_store_source_of(false, true, Some(33)), KeyStoreSource::Base);
+        // The SDK level unread, the fallback is kept: it is the only
+        // compat an A12/A13 system whose own store was missed has.
+        assert_eq!(key_store_source_of(false, true, None), KeyStoreSource::Base);
+        assert_eq!(key_store_source_of(false, false, Some(33)), KeyStoreSource::None);
+        assert_eq!(key_store_source_of(false, false, None), KeyStoreSource::None);
+        assert_eq!(KeyStoreSource::Base.path(), Some("/system/bin/keystore2"));
+        assert_eq!(KeyStoreSource::Base.said(), "base");
+    }
+
+    #[test]
+    fn each_key_store_runs_on_its_own_generations_libraries() {
+        let bundle = Path::new("/apex/com.android.vndk.v30/lib64");
+        assert_eq!(
+            KeyStoreSource::Installed.libraries(Some(bundle)),
+            ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64", "/apex/com.android.vndk.v30/lib64"],
+            "the installed system's store on the installed system's libraries, bundle after them"
+        );
+        assert_eq!(KeyStoreSource::Installed.libraries(None), SYSTEM_LIBRARIES);
+        assert_eq!(KeyStoreSource::Base.libraries(Some(bundle)), BASE_LIBRARIES, "the base's store on the base's own folders, not the installed system's");
+        assert!(KeyStoreSource::None.libraries(Some(bundle)).is_empty());
+    }
+
+    #[test]
+    fn the_source_is_read_back_from_the_steps() {
+        let step = |path: &str| Step::Start(Box::new(Started::from(Service { path: path.to_string(), ..Default::default() })));
+        assert_eq!(key_store_source(&[step("/vendor/bin/hw/android.hardware.keymaster@4.0-service-qti"), step(INSTALLED_KEY_STORE)]), KeyStoreSource::Installed);
+        assert_eq!(key_store_source(&[step(BASE_KEY_STORE)]), KeyStoreSource::Base);
+        assert_eq!(key_store_source(&[step("/vendor/bin/hw/android.hardware.keymaster@4.0-service-qti")]), KeyStoreSource::None);
+        assert_eq!(key_store_source(&[]), KeyStoreSource::None);
+    }
 }

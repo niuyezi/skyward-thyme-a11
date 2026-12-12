@@ -422,6 +422,11 @@ ip_address = "Adres IP"
 subnet_mask = "Maska podsieci"
 router = "Router"
 forget = "Zapomnij sieć"
+disconnect = "Rozłącz"
+saved = "Zapisana"
+out_of_range = "Poza zasięgiem"
+saved_networks = "Zapisane sieci"
+hidden_network = "Ukryta sieć"
 generation = "Wi-Fi {n}"
 off = "Wyłączone"
 turning_on = "Włączanie"
@@ -429,6 +434,11 @@ connecting = "Łączenie"
 not_connected = "Nie połączono"
 needs_login = "Ta sieć wymaga zalogowania się w przeglądarce, zanim da dostęp do internetu, a Skyward nie ma przeglądarki, w której można się zalogować. Użyj sieci, która nie wymaga logowania, na przykład hotspotu z telefonu."
 offline = "Ta sieć nie ma dostępu do internetu: {why}"
+auto_connect = "Połącz przy starcie"
+auto_connect_note = "Z zapisanym hasłem łączy się przy starcie z najsilniejszą zapamiętaną siecią."
+remember = "Zapamiętaj hasło"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "Doskonała"
@@ -575,6 +585,8 @@ merge = "Przesuń, aby scalić"
 fix = "Przesuń, aby naprawić"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "Przesuń, aby wyłączyć wszystkie"
+install_module = "Przesuń, aby zainstalować"
 
 [page]
 home = "Ekran główny"
@@ -606,7 +618,18 @@ filesystems = "Systemy plików"
 
 browser = "Przeglądarka"
 browser_downloads = "Pobrane"
+root_modules = "Moduły"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Wibracje są niedostępne"
+brightness = "Nie można zmienić jasności"
+settings = "Nie odczytano ustawień"
+details = "Nie odczytano informacji o tym telefonie"
+why = "Powód podaje log"
 
 [skyward_update]
 updating = "Aktualizowanie"
@@ -633,6 +656,10 @@ light_mode = "Tryb jasny"
 dark_mode = "Tryb ciemny"
 brightness = "Jasność"
 screen_brightness = "Jasność ekranu"
+double_tap_sleep = "Podwójne stuknięcie, aby wyłączyć"
+double_tap_sleep_note = "Stuknij dwukrotnie puste miejsce, aby wyłączyć ekran."
+double_tap_wake = "Podwójne stuknięcie, aby włączyć"
+double_tap_wake_note = "Stuknij dwukrotnie ciemny ekran, aby go włączyć. Panel dotykowy pozostaje aktywny i zużywa więcej energii."
 vibration = "Wibracje"
 touch_vibration = "Wibracje przy dotyku"
 vibration_intensity = "Siła wibracji"
@@ -641,6 +668,17 @@ file_transfer = "Przesyłanie plików"
 file_transfer_note = "Gdy włączone, komputer może zarządzać plikami w pamięci wewnętrznej, o ile jest ona odszyfrowana."
 debugging = "Debugowanie"
 about = "Informacje"
+security = "Bezpieczeństwo"
+forget_lock = "Usuń zapisane hasło"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "Zapisane hasło zostało usunięte"
+no_lock = "Brak zapisanego hasła"
+forget_wifi = "Usuń zapisane sieci Wi-Fi"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "Zapisane sieci Wi-Fi zostały usunięte"
+no_wifi = "Brak zapisanych sieci Wi-Fi"
 
 [reboot]
 to = "Restart do"
@@ -698,6 +736,12 @@ to_see_files = "Odszyfruj, aby zobaczyć pliki telefonu"
 wrong_credential = "To nie jest hasło blokady ekranu"
 key_service_gone = "Usługa kluczy nie odpowiada; spróbuj ponownie za chwilę"
 key_refused = "Usługa kluczy odrzuciła żądanie; spróbuj ponownie za chwilę"
+remember = "Zapamiętaj hasło"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "Zapisane hasło nie zadziałało i zostało usunięte"
 
 [install]
 current_system = "Bieżący system"
@@ -872,9 +916,25 @@ everything = "Wszystko"
 stays = "System i zainstalowane aktualizacje pozostają. Potem telefon trzeba skonfigurować od nowa."
 note = "Czyszczenie danych aplikacji lub pamięci podręcznej aplikacji wymaga wcześniejszego odszyfrowania partycji data. Wyczyszczonych danych nie da się odzyskać."
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "Zachowaj kopie zapasowe"
+
+[wipe.backups_go]
+one = "{n} kopia zapasowa w pamięci wewnętrznej ({size}) też zostanie usunięta. Aby ją zachować, skopiuj najpierw Skyward/backups na komputer lub dysk USB."
+few = "{n} kopie zapasowe w pamięci wewnętrznej ({size}) też zostaną usunięte. Aby je zachować, skopiuj najpierw Skyward/backups na komputer lub dysk USB."
+many = "{n} kopii zapasowych w pamięci wewnętrznej ({size}) też zostanie usuniętych. Aby je zachować, skopiuj najpierw Skyward/backups na komputer lub dysk USB."
+other = "{n} kopii zapasowej w pamięci wewnętrznej ({size}) też zostanie usunięte. Aby je zachować, skopiuj najpierw Skyward/backups na komputer lub dysk USB."
+
+[wipe.backups_kept]
+one = "{n} kopia zapasowa w Skyward/backups, {size}"
+few = "{n} kopie zapasowe w Skyward/backups, {size}"
+many = "{n} kopii zapasowych w Skyward/backups, {size}"
+other = "{n} kopii zapasowej w Skyward/backups, {size}"
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de oraz Android/data i Android/media w pamięci wewnętrznej. Aplikacje wracają do stanu jak po pierwszej instalacji"
-media = "/data/media: zdjęcia, filmy i pliki z /sdcard"
+media = "/data/media: zdjęcia, filmy i pliki z /sdcard, w tym kopie zapasowe w Skyward/backups"
+media_keeping = "/data/media: zdjęcia, filmy i pliki z /sdcard, oprócz Skyward/backups"
 app_caches = "cache i code_cache w danych każdej aplikacji oraz cache w Android/data. Aplikacje tworzą je ponownie w miarę potrzeb"
 system_caches = "/data/system/package_cache, /data/resource-cache i /data/cache, tworzone ponownie przy następnym uruchomieniu"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache i /data/ota, kompilowane ponownie przy następnym uruchomieniu, które potrwa wtedy dłużej"
@@ -932,6 +992,8 @@ license = "licencje licencja"
 fonts = "czcionki czcionka interfejsu"
 
 browser = "przegladarka web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "Zawartość"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta i recovery"
@@ -951,6 +1013,24 @@ verify = "Zweryfikuj po zakończeniu"
 verify_note = "Sprawdza kompletność plików kopii"
 note = "Kopie zapasowe trafiają do folderu Skyward/backups i są nazywane czasem rozpoczęcia."
 
+[backup.left_out]
+title = "Pominięto w tej kopii zapasowej"
+no_key = "Szyfrowane na nowo przy każdym starcie"
+changed = "Zmienione w trakcie tworzenia kopii"
+failed = "Nie udało się odczytać"
+
+[backup.left_out.more]
+one = "i jeszcze {n}"
+few = "i jeszcze {n}"
+many = "i jeszcze {n}"
+other = "i jeszcze {n}"
+
+[backup.left_out.note]
+one = "W tej kopii zapasowej pominięto {n} element, a przywracanie pozostawia go na tym telefonie bez zmian. Wymienia go plik backup.toml w folderze kopii."
+few = "W tej kopii zapasowej pominięto {n} elementy, a przywracanie pozostawia je na tym telefonie bez zmian. Wszystkie wymienia plik backup.toml w folderze kopii."
+many = "W tej kopii zapasowej pominięto {n} elementów, a przywracanie pozostawia je na tym telefonie bez zmian. Wszystkie wymienia plik backup.toml w folderze kopii."
+other = "W tej kopii zapasowej pominięto {n} elementu, a przywracanie pozostawia je na tym telefonie bez zmian. Wszystkie wymienia plik backup.toml w folderze kopii."
+
 [restore]
 backups = "Kopie zapasowe"
 none = "Brak kopii zapasowych"
@@ -965,6 +1045,7 @@ overwrites = "Przywracanie nadpisuje kopią zapasową obecną zawartość wybran
 data_note = "Partycja data odzyskuje aplikacje i ich dane, konta i ustawienia, razem z folderem Android w pamięci wewnętrznej, a twoje pliki w pamięci wewnętrznej, blokada ekranu i odciski palców pozostają bez zmian. Jeśli po utworzeniu kopii partycja data została utworzona na nowo, jak przy przywróceniu ustawień fabrycznych, w niektórych aplikacjach trzeba będzie zalogować się ponownie."
 media_note = "Pamięć wewnętrzna odzyskuje pliki z kopii zapasowej: pliki o tych samych nazwach są zastępowane, a pozostałe zostają bez zmian."
 other_version = "Ta kopia zapasowa pochodzi z wersji {was}, a na tym telefonie działa {now}. Przywrócenie tylko partycji rozruchowych albo tylko systemowych może uniemożliwić uruchomienie telefonu."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Usuń kopię zapasową"
 ask_delete = "Usunąć tę kopię zapasową? Nie da się jej odzyskać."
 
@@ -1305,6 +1386,10 @@ name_slash = "Nazwa nie może zawierać „/”"
 name_taken = "Ten folder zawiera już „{name}”"
 renamed = "Zmieniono nazwę"
 made = "Utworzono"
+new_file_read_only = "To miejsce jest tylko do odczytu, nie można tu utworzyć pliku"
+new_folder_read_only = "To miejsce jest tylko do odczytu, nie można tu utworzyć folderu"
+new_file_failed = "Nie udało się utworzyć pliku: {why}"
+new_folder_failed = "Nie udało się utworzyć folderu: {why}"
 inside_itself = "Nie można umieścić „{name}” w nim samym"
 already_there = "„{name}” już jest w tym folderze"
 copied = "Skopiowano"
@@ -1419,3 +1504,39 @@ download_state_cancelled = "Anulowano"
 [lock]
 hint = "Przesuń, aby odblokować"
 slide = "Przesuń"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Odczyt modułów…"
+unreadable = "Nie można odczytać modułów"
+no_root = "Brak rozwiązania root"
+no_root_note = "W systemie nie ma rozwiązania root, które udostępnia moduły: najpierw zainstaluj Magisk, KernelSU lub APatch."
+none = "Brak modułów"
+left_out = "Wyłączony"
+to_remove = "Do usunięcia"
+disable_all_note = "Gdy moduł nie pozwala systemowi wystartować: wszystkie moduły zostają na miejscu i znów działają po włączeniu."
+removed = "Usuń"
+install = "Zainstaluj moduł"
+choose_in_storage = "Wybierz moduł z pamięci wewnętrznej"
+choose_on_usb_drive = "Wybierz moduł z dysku USB"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Rozpakowywanie modułu"
+installed = "Moduł zainstalowany"
+failed = "Nie udało się zainstalować modułu"
+
+[root_modules.count]
+one = "{n} moduł"
+few = "{n} moduły"
+many = "{n} modułów"
+other = "{n} modułu"

@@ -519,6 +519,7 @@ mod tests {
             ("boot.img", FileType::DiskImage),
             ("OTA_ishtar.ZIP", FileType::Archive),
             ("rootfs.tar.gz", FileType::Archive),
+            ("boot.img.lz4", FileType::Archive),
             ("IMG_0001.HEIC", FileType::Picture),
             ("clip.mkv", FileType::Video),
             ("track.flac", FileType::Audio),
@@ -534,7 +535,7 @@ mod tests {
         for (name, kind) in typed {
             assert_eq!(file_type(name), kind, "{name}");
         }
-        for name in ["boot.img.lz4", ".bashrc", "toybox", "notes."] {
+        for name in [".bashrc", "toybox", "notes."] {
             assert_eq!(file_type(name), FileType::Other, "{name}");
         }
     }

@@ -211,11 +211,21 @@ probe = "http://connect.rom.miui.com/generate_204"
 [update]
 server = "https://update.miui.com/updates/miotaV3.php"
 
-# This phone's recovery runs from its boot partition: Android 11 packs the
-# recovery into the boot image's ramdisk rather than a partition of its own,
-# and the image this is built on is that boot image, not a stock recovery.
-# `skyward-pack recovery --as-boot --partition boot` builds it, and the
-# configuration names no stock build for it to be taken out of a package.
+# This phone's recovery runs from its boot partition: the recovery is in
+# the boot image's ramdisk rather than a partition of its own, and there
+# is no init_boot; no vendor_boot partition is assumed either, whatever
+# other thyme builds pack into. The image this is built on is the stock
+# boot image, and the stock leg of the build packs it
+# `--as-boot --as-recovery --tight --partition boot` — a temporary
+# `fastboot boot` image on the stock base, marked `skyward.tempboot=1`,
+# until a first-stage shim makes the permanent stock form; the legacy
+# TWRP-base leg is the fallback beside it. No [stock] build is named
+# yet: one is written only once a full package and the SHA-256 of its
+# boot partition have been verified, and then it reads
+# `partition = "boot"` with `group = "a11-13"` for the generations this
+# build serves (later groups get a profile and a leg of their own, not
+# a stretched claim here). Until then the stock boot image is pinned,
+# and hard-checked, in the workflow; see docs/BASELINE-thyme.md.
 
 # The motor is an Awinic aw8697, which takes its commands as force-feedback
 # effects on its input device and says its resonant frequency in f0_value,

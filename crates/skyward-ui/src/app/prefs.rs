@@ -38,8 +38,20 @@ pub enum Switch {
     Wlan,
     /// Show the password typed rather than a dot for each character.
     ShowPassword,
+    /// Keep the Wi-Fi password typed now for the starts to come.
+    RememberWifi,
+    /// Join a kept Wi-Fi network as the recovery starts.
+    AutoWifi,
+    /// The network being added by hand hides its name.
+    HiddenNetwork,
+    /// A double tap on a blank part of the page turns the panel off.
+    DoubleTapSleep,
+    /// A double tap on the dark panel lights it again.
+    DoubleTapWake,
     /// Keep the time zone the installed system is set to.
     SystemTimeZone,
+    /// Leave the backups in internal storage when it is wiped.
+    KeepBackups,
 }
 
 /// How long the screen stays on with nothing touched, in milliseconds, in

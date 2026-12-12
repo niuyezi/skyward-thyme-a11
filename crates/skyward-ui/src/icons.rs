@@ -65,6 +65,8 @@ pub enum Icon {
     Battery,
     /// Two phones, the one behind showing round the one in front.
     Systems,
+    /// A chip: its body, a pin out of each side, and the core in it.
+    Module,
 }
 
 /// The stock icons' box: every outline here is laid out in it.
@@ -346,6 +348,26 @@ const SYSTEMS: &[Part] = &[
     cut(Shape::Line("M14.4,20.2H18", 1.3)),
 ];
 
+/// A chip: a body with three pins out of each side, and the core in it, as
+/// a module sits in the system it is served over.
+const MODULE: &[Part] = &[
+    add(Shape::Line("M9.6,8.4H18.4A1.2,1.2 0 0 1 19.6,9.6V18.4A1.2,1.2 0 0 1 18.4,19.6H9.6A1.2,1.2 0 0 1 8.4,18.4V9.6A1.2,1.2 0 0 1 9.6,8.4Z", 1.7)),
+    add(Shape::Fill("M12.7,12H15.3A0.7,0.7 0 0 1 16,12.7V15.3A0.7,0.7 0 0 1 15.3,16H12.7A0.7,0.7 0 0 1 12,15.3V12.7A0.7,0.7 0 0 1 12.7,12Z")),
+    add(Shape::Line("M11.8,5.4V8.3", 1.5)),
+    add(Shape::Line("M14,5.4V8.3", 1.5)),
+    add(Shape::Line("M16.2,5.4V8.3", 1.5)),
+    add(Shape::Line("M11.8,19.7V22.6", 1.5)),
+    add(Shape::Line("M14,19.7V22.6", 1.5)),
+    add(Shape::Line("M16.2,19.7V22.6", 1.5)),
+    add(Shape::Line("M5.4,11.8H8.3", 1.5)),
+    add(Shape::Line("M5.4,14H8.3", 1.5)),
+    add(Shape::Line("M5.4,16.2H8.3", 1.5)),
+    add(Shape::Line("M19.7,11.8H22.6", 1.5)),
+    add(Shape::Line("M19.7,14H22.6", 1.5)),
+    add(Shape::Line("M19.7,16.2H22.6", 1.5)),
+];
+
+
 /// What `icon`'s glyph is drawn from, and at what share of its size.
 fn outline(icon: Icon) -> (&'static [Part], f32) {
     match icon {
@@ -371,6 +393,7 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Wlan => (WLAN, 1.0),
         Icon::Battery => (BATTERY, 1.0),
         Icon::Systems => (SYSTEMS, 1.0),
+        Icon::Module => (MODULE, 1.0),
     }
 }
 
@@ -500,7 +523,7 @@ fn path(d: &str) -> tiny_skia::Path {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 22] = [
+    const ALL: [Icon; 23] = [
         Icon::Install,
         Icon::Backup,
         Icon::Restore,
@@ -523,6 +546,7 @@ mod tests {
         Icon::Wlan,
         Icon::Battery,
         Icon::Systems,
+        Icon::Module,
     ];
 
     /// Pixels a unit of the box takes in these tests.

@@ -84,6 +84,7 @@ impl App {
         // the home page, just as Not now is: a user who does not decrypt can
         // still use what does not need the data partition.
         if self.stack.len() <= 1 && self.screen() == Screen::Decrypt {
+            self.state.decrypt_after = None;
             self.skip_decrypt();
             return fx;
         }
@@ -96,6 +97,25 @@ impl App {
         }
         let left = self.screen();
         match left {
+            // Backing out of the decrypt page puts down the page it was
+            // to lead on to.
+            Screen::Decrypt => self.state.decrypt_after = None,
+            // Going back while a module is unpacked stops it, and the
+            // page stays until nothing is left behind; ended, the job
+            // is put down with the page.
+            Screen::ModuleInstall => {
+                if let Some(job) = self.state.module_job.as_mut() {
+                    if job.stage.running() {
+                        if !job.stopping {
+                            job.stopping = true;
+                            fx.push(Effect::StopModuleInstall);
+                        }
+                        self.refresh();
+                        return fx;
+                    }
+                    self.state.module_job = None;
+                }
+            }
             Screen::Mount => self.state.mount_failure = None,
             // Leaving the browser stops it, and what it has under way.
             Screen::Browser => {
@@ -296,6 +316,10 @@ impl App {
                 }
             }
             Screen::Restore => vec![self.find_backups()],
+            // The home page's row counts the modules once the owner's
+            // files are open; the modules page reads them as it opens.
+            Screen::Home if self.state.modules_reachable() && self.state.modules.is_none() => vec![Effect::ReadModules],
+            Screen::Modules => vec![Effect::ReadModules],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],
             Screen::Search => {

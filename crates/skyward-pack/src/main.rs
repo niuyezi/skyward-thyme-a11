@@ -87,10 +87,25 @@ enum Cmd {
         /// do, takes `boot`.
         #[arg(long, default_value = "recovery")]
         partition: String,
-        /// Build on a boot partition's image rather than a recovery's: the
-        /// same ramdisk also starts the installed system, so the property
-        /// file is left as the phone's build wrote it and none of the
-        /// recovery's own properties are added.
+        /// Build on a boot partition's image rather than a recovery
+        /// partition's: the same ramdisk also starts the installed
+        /// system, and the property policy is the one that keeps the
+        /// recovery's properties out of that start. The recovery's own
+        /// properties (`ro.secure=0` and its kin) go in the ramdisk's
+        /// `prop.default` alone, the one file only a recovery start
+        /// reads: a system start switches root to
+        /// `first_stage_ramdisk` before any property is loaded and takes
+        /// its properties from the system's own partitions, so nothing
+        /// written here reaches it — provided the first stage is still
+        /// there to switch to. This switch therefore refuses a ramdisk
+        /// with no first stage (unless `--as-recovery` is making a
+        /// temporary image of it), a partition other than `boot`, and
+        /// the legacy third-party base, whose ramdisk has no first
+        /// stage and whose property file is its own. A stock boot image
+        /// packed for the `boot` partition without this switch is
+        /// refused too: which policy its properties follow is said, not
+        /// assumed. The build-version lines are left out either way,
+        /// for the recovery to fill in from the installed system.
         #[arg(long)]
         as_boot: bool,
         /// A command line for the image's header, which the bootloader adds
@@ -105,9 +120,35 @@ enum Cmd {
         /// init reads the ramdisk as the recovery's own and runs the
         /// recovery whatever the bootloader was asked for. The phone then
         /// starts into the recovery every time, and the system is only
-        /// reachable from it.
+        /// reachable from it, so an image built this way is a temporary
+        /// one and nothing else: it must be `--tight`, it may not
+        /// `--embed` the environment a permanent install is made from,
+        /// and it is marked `skyward.tempboot=1` in its header — added
+        /// here when the command line given does not carry it — so the
+        /// recovery knows the start is from memory. Flashing it would
+        /// leave a phone that only ever starts into the recovery; the
+        /// permanent form keeps the first stage and tells the starts
+        /// apart with `--init-shim` instead.
         #[arg(long)]
         as_recovery: bool,
+        /// A first-stage shim to stand where the ramdisk's `init` stands:
+        /// a static aarch64 program that reads the start — the
+        /// `skyward.tempboot` word, a recovery request in misc, the
+        /// bootloader's own marks — and hands over to the stock
+        /// `system/bin/init`, hiding `first_stage_ramdisk` first when
+        /// the start is the recovery's, so stock init runs the recovery
+        /// whatever `androidboot.force_normal_boot` says, and running it
+        /// untouched, first stage and all, when the start is the
+        /// system's. The stock init stays where it is; only the link
+        /// naming it gives way. This is the permanent form of
+        /// `--as-recovery` on a stock base, and it asks for `--as-boot`
+        /// and a first stage to hide or keep. The packer checks the
+        /// program is a static aarch64 ELF — it runs before any library
+        /// is there to load — and nothing more: what the shim decides,
+        /// and whether the phone's bootloader marks a recovery start
+        /// the way it expects, is proven on the phone, not here.
+        #[arg(long)]
+        init_shim: Option<PathBuf>,
         /// Carry this recovery's own ramdisk inside the one built, gzipped,
         /// so that a start from memory can make itself permanent from
         /// inside: the recovery reads the phone's own boot image, puts this
@@ -126,32 +167,40 @@ enum Cmd {
         /// `fastboot boot` both take it as they are.
         #[arg(long)]
         tight: bool,
-        /// Build on a third-party recovery's own init and userspace rather
-        /// than the stock boot image's, taking the ramdisk from the image
-        /// named here and replacing only its recovery program with Skyward
-        /// and adding Skyward's own files. This is how a phone whose
-        /// bootloader and stock init hand a flashed or booted image to the
-        /// installed system instead of the recovery, as Xiaomi's does on
-        /// thyme, comes up in Skyward from `fastboot boot` with no key
-        /// held and no misc write: the third-party init the base carries
-        /// already tells a recovery start from a system start the way the
-        /// bootloader's own flags ask. `--stock` is then unused.
+        /// LEGACY, kept as the fallback until the stock base is proven
+        /// on the phone: build on a third-party recovery's own init and
+        /// userspace rather than the stock boot image's, taking the
+        /// ramdisk from the image named here and replacing only its
+        /// recovery program with Skyward and adding Skyward's own files.
+        /// The third-party init already tells a recovery start from a
+        /// system start on a phone whose bootloader hands every start to
+        /// the system, as Xiaomi's does on thyme, which is the one thing
+        /// the stock base still owes a shim for. The direction is the
+        /// stock firmware as the base and the third-party recovery as a
+        /// reference only; this leg is deleted once the stock leg has
+        /// passed on the phone, and nothing new is built on it.
+        /// `--stock` still gives the kernel, the partition's size, the
+        /// rollback index and the ramdisk the environment is told apart
+        /// from.
         #[arg(long)]
         twrp_base: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
     },
     /// Print the stock build a device's recovery is made on, as lines of
-    /// name=value: its version, where its full update package is, and the
-    /// SHA-256 of the recovery partition in that package. Given somewhere
-    /// to write it, also take that partition out of the package on its
-    /// server, reading only what the partition takes, and write it there
-    /// once its SHA-256 is that one.
+    /// name=value: its version, where its full update package is, the
+    /// partition taken out of that package — the recovery's own, or the
+    /// boot partition on a phone whose recovery runs from its ramdisk —
+    /// that partition's SHA-256, and the Android generation group the
+    /// build serves. Given somewhere to write it, also take that
+    /// partition out of the package on its server, reading only what
+    /// the partition takes, and write it there once its SHA-256 is that
+    /// one.
     Stock {
         /// The device configuration, devices/<codename>.toml.
         #[arg(long)]
         config: PathBuf,
-        /// Where to write the stock recovery image.
+        /// Where to write the stock partition image.
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -196,7 +245,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, config, font, mono, mono_license, magisk, kpatch, kpatch_tools, partition, as_boot: _, cmdline, as_recovery, embed, tight, twrp_base, out } => {
+        Cmd::Recovery { stock, binary, config, font, mono, mono_license, magisk, kpatch, kpatch_tools, partition, as_boot, cmdline, as_recovery, init_shim, embed, tight, twrp_base, out } => {
             // The image whose ramdisk is the base: a third-party recovery's
             // own when one is named, the stock boot image otherwise.
             let base = twrp_base.as_ref().unwrap_or(&stock);
@@ -222,6 +271,14 @@ fn main() -> Result<()> {
             {
                 anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
             }
+            // Which shape of image this is — a recovery partition's own,
+            // a boot partition's shared with the system, a temporary
+            // start from memory, the legacy third-party base — is settled
+            // before anything is changed, and a shape that cannot do what
+            // it claims is refused rather than packed anyway.
+            let mode = Mode { as_boot, as_recovery, shim: init_shim.is_some(), legacy_base: twrp_base.is_some(), embed: embed.is_some(), tight };
+            mode.check(&partition, rd.find(paths::FIRST_STAGE).is_some() || rd.entries.iter().any(|e| e.name.starts_with("first_stage_ramdisk/")))?;
+            let cmdline = effective_cmdline(cmdline.as_deref(), &mode)?;
             // A third-party base brings its own USB setup, whose rules bind
             // the port to the kernel's MTP function that no one here serves
             // and start a vibrator HAL whose haptics this recovery does not
@@ -294,57 +351,51 @@ fn main() -> Result<()> {
             // what makes this image come up in the recovery by itself,
             // with no request in misc for the bootloader to read, as a
             // recovery image built for a partition of its own does.
+            if let Some(shim) = &init_shim {
+                // The stock init stays at system/bin/init for the shim to
+                // hand over to; the link that named it gives way to the
+                // shim itself, a plain file a permanent install's
+                // difference can carry.
+                ensure!(rd.find(paths::STOCK_INIT).is_some(), "the ramdisk holds no {}, for a shim to hand over to", paths::STOCK_INIT);
+                let program = read(shim)?;
+                check_shim(&program).with_context(|| format!("{} is not a shim this ramdisk can start", shim.display()))?;
+                if rd.find(paths::INIT).is_some() {
+                    rd.remove_tree(paths::INIT)?;
+                }
+                rd.add(paths::INIT, 0o755, program)?;
+            }
             if as_recovery {
-                rd.remove_tree(FIRST_STAGE)?;
+                rd.remove_tree(paths::FIRST_STAGE)?;
             }
-            // On an unlocked device adbd keeps root when ro.secure is 0 and
-            // lets any computer in without authorization when ro.adb.secure is
-            // 0; init lets a later line of a property file override an earlier
-            // one. update_engine refuses a package built before the recovery
-            // itself unless both of the last two are set; the recovery checks
-            // packages against the installed system instead.
+            // The property file, and only it: see `prop_default` for the
+            // policy. On a stock base it is written whole — build
+            // version out, the recovery's own properties in, each once.
+            // The legacy base's file is its own build's, written for a
+            // recovery that keeps this root, so only the lines that name
+            // this recovery are made this recovery's there.
             //
-            // A boot partition's ramdisk starts the installed system too, but
-            // the system never reads this file: first-stage init switches
-            // root to first_stage_ramdisk before any property is loaded, and
-            // the properties the system runs with come from the system's own
-            // partitions. Only the recovery, which keeps this root, reads
-            // what is written here.
-            //
-            // A third-party base already carries these properties, written
-            // by its own build for a recovery that keeps this root, so the
-            // file is left as it is there and the device's own line is not
-            // written.
-            if twrp_base.is_none() {
-                let stock_props = &rd
-                    .find(paths::PROP_DEFAULT)
-                    .with_context(|| format!("{} is not in the ramdisk", paths::PROP_DEFAULT))?
-                    .data;
-                let mut props = without(stock_props, &BUILD_VERSION);
-                props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
-                rd.replace(paths::PROP_DEFAULT, props)?;
-            }
-            // A recovery is told apart from a running system by what it says
-            // of itself, and the flashing toolboxes people use ask the phone
-            // what it is before they offer to flash it: they read the
-            // properties a third-party recovery has always written for
-            // itself, and a phone that answers none of them is shown as one
-            // the toolbox cannot place. The names are that recovery's own, so
-            // a toolbox that knows it reads this recovery as a recovery too;
-            // the version is this recovery's own, so nothing claims to be a
-            // build it is not.
+            // A boot partition's ramdisk starts the installed system
+            // too, but the system never reads this file: first-stage
+            // init switches root to first_stage_ramdisk before any
+            // property is loaded, and the properties the system runs
+            // with come from the system's own partitions. Only the
+            // recovery, which keeps this root, reads what is written
+            // here. That is the whole of why a permanent image may carry
+            // ro.secure=0 without the system coming up debuggable, and
+            // `--as-boot` is what holds the packer to the conditions it
+            // rests on: a first stage still there to switch to, and
+            // nothing under it touched. A shim, when one is packed,
+            // keeps the same bargain from the other side: a system
+            // start is handed to the stock init with the first stage
+            // exactly as the stock image holds it.
             let codename = skyward_config::DeviceConfig::load(&config)?.device.codename.clone();
-            let mut named = rd
+            let held = rd
                 .find(paths::PROP_DEFAULT)
                 .with_context(|| format!("{} is not in the ramdisk", paths::PROP_DEFAULT))?
                 .data
-                .to_vec();
-            let told = format!(
-                "\nro.twrp.version={}\nro.twrp.device.name={codename}\nro.twrp.boot=1\n",
-                env!("CARGO_PKG_VERSION")
-            );
-            named.extend_from_slice(told.as_bytes());
-            rd.replace(paths::PROP_DEFAULT, named)?;
+                .clone();
+            let props = prop_default(&held, &codename, env!("CARGO_PKG_VERSION"), twrp_base.is_some());
+            rd.replace(paths::PROP_DEFAULT, props)?;
             // The MTP rules go where init reads a rule file without being
             // told: `/system/etc/init/` is the folder init scans itself,
             // beside the base's own `vold.rc` and `logd.rc` there, so the
@@ -436,9 +487,16 @@ fn main() -> Result<()> {
         }
         Cmd::Stock { config, out } => {
             let stock = skyward_config::DeviceConfig::load(&config)?.stock.with_context(|| format!("{} names no stock build", config.display()))?;
-            println!("version={}\npackage={}\nrecovery={}", stock.version, stock.package, stock.recovery);
+            println!(
+                "version={}\npackage={}\npartition={}\nsha256={}\ngroup={}",
+                stock.version,
+                stock.package,
+                stock.partition,
+                stock.sha256,
+                stock.group.as_deref().unwrap_or_default()
+            );
             match out {
-                Some(out) => take_stock_recovery(&stock, &out),
+                Some(out) => take_stock_partition(&stock, &out),
                 None => Ok(()),
             }
         }
@@ -450,25 +508,18 @@ fn main() -> Result<()> {
     }
 }
 
-/// The partition a recovery is made on, as a full update package names it.
-const RECOVERY: &str = "recovery";
-
-/// The folder init looks for to tell a start of the installed system from a
-/// start of the recovery: where it is, the ramdisk is the system's first
-/// stage and init lays the system out; where it is not, init reads the
-/// ramdisk as the recovery's own.
-const FIRST_STAGE: &str = "first_stage_ramdisk";
-
-/// Take the recovery partition out of the stock build's full update package
-/// on its server, reading only what that partition takes of it, and write it
-/// to `out` once its SHA-256 is the one the configuration names.
-fn take_stock_recovery(stock: &skyward_config::Stock, out: &Path) -> Result<()> {
+/// Take the partition the configuration names out of the stock build's
+/// full update package on its server, reading only what that partition
+/// takes of it, and write it to `out` once its SHA-256 is the one the
+/// configuration names.
+fn take_stock_partition(stock: &skyward_config::Stock, out: &Path) -> Result<()> {
+    let partition = stock.partition.as_str();
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     // Taken out beside where it goes, so it is moved there whole.
     let work = tempfile::Builder::new().prefix(".stock").tempdir_in(parent).with_context(|| format!("make a folder in {}", parent.display()))?;
     let payload = unpayload::Payload::open_url(&stock.package).with_context(|| format!("open {}", stock.package))?;
-    let options = unpayload::ExtractOptions { output_dir: work.path().to_path_buf(), partitions: vec![RECOVERY.into()], ..Default::default() };
+    let options = unpayload::ExtractOptions { output_dir: work.path().to_path_buf(), partitions: vec![partition.into()], ..Default::default() };
     let report = |event: unpayload::Event<'_>| match event {
         unpayload::Event::Started { partitions } => {
             for (name, bytes) in partitions {
@@ -478,10 +529,10 @@ fn take_stock_recovery(stock: &skyward_config::Stock, out: &Path) -> Result<()> 
         unpayload::Event::Extracted(image) => println!("took {} out: {} bytes", image.partition, image.size),
         unpayload::Event::Progress { .. } => {}
     };
-    let taken = payload.extract(&options, &report).with_context(|| format!("take {RECOVERY} out of {}", stock.package))?;
-    let image = taken.iter().find(|i| i.partition == RECOVERY).with_context(|| format!("{} holds no {RECOVERY} partition", stock.package))?;
+    let taken = payload.extract(&options, &report).with_context(|| format!("take {partition} out of {}", stock.package))?;
+    let image = taken.iter().find(|i| i.partition == partition).with_context(|| format!("{} holds no {partition} partition", stock.package))?;
     let sum = hex::encode(image.sha256.as_deref().context("the package's own sum of the image was not checked")?);
-    ensure!(sum == stock.recovery, "the {RECOVERY} partition in {} has the SHA-256 {sum}, where the configuration names {}", stock.package, stock.recovery);
+    ensure!(sum == stock.sha256, "the {partition} partition in {} has the SHA-256 {sum}, where the configuration names {}", stock.package, stock.sha256);
     std::fs::rename(&image.path, out).with_context(|| format!("move {} to {}", image.path.display(), out.display()))?;
     println!("wrote {} ({} bytes), its SHA-256 the one the configuration names", out.display(), image.size);
     Ok(())
@@ -572,6 +623,168 @@ fn strip_sections(rules: &str, theme: &str, services: &[&str], lines: &[&str]) -
         out.push('\n');
     }
     out
+}
+
+/// The shape of image being packed, as its switches say it. The shapes
+/// are few and their conditions are the difference between an image
+/// that starts the system and one that never can, so they are checked
+/// in one place, before the ramdisk is changed at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mode {
+    /// The ramdisk is a boot partition's, shared with the system start.
+    as_boot: bool,
+    /// The first stage is dropped: a temporary start from memory only.
+    as_recovery: bool,
+    /// A first-stage shim stands where `init` stands.
+    shim: bool,
+    /// The ramdisk is the legacy third-party base's, not the stock one.
+    legacy_base: bool,
+    /// The image carries the environment a permanent install is made from.
+    embed: bool,
+    /// The footer sits right behind the image, for `fastboot boot`.
+    tight: bool,
+}
+
+impl Mode {
+    fn check(&self, partition: &str, first_stage: bool) -> Result<()> {
+        if self.as_recovery {
+            ensure!(!self.embed, "--as-recovery is a temporary image only and may not --embed the environment a permanent install is made from: the difference cannot carry the first stage's removal, and an install from it would leave a phone that starts only into the recovery");
+            ensure!(self.tight, "--as-recovery is a temporary image only and must be --tight: an image laid out over the whole partition invites the flash that would leave a phone that starts only into the recovery");
+            ensure!(!self.shim, "--init-shim and --as-recovery are the two ways of telling the starts apart, permanent and temporary: pack one, not both");
+        }
+        if self.shim {
+            ensure!(self.as_boot, "--init-shim stands in a boot partition's ramdisk and asks for --as-boot, whose property policy it keeps");
+            ensure!(!self.legacy_base, "--init-shim is for a stock base: the legacy third-party base's init already reads the start for itself");
+        }
+        if self.as_boot {
+            ensure!(!self.legacy_base, "--as-boot is a stock boot image's property policy: the legacy third-party base's ramdisk has no first stage for a system start to switch to, so the recovery's properties are not kept out of it that way. Pack the stock base with --as-boot, or the legacy base without it");
+            ensure!(partition == "boot", "--as-boot builds for the boot partition, not {partition}: a recovery partition's ramdisk starts no system and needs no such policy");
+            ensure!(
+                first_stage || self.as_recovery,
+                "the ramdisk holds no {}, so a system start has no first stage to switch to and the recovery's properties would be the system's: this is not a stock boot image, or the first stage was dropped without --as-recovery saying the image is temporary",
+                paths::FIRST_STAGE
+            );
+        } else if partition == "boot" && !self.legacy_base {
+            anyhow::bail!("a stock image packed for the boot partition says --as-boot, so the property policy that keeps the recovery's properties out of a system start is the one checked, not one assumed");
+        }
+        Ok(())
+    }
+}
+
+/// The command line the header carries: the one given, with the
+/// start-from-memory word settled. A temporary image carries
+/// `skyward.tempboot=1`, added here when it was not given, so the
+/// recovery tells that start from one off the partition by Skyward's
+/// own word. The word is refused where the start is not from memory —
+/// a permanent image carrying it would hide its own permanent install
+/// — and the legacy base's word is refused on a stock base, where
+/// forging it would keep the recovery reading a third party's mark
+/// instead of its own. An image carrying the permanent environment is
+/// itself started from memory, so it may carry the word too.
+fn effective_cmdline(given: Option<&str>, mode: &Mode) -> Result<Option<String>> {
+    let words: Vec<&str> = given.unwrap_or_default().split_whitespace().collect();
+    let value = |name: &str| words.iter().find_map(|w| w.strip_prefix(name)?.strip_prefix('='));
+    // A mark written twice with two values is not a mark the recovery
+    // can read one way: which one it takes is the reader's order, not
+    // the packer's to leave open.
+    for name in [paths::TEMPBOOT_PARAM, paths::LEGACY_TEMPBOOT_PARAM] {
+        let mut values = words.iter().filter_map(|w| w.strip_prefix(name)?.strip_prefix('='));
+        if let Some(first) = values.next() {
+            ensure!(values.all(|v| v == first), "{name} is written with more than one value");
+        }
+    }
+    if !mode.legacy_base && value(paths::LEGACY_TEMPBOOT_PARAM).is_some() {
+        anyhow::bail!("{} is the legacy third-party base's word: a stock base marks a start from memory {} instead", paths::LEGACY_TEMPBOOT_PARAM, paths::TEMPBOOT_CMDLINE);
+    }
+    match value(paths::TEMPBOOT_PARAM) {
+        Some("1") => {
+            ensure!(
+                mode.as_recovery || mode.embed,
+                "{} marks a start from memory, and this image is neither temporary (--as-recovery) nor carrying a permanent install (--embed): a permanent image carrying it would take itself for a temporary one",
+                paths::TEMPBOOT_CMDLINE
+            );
+            Ok(given.map(str::to_string))
+        }
+        Some(other) => anyhow::bail!("{}={other} is not a word the recovery reads: a start from memory is {}", paths::TEMPBOOT_PARAM, paths::TEMPBOOT_CMDLINE),
+        None if mode.as_recovery => Ok(Some(match given {
+            Some(line) if !line.trim().is_empty() => format!("{line} {}", paths::TEMPBOOT_CMDLINE),
+            _ => paths::TEMPBOOT_CMDLINE.to_string(),
+        })),
+        None => Ok(given.map(str::to_string)),
+    }
+}
+
+/// The recovery's own properties: on an unlocked device adbd keeps root
+/// when `ro.secure` is 0 and lets any computer in without authorization
+/// when `ro.adb.secure` is 0. `update_engine` refuses a package built
+/// before the recovery itself unless both of the last two are set; the
+/// recovery checks packages against the installed system instead.
+const RECOVERY_PROPS: [&str; 4] = ["ro.secure", "ro.adb.secure", "ro.debuggable", "ro.ota.allow_downgrade"];
+
+/// What a recovery says of itself to the flashing toolboxes people use,
+/// which ask the phone what it is before they offer to flash it: they
+/// read the properties a third-party recovery has always written for
+/// itself, and a phone that answers none of them is shown as one the
+/// toolbox cannot place. The names are that recovery's own, so a
+/// toolbox that knows it reads this recovery as a recovery too; the
+/// version is this recovery's own, so nothing claims to be a build it
+/// is not. This is a compatibility line in the recovery's own property
+/// file, not a base: it stays on the stock base and goes when the
+/// toolboxes learn Skyward's own name.
+const TOLD_PROPS: [&str; 3] = ["ro.twrp.version", "ro.twrp.device.name", "ro.twrp.boot"];
+
+/// The ramdisk's `prop.default` as this recovery leaves it.
+///
+/// On a stock base the file is written whole: the build-version lines
+/// come out, for the recovery to fill in from the installed system,
+/// and the recovery's own properties go in, each exactly once — a
+/// stock file that already sets one, to either value, does not leave a
+/// second line for init's later-line-wins reading to settle. On the
+/// legacy third-party base the file is that build's own, already
+/// written for a recovery that keeps this root, so only the lines
+/// naming the recovery are made this one's, again exactly once.
+///
+/// Either way this file is the only place these properties are
+/// written. Nothing under `first_stage_ramdisk` is touched, and no
+/// property file of the installed system's is: a system start switches
+/// root to the first stage before loading properties and reads its own
+/// partitions', so the recovery's properties cannot reach it. The
+/// conditions that rests on are [`Mode::check`]'s.
+fn prop_default(held: &[u8], codename: &str, version: &str, legacy_base: bool) -> Vec<u8> {
+    let mut out = if legacy_base {
+        without(held, &TOLD_PROPS)
+    } else {
+        let mut names: Vec<&str> = BUILD_VERSION.to_vec();
+        names.extend(RECOVERY_PROPS);
+        names.extend(TOLD_PROPS);
+        let mut props = without(held, &names);
+        props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
+        props
+    };
+    if !out.is_empty() && !out.ends_with(b"\n") {
+        out.push(b'\n');
+    }
+    out.extend_from_slice(format!("ro.twrp.version={version}\nro.twrp.device.name={codename}\nro.twrp.boot=1\n").as_bytes());
+    out
+}
+
+/// Whether `program` can stand where `init` stands: a 64-bit aarch64
+/// ELF with no interpreter, since it runs before any library is there
+/// to load and the kernel will not start it otherwise. What it decides
+/// once running is not checked here and cannot be.
+fn check_shim(program: &[u8]) -> Result<()> {
+    ensure!(program.len() >= 64 && &program[..4] == b"\x7fELF", "not an ELF program");
+    ensure!(program[4] == 2, "not a 64-bit ELF program");
+    ensure!(u16::from_le_bytes([program[18], program[19]]) == 183, "not an aarch64 program");
+    let table = u64::from_le_bytes(program[32..40].try_into().expect("eight bytes")) as usize;
+    let entry = u16::from_le_bytes([program[54], program[55]]) as usize;
+    let count = u16::from_le_bytes([program[56], program[57]]) as usize;
+    ensure!(count > 0 && entry >= 4 && table.checked_add(entry.saturating_mul(count)).is_some_and(|end| end <= program.len()), "its program headers run past the file");
+    for i in 0..count {
+        let kind = u32::from_le_bytes(program[table + i * entry..table + i * entry + 4].try_into().expect("four bytes"));
+        ensure!(kind != 3, "it names an interpreter (PT_INTERP): a shim runs before any library is there, so it is linked statically or not at all");
+    }
+    Ok(())
 }
 
 /// What a recovery image says about the build it is: the version and patch
@@ -704,6 +917,111 @@ ro.vendor.build.security_patch=2026-10-01\nro.vendor.build.security_patch_level=
         assert!(partition_size(&path).is_err(), "an image cut short of its partition's end");
         std::fs::write(&path, b"AVBf").unwrap();
         assert!(partition_size(&path).is_err(), "too short to end in a footer");
+    }
+
+    fn mode() -> Mode {
+        Mode { as_boot: false, as_recovery: false, shim: false, legacy_base: false, embed: false, tight: false }
+    }
+
+    #[test]
+    fn a_boot_ramdisk_says_its_property_policy_or_is_refused() {
+        // The stock leg: a boot partition's ramdisk, first stage kept
+        // for the permanent form, dropped only for the temporary one.
+        let permanent = Mode { as_boot: true, shim: true, embed: true, ..mode() };
+        assert!(permanent.check("boot", true).is_ok());
+        assert!(permanent.check("boot", false).is_err(), "no first stage, no system start to keep the properties out of");
+        assert!(permanent.check("recovery", true).is_err(), "a recovery partition needs no such policy");
+        let temporary = Mode { as_boot: true, as_recovery: true, tight: true, ..mode() };
+        assert!(temporary.check("boot", true).is_ok(), "the first stage is there to drop");
+        assert!(Mode { embed: true, ..temporary }.check("boot", true).is_err(), "a temporary image carries no permanent install");
+        assert!(Mode { tight: false, ..temporary }.check("boot", true).is_err(), "a temporary image is not laid out over the partition");
+        assert!(Mode { shim: true, ..temporary }.check("boot", true).is_err(), "one way of telling the starts apart, not both");
+        // Unsaid is refused, on either base that could mean it.
+        assert!(mode().check("boot", true).is_err(), "a stock boot image without --as-boot");
+        assert!(mode().check("recovery", false).is_ok(), "a recovery partition's own image, as upstream packs it");
+        // The legacy leg is the one shape exempt, and it may not borrow
+        // the stock policy it cannot keep.
+        let legacy = Mode { legacy_base: true, embed: true, ..mode() };
+        assert!(legacy.check("boot", false).is_ok());
+        assert!(Mode { as_boot: true, ..legacy }.check("boot", false).is_err());
+        assert!(Mode { shim: true, as_boot: true, ..legacy }.check("boot", false).is_err());
+        assert!(Mode { shim: true, ..mode() }.check("boot", true).is_err(), "a shim asks for --as-boot");
+    }
+
+    #[test]
+    fn a_start_from_memory_is_marked_in_skywards_own_word() {
+        let temporary = Mode { as_boot: true, as_recovery: true, tight: true, ..mode() };
+        assert_eq!(effective_cmdline(None, &temporary).unwrap().as_deref(), Some("skyward.tempboot=1"));
+        assert_eq!(
+            effective_cmdline(Some("console=tty0"), &temporary).unwrap().as_deref(),
+            Some("console=tty0 skyward.tempboot=1"),
+            "the word given is kept and the mark added"
+        );
+        assert_eq!(
+            effective_cmdline(Some("skyward.tempboot=1"), &temporary).unwrap().as_deref(),
+            Some("skyward.tempboot=1"),
+            "marked once, not twice"
+        );
+        assert!(effective_cmdline(Some("skyward.tempboot=0"), &temporary).is_err());
+        assert!(effective_cmdline(Some("skyward.tempboot=1 skyward.tempboot=0"), &temporary).is_err(), "one mark, one value");
+        assert!(effective_cmdline(Some("twrpfastboot=1"), &temporary).is_err(), "the third party's word is not forged on a stock base");
+        let permanent = Mode { as_boot: true, shim: true, ..mode() };
+        assert!(effective_cmdline(Some("skyward.tempboot=1"), &permanent).is_err(), "a permanent image does not take itself for a temporary one");
+        assert_eq!(effective_cmdline(None, &permanent).unwrap(), None);
+        // The legacy leg is started from memory and carries the install,
+        // so it may carry both words while the recovery learns its own.
+        let legacy = Mode { legacy_base: true, embed: true, ..mode() };
+        assert_eq!(
+            effective_cmdline(Some("skyward.tempboot=1"), &legacy).unwrap().as_deref(),
+            Some("skyward.tempboot=1")
+        );
+    }
+
+    #[test]
+    fn the_recoverys_properties_are_written_once_and_nowhere_else() {
+        let stock = b"ro.build.version.release=13\nro.secure=1\nro.adb.secure=1\nro.debuggable=0\nro.twrp.version=3.7.0\nro.product.name=thyme\n";
+        let out = String::from_utf8(prop_default(stock, "thyme", "0.6.0", false)).unwrap();
+        for line in ["ro.secure=0", "ro.adb.secure=0", "ro.debuggable=1", "ro.ota.allow_downgrade=true", "ro.twrp.version=0.6.0", "ro.twrp.device.name=thyme", "ro.twrp.boot=1"] {
+            assert_eq!(out.matches(line).count(), 1, "{line} once in:\n{out}");
+        }
+        assert!(!out.contains("ro.secure=1") && !out.contains("ro.twrp.version=3.7.0"), "the stock values do not linger:\n{out}");
+        assert!(!out.contains("ro.build.version.release"), "the build version is the installed system's to say");
+        assert!(out.contains("ro.product.name=thyme"), "what is not the recovery's to set stays");
+        // The legacy base's file is its own build's: its properties stay,
+        // only the naming lines become this recovery's, once.
+        let base = b"ro.secure=0\nro.build.version.security_patch=2099-12-31\nro.twrp.version=3.7.0\nro.twrp.boot=1\n";
+        let out = String::from_utf8(prop_default(base, "thyme", "0.6.0", true)).unwrap();
+        assert!(out.contains("ro.build.version.security_patch=2099-12-31"), "the legacy file is left as its build wrote it");
+        assert_eq!(out.matches("ro.twrp.boot=1").count(), 1);
+        assert!(out.contains("ro.twrp.version=0.6.0") && !out.contains("3.7.0"));
+        // A file whose last line has no newline keeps that line its own.
+        let out = String::from_utf8(prop_default(b"ro.secure=0", "thyme", "0.6.0", true)).unwrap();
+        assert!(out.starts_with("ro.secure=0\nro.twrp.version="), "{out}");
+    }
+
+    #[test]
+    fn a_shim_is_a_static_aarch64_program_or_it_is_refused() {
+        let elf = |machine: u16, interp: bool| {
+            let mut program = vec![0u8; 64 + 56];
+            program[..4].copy_from_slice(b"\x7fELF");
+            program[4] = 2;
+            program[18..20].copy_from_slice(&machine.to_le_bytes());
+            program[32..40].copy_from_slice(&64u64.to_le_bytes());
+            program[54..56].copy_from_slice(&56u16.to_le_bytes());
+            program[56..58].copy_from_slice(&1u16.to_le_bytes());
+            if interp {
+                program[64..68].copy_from_slice(&3u32.to_le_bytes());
+            }
+            program
+        };
+        assert!(check_shim(&elf(183, false)).is_ok());
+        assert!(check_shim(&elf(183, true)).is_err(), "an interpreter is a library that is not there yet");
+        assert!(check_shim(&elf(62, false)).is_err(), "x86-64 does not run on the phone");
+        assert!(check_shim(b"#!/bin/sh\n").is_err(), "a script has no interpreter either");
+        let mut headless = elf(183, false);
+        headless[56..58].copy_from_slice(&0u16.to_le_bytes());
+        assert!(check_shim(&headless).is_err(), "no program headers, nothing for the kernel to load");
+        assert!(check_shim(&elf(183, false)[..40]).is_err(), "cut short");
     }
 
     #[test]

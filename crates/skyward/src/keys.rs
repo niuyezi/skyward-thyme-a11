@@ -161,6 +161,17 @@ fn open_listener_nodes() -> Result<()> {
 /// secure element through it starts. Each program names every folder its
 /// libraries are looked for in.
 pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
+    // Which key store the steps start, said before any of them is done:
+    // the installed system's own, the base image's as a fallback, or
+    // none, where the older key service is used directly or the phone
+    // has the newer kind natively. A log read against a failure to open
+    // the user's files has to carry which compat, if any, read the blobs
+    // back. Observing it does not gate starting them.
+    let source = secure::key_store_source(steps);
+    let _ = skyward_sys::kmsg(&match source.path() {
+        Some(path) => format!("keystore2 source: {} ({path}), started after the key service it is built on", source.said()),
+        None => "keystore2 source: none; no keystore2 compat is started".to_string(),
+    });
     for step in steps {
         match step {
             Step::Start(program) => {

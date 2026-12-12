@@ -6,15 +6,18 @@ use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
 use crate::merge;
+use crate::modules;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
 use crate::refit;
+use crate::secret;
 use crate::secure;
 use crate::services;
 use crate::settings;
 use crate::updates;
 use crate::wipe::{self, Eraser, Step};
+use crate::wifi;
 use crate::wlan;
 use anyhow::{anyhow, ensure, Context, Result};
 use skyward_block::fsck::Fixed;
@@ -37,7 +40,7 @@ use skyward_sys::uevent;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    Install, MakeRefused, RenameRefused, Screen, Shot, Source, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING,
+    Install, LeftOut, LeftOutWhy, MakeRefused, Missing, RenameRefused, Screen, Shot, Source, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, BUILDING_SELF, DATA_OPENING,
     DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, PATCHED_INSTALL_MANAGER, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
@@ -543,7 +546,19 @@ fn held(m: &skyward_backup::Manifest) -> Held {
         device: m.device.clone(),
         system: m.system.clone(),
         slot: skyward_vab::Slot::from_suffix(&m.slot),
+        left_out: left_out(backup::unread(m)),
     }
+}
+
+/// What a backup left out as it did not read, as the pages tell it.
+fn left_out(unread: Vec<skyward_backup::archive::Unread>) -> Vec<LeftOut> {
+    use skyward_backup::archive::Why;
+    let why = |u: &skyward_backup::archive::Unread| match u.why {
+        Why::NoKey => LeftOutWhy::NoKey,
+        Why::Changed => LeftOutWhy::Changed,
+        Why::Failed => LeftOutWhy::Failed(u.said.clone().unwrap_or_default()),
+    };
+    unread.iter().map(|u| LeftOut { path: u.path.clone(), why: why(u) }).collect()
 }
 
 /// Look for backups in the places asked, the restore page showing what is
@@ -580,9 +595,10 @@ fn delete_backup(place: Place, folder: &Path) -> Result<()> {
 /// How backing up or restoring ended, as its page tells it.
 fn backup_end(end: backup::End) -> BackupEnd {
     match end {
-        backup::End::Saved(folder) => {
-            BackupEnd::Saved(folder.file_name().expect("a backup's folder has a name").to_string_lossy().into_owned())
-        }
+        backup::End::Saved { folder, unread } => BackupEnd::Saved {
+            name: folder.file_name().expect("a backup's folder has a name").to_string_lossy().into_owned(),
+            left_out: left_out(unread),
+        },
         backup::End::Restored { unmade } => BackupEnd::Restored { unmade: unmade.iter().map(|p| p.display().to_string()).collect() },
         backup::End::Stopped => BackupEnd::Stopped,
         backup::End::Refused(refusal) => BackupEnd::Refused(match refusal {
@@ -591,6 +607,7 @@ fn backup_end(end: backup::End) -> BackupEnd {
             backup::Refusal::OtherPhone(device) => BackupRefusal::OtherPhone(device),
             backup::Refusal::Resized(name) => BackupRefusal::Resized(name),
             backup::Refusal::OlderAndroid { was, now } => BackupRefusal::OlderAndroid { was, now },
+            backup::Refusal::LowCharge(low) => BackupRefusal::LowCharge { level: low.level, charging: low.charging },
         }),
         backup::End::Failed(why) => BackupEnd::Failed(why),
     }
@@ -763,8 +780,8 @@ fn rescue_wipe(app: &mut App) -> Result<Eraser> {
 /// data partition, and the cache partition, made afresh as `reformat`
 /// where the system asked for that filesystem; `logs` are the phone's own
 /// log folders. `asked` when the system asked for it.
-fn parts_wipe(app: &mut App, steps: Vec<Step>, logs: &[String], asked: bool, reformat: Option<String>) -> Result<Eraser> {
-    match wipe::parts(steps, logs, reformat) {
+fn parts_wipe(app: &mut App, steps: Vec<Step>, logs: &[String], asked: bool, reformat: Option<String>, keep_backups: bool) -> Result<Eraser> {
+    match wipe::parts(steps, logs, reformat, keep_backups) {
         Ok(parts) => {
             app.erase_started(false, asked, parts.steps().into_iter().map(part).collect());
             Eraser::start(move |tell| parts.carry_out(tell))
@@ -1109,6 +1126,14 @@ fn wlan_worker(w: &Option<wlan::Worker>) -> Result<&wlan::Worker> {
     w.as_ref().context("the phone's WLAN is not brought up")
 }
 
+/// The networks kept, as the pages may see them: no password in it.
+fn saved_wifi(saved: &[wifi::Saved]) -> Vec<skyward_ui::app::SavedWifi> {
+    saved
+        .iter()
+        .map(|n| skyward_ui::app::SavedWifi { ssid: n.ssid.clone(), name: n.name.clone(), security: n.security, hidden: n.hidden })
+        .collect()
+}
+
 /// The installed system, as the update server is told of it.
 fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Installed> {
     let slot = info.slot.context("only an A/B phone is updated")?;
@@ -1242,7 +1267,9 @@ struct Pages<'a> {
     /// adbd and fastbootd ask over it to go over to fastboot and back.
     control: Option<Control>,
     haptics: Option<Haptics>,
-    backlight: Backlight,
+    /// None where the backlight did not open: the panel stays as bright
+    /// as it is, and the home page tells of it.
+    backlight: Option<Backlight>,
     keeper: Keeper,
     shown_clock: String,
     /// The page last said in the kernel log. A page cannot be seen from a
@@ -1265,6 +1292,8 @@ struct Pages<'a> {
     blanked: bool,
     /// When the panel gone dark began to rest.
     rested_at: Option<Instant>,
+    /// Double-tap to wake was told in the log for this dark spell.
+    dark_wake_told: bool,
     /// Started for fastboot, the port goes to the phone's own fastbootd. The
     /// page says whether it came up and how far a computer has the port;
     /// why it did not come up goes to the kernel log and on screen.
@@ -1309,6 +1338,25 @@ struct Pages<'a> {
     decryptor: Option<Decryptor>,
     /// The users whose own files are still closed once the partition is open.
     closed: Vec<Closed>,
+    /// The owner's screen lock kept on /metadata at their asking, and
+    /// whether it has been tried this start: it is given one try, through
+    /// the same decryption chain a typed lock goes through, and taken
+    /// away if it opens nothing.
+    kept_lock: Option<String>,
+    lock_tried: bool,
+    /// What was typed and is to be kept once the files it opens are open:
+    /// the user it was typed for and the code, which is written down only
+    /// after it has opened them, never before.
+    keeping: Option<(u32, String)>,
+    /// Whether the screen lock being tried is the one kept.
+    from_kept: bool,
+    /// A Wi-Fi network joining now whose password is to be kept once it
+    /// has joined with it, and not before: a wrong password is never
+    /// written down.
+    keeping_wifi: Option<wifi::Saved>,
+    /// A module being installed from a zip, unpacked without running
+    /// the script it brings.
+    module_installer: Option<modules::Worker>,
     /// Work on whole partitions under way.
     part_worker: Option<partwork::Worker>,
     /// Copying, moving or deleting under way.
@@ -1372,7 +1420,18 @@ impl<'a> Pages<'a> {
         let mut unread = Untaken::default();
         let battery = skyward_info::battery_now();
         untaken(&mut unread.battery, "the battery", battery.as_ref().err())?;
-        let info = skyward_info::collect_with(cfg, battery.unwrap_or_default())?;
+        let battery = battery.unwrap_or_default();
+        // So do they without the phone's details, with what its
+        // configuration tells of it until a later reading brings them; and
+        // without the vibration motor or the backlight where either does
+        // not open. The home page tells what they came up without.
+        let mut missing = Vec::new();
+        let details = skyward_info::collect_with(cfg, battery.clone());
+        untaken(&mut unread.details, "the phone's details", details.as_ref().err())?;
+        let info = details.unwrap_or_else(|_| {
+            missing.push(Missing::Details);
+            skyward_info::DeviceInfo::of_config(cfg, battery)
+        });
         let fonts = Fonts::load(font, 0, mono)?;
         let mut surface = KmsSurface::open_capped("/dev/dri/card0", cfg.display.refresh_hz)?;
         let (w, h) = surface.size();
@@ -1396,8 +1455,22 @@ impl<'a> Pages<'a> {
         // comes up late leaves the motor's node with another number. The
         // recovery runs without vibration rather than fail on a node that
         // is not there.
-        let haptics = cfg.haptics.as_ref().map(Haptics::open).transpose().inspect_err(|e| eprintln!("haptics: {e:#}")).ok().flatten();
-        let backlight = Backlight::open()?;
+        let haptics = match cfg.haptics.as_ref().map(Haptics::open).transpose() {
+            Ok(haptics) => haptics,
+            Err(e) => {
+                skyward_sys::kmsg(&format!("the vibration motor did not open, and the pages come up without it: {e:#}"))?;
+                missing.push(Missing::Vibration);
+                None
+            }
+        };
+        let backlight = match Backlight::open() {
+            Ok(backlight) => Some(backlight),
+            Err(e) => {
+                skyward_sys::kmsg(&format!("the backlight did not open, and the panel stays as bright as it is: {e:#}"))?;
+                missing.push(Missing::Brightness);
+                None
+            }
+        };
         let first = match &request.work {
             Work::Fastboot => Screen::Fastboot,
             Work::PromptWipeData => Screen::CantStart,
@@ -1422,10 +1495,25 @@ impl<'a> Pages<'a> {
         // system named with the work it asks for, or the one the installed
         // system is built to start in, or else the one they last spoke.
         let kept = settings::read()?;
+        if kept == skyward_ui::settings::Kept::Unreadable {
+            missing.push(Missing::Settings);
+        }
         let locale = request.locale.as_deref().or(info.locale.as_deref());
         let named = locale.map(Lang::for_locale).transpose()?;
         app.take_settings(kept.settings(), named);
+        for what in missing {
+            app.started_without(what);
+        }
         let keeper = Keeper::new(&kept);
+        // A screen lock the user asked to be kept opens the owner's files
+        // as the pages come up, tried once when the partition is open and
+        // waiting on it; the switch that asked for it says so. Reading it
+        // failing is no bar to the pages: the lock is asked for by hand.
+        let kept_lock = secret::read();
+        if kept_lock.is_some() {
+            skyward_sys::kmsg("a screen lock is kept, and is tried once the data partition is open")?;
+        }
+        app.set_kept(kept_lock.is_some());
         skyward_sys::kmsg(&format!(
             "the pages speak {:?}, {}, and the locale named is {}",
             app.state.lang,
@@ -1505,18 +1593,29 @@ impl<'a> Pages<'a> {
         let both = |base: &str| -> Result<bool> { Ok(by_name.join(format!("{base}_a")).try_exists()? && by_name.join(format!("{base}_b")).try_exists()?) };
         app.state.recovery_partitions = both("recovery")?;
         // A start from memory runs from a ramdisk the bootloader handed it,
-        // and it is the bootloader that marks such a start on the kernel's
-        // command line with `twrpfastboot=1`; a start from the boot partition
-        // the phone was flashed with carries no such mark. The install page
-        // leaves patching now out of a start from memory, which has no boot
-        // image of its own to patch. A command line that cannot be read is
-        // taken for a permanent start, as that is the one that has a row to
-        // lose.
-        app.state.permanent = match skyward_block::boot_param("twrpfastboot") {
-            Ok(v) => v.is_none(),
-            Err(e) => {
-                skyward_sys::kmsg(&format!("whether this start is from memory is not known: {e:#}"))?;
-                true
+        // and the image itself is marked on the kernel command line: a stock
+        // base carries Skyward's own `skyward.tempboot=1`, written into its
+        // header by the packer, and the legacy third-party base its
+        // `twrpfastboot=1`. A start from the boot partition the phone was
+        // flashed with carries neither. The install page leaves patching now
+        // out of a start from memory, which has no boot image of its own to
+        // patch. A command line that cannot be read is taken for a permanent
+        // start, as that is the one that has a row to lose — unless the mark
+        // that could be read already says the start came from memory.
+        app.state.permanent = {
+            let tempboot = skyward_block::boot_param(skyward_config::ramdisk::TEMPBOOT_PARAM);
+            let legacy = skyward_block::boot_param(skyward_config::ramdisk::LEGACY_TEMPBOOT_PARAM);
+            match (&tempboot, &legacy) {
+                (Ok(t), Ok(l)) => skyward_config::ramdisk::permanent_start(t.as_deref(), l.as_deref()),
+                _ => {
+                    let known_temporary = matches!(&tempboot, Ok(Some(v)) if v == "1")
+                        || matches!(&legacy, Ok(Some(_)));
+                    if !known_temporary {
+                        let why = tempboot.err().or_else(|| legacy.err()).expect("one of them failed");
+                        skyward_sys::kmsg(&format!("whether this start is from memory is not known: {why:#}"))?;
+                    }
+                    !known_temporary
+                }
             }
         };
         Ok(Pages {
@@ -1544,6 +1643,7 @@ impl<'a> Pages<'a> {
             asked: None,
             blanked: false,
             rested_at: None,
+            dark_wake_told: false,
             fastboot,
             port_at,
             transfer,
@@ -1562,6 +1662,12 @@ impl<'a> Pages<'a> {
             patch_after_install: None,
             decryptor: None,
             closed: Vec::new(),
+            kept_lock,
+            lock_tried: false,
+            keeping: None,
+            from_kept: false,
+            keeping_wifi: None,
+            module_installer: None,
             part_worker: None,
             worker: None,
             relabeler: None,
@@ -1596,7 +1702,7 @@ impl<'a> Pages<'a> {
                 self.erase_leaves = true;
             }
             Work::WipeCache { reformat } => {
-                self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &cfg.wipe.logs, true, reformat.clone())?);
+                self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &cfg.wipe.logs, true, reformat.clone(), false)?);
                 self.erase_leaves = true;
             }
             Work::Sideload { .. } => {
@@ -1669,13 +1775,20 @@ impl<'a> Pages<'a> {
         if let Some(w) = &cfg.wlan {
             self.app.state.wlan = Some(Wlan::default());
             self.app.state.wlan_disabled = w.disabled;
+            // The networks kept are read even where the WLAN is disabled,
+            // so the settings can still take them away; nothing is
+            // started or joined for a disabled WLAN. Reading them never
+            // blocks the recovery.
+            let saved = wifi::read();
+            self.app.set_saved_wifi(saved_wifi(&saved));
+            let auto_wifi = self.app.state.auto_wifi;
 if !w.disabled {
                 let modules = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
                 let libraries = secure::libraries().unwrap_or_else(|e| {
                     let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
                     None
                 });
-                self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+                self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone(), saved.clone(), auto_wifi)?);
                 // The radio comes up as the recovery does, without the page
                 // being opened: what the phone needs a network for — the
                 // browser, an update, a download — is asked for from other
@@ -1688,7 +1801,7 @@ if !w.disabled {
                 // a recovery has started it keeps this off: the page turns
                 // the radio on when it is asked for, and a recovery that is
                 // only looked at leaves the chip as the phone's start left it.
-                if w.auto {
+                if w.auto || (auto_wifi && !saved.is_empty()) {
                     skyward_sys::kmsg("the WLAN is brought up as the recovery starts")?;
                     self.wlan.as_ref().context("the WLAN worker just started")?.send(wlan::Command::On);
                 }
@@ -1765,6 +1878,7 @@ if !w.disabled {
         self.browser_told(now);
         self.refit_told(now)?;
         self.wlan_told()?;
+        self.modules_told(now);
         self.keep_settings(now)?;
         self.updates_told(now)?;
         self.skyward_told(now)?;
@@ -1840,6 +1954,7 @@ if !w.disabled {
                     {
                         plug(&mut self.app, &self.info.battery, &all.battery, now)?;
                         self.info = all;
+                        self.app.came(Missing::Details);
                         self.app.refresh();
                     }
                 }
@@ -1867,6 +1982,7 @@ if !w.disabled {
                 shown = true;
             }
             self.blanked = false;
+            self.dark_wake_told = false;
         } else if !self.blanked {
             // Black out the panel's frame memory before the backlight goes
             // to 0 and the display off, so an OLED that floors the backlight
@@ -1879,14 +1995,39 @@ if !w.disabled {
         // After the frame is on the panel, so a panel coming back on lights
         // with what it should show now, never with what it showed when it
         // went off.
-        if self.backlight.level == 0 && panel.is_some() {
+        if self.backlight.as_ref().is_some_and(|b| b.level == 0) && panel.is_some() {
             self.surface.settle()?;
         }
-        self.backlight.show(panel)?;
+        if let Some(backlight) = &mut self.backlight {
+            backlight.show(panel)?;
+        }
         if panel.is_some() {
             // Lit, a panel that came on again switches to its fastest
             // refresh.
             self.surface.speed_up()?;
+            self.rested_at = None;
+        } else if self.app.state.double_tap_wake {
+            // Double-tap to wake is on: the panel stays dark but
+            // unrested, so the touch controller following it can
+            // still report the taps that light it. That costs power
+            // while dark, as the setting says, and whether this
+            // phone's controller reports touches so is for the phone
+            // to prove. The touchfeature gesture nodes are only
+            // looked for, never written: on thyme a write to a node
+            // that is not there has kept the recovery from starting.
+            if !self.dark_wake_told {
+                self.dark_wake_told = true;
+                let nodes = [
+                    "/sys/class/touch/touch_dev/weak_doubletap_sensor",
+                    "/sys/class/touch/touch_dev/fac_dt2w_test",
+                    "/sys/class/touch/touch_dev/gesture_single_tap_state",
+                ];
+                let found: Vec<&str> = nodes.into_iter().filter(|n| std::path::Path::new(n).exists()).collect();
+                let _ = skyward_sys::kmsg(&format!(
+                    "double-tap to wake: panel dark but unrested; touchfeature gesture nodes {}",
+                    if found.is_empty() { "none found, touches alone are listened for".to_string() } else { format!("found: {}", found.join(", ")) }
+                ));
+            }
             self.rested_at = None;
         } else if self.surface.is_on() {
             // With the backlight off, the panel rests, and the touch
@@ -1952,6 +2093,9 @@ if !w.disabled {
         if let Some(w) = &self.wlan {
             fds.push(w.fd());
         }
+        if let Some(m) = &self.module_installer {
+            fds.push(m.fd());
+        }
         if let Some(c) = &self.checker {
             fds.push(c.fd());
         }
@@ -1993,7 +2137,8 @@ if !w.disabled {
             || self.checker.is_some()
             || self.downloader.is_some()
             || self.skyward_checker.is_some()
-            || self.skyward_updater.is_some();
+            || self.skyward_updater.is_some()
+            || self.module_installer.is_some();
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
         // Bringing the WLAN up takes the best part of a minute, and most of it
         // is the chip's own cold start waiting on firmware that answers over
@@ -2142,7 +2287,7 @@ impl Pages<'_> {
             self.erase_leaves = leaves;
         } else if cache_after && self.app.state.cache_partition {
             ensure!(self.eraser.is_none(), "erasing is under way already");
-            self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None)?);
+            self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None, false)?);
             self.erase_leaves = leaves;
         } else if leaves {
             self.leave_at = Some(now + LEAVE_AFTER_MS);
@@ -2477,15 +2622,83 @@ impl Pages<'_> {
         Ok(())
     }
 
+    /// Keep the network joining at the user's asking, once it stands
+    /// connected with the password typed: only then is the password
+    /// written down, on /metadata, and a failure to write it neither
+    /// drops the network nor blocks the recovery. The password is
+    /// never written to a log.
+    fn keep_wifi(&mut self, w: &Wlan, now: u64) {
+        let Some(keeping) = &self.keeping_wifi else { return };
+        let Some(joined) = &w.joined else { return };
+        if joined.ssid != keeping.ssid || !matches!(joined.stage, Joining::Connected(_)) {
+            return;
+        }
+        let network = self.keeping_wifi.take().expect("checked above");
+        match wifi::save(&network) {
+            Ok(saved) => {
+                let _ = skyward_sys::kmsg(&format!("the network {} is kept for the starts to come", network.name));
+                self.app.set_saved_wifi(saved_wifi(&saved));
+                if let Some(worker) = &self.wlan {
+                    worker.send(wlan::Command::Remember(network));
+                }
+            }
+            Err(e) => {
+                let why = format!("{e:#}");
+                let _ = skyward_sys::kmsg(&format!("the network {} was not kept: {why}", network.name));
+                self.app.report(&why, now);
+            }
+        }
+    }
+
+    /// A module telling was written, or was not: the store is read
+    /// again either way, so the page shows how it stands, and a failure
+    /// is said over it.
+    fn modules_written(&mut self, done: Result<()>, now: u64) {
+        self.app.set_modules(modules::read());
+        if let Err(e) = done {
+            let why = format!("{e:#}");
+            let _ = skyward_sys::kmsg(&format!("the modules were not told: {why}"));
+            self.app.modules_failed(&why, now);
+        }
+    }
+
+    /// What installing a module told: the files unpacked so far, and
+    /// its end, after which the store is read again.
+    fn modules_told(&mut self, now: u64) {
+        let Some(worker) = &self.module_installer else { return };
+        for event in worker.events() {
+            match event {
+                modules::Event::Unpacked { done, total } => self.app.module_unpacked(done, total),
+                modules::Event::Ended(end) => {
+                    self.module_installer = None;
+                    self.app.module_install_ended(
+                        match end {
+                            modules::End::Done => JobEnd::Done,
+                            modules::End::Stopped => JobEnd::Stopped,
+                            modules::End::Failed(why) => JobEnd::Failed(why),
+                        },
+                        now,
+                    );
+                    self.app.set_modules(modules::read());
+                }
+            }
+        }
+    }
+
     /// What the WLAN told; its page scans again now and then while it
     /// shows, as the stock settings do.
     fn wlan_told(&mut self) -> Result<()> {
-        if let Some((told, traffic)) = self.wlan.as_ref().map(wlan::Worker::told) {
+        if let Some((told, traffic, clock_set)) = self.wlan.as_ref().map(wlan::Worker::told) {
             if let Some(w) = told {
+                self.keep_wifi(&w, monotonic_ms());
                 self.app.set_wlan(w);
             }
             if let Some(t) = traffic {
                 self.app.set_traffic(t);
+            }
+            if clock_set {
+                self.app.set_now(unix_now()?);
+                self.app.redraw();
             }
         }
         let wlan_on = self.app.state.wlan.as_ref().is_some_and(|w| w.power == WlanPower::On);
@@ -2552,7 +2765,7 @@ impl Pages<'_> {
                         updates::End::Downloaded => DownloadEnd::Downloaded,
                         updates::End::Stopped => DownloadEnd::Stopped,
                         updates::End::Failed(why) => DownloadEnd::Failed(why),
-                        updates::End::Updated(_) | updates::End::NotWritten(_) | updates::End::WriteFailed(..) => {
+                        updates::End::Updated(_) | updates::End::LowCharge(_) | updates::End::NotWritten(_) | updates::End::WriteFailed(..) => {
                             unreachable!("a system's full package is only downloaded")
                         }
                     };
@@ -2597,6 +2810,7 @@ impl Pages<'_> {
                         updates::End::Updated(slots) => SkywardEnd::Updated(slots),
                         updates::End::Stopped => SkywardEnd::Stopped,
                         updates::End::Failed(why) => SkywardEnd::Download(why),
+                        updates::End::LowCharge(low) => SkywardEnd::LowCharge { level: low.level, charging: low.charging },
                         updates::End::NotWritten(why) => SkywardEnd::NotWritten(why),
                         updates::End::WriteFailed(slots, why) => SkywardEnd::WriteFailed(slots, why),
                         updates::End::Downloaded => unreachable!("Skyward's build is written once it is downloaded"),
@@ -2644,12 +2858,71 @@ impl Pages<'_> {
             decrypt::Ended::Unlocked(Ok(still)) => {
                 self.closed = still;
                 show_closed(&mut self.app, &self.closed)?;
+                self.from_kept = false;
+                // The owner's files open, what was typed is kept if the
+                // page was asked to keep it: only now, so a wrong code is
+                // never written down. Another user's files staying closed
+                // is no bar: the recovery asks no one but the owner. A
+                // /metadata that will not take it does not undo the
+                // decryption; the page says why and nothing is kept.
+                if let Some((user, code)) = self.keeping.take() {
+                    if self.closed.iter().any(|c| c.user == user) {
+                        skyward_sys::kmsg("the screen lock typed did not open its user's files, so it is not kept")?;
+                    } else {
+                        match secret::write(&code) {
+                            Ok(()) => {
+                                skyward_sys::kmsg("the screen lock is kept for the starts to come")?;
+                                self.kept_lock = Some(code);
+                                self.lock_tried = true;
+                                self.app.set_kept(true);
+                            }
+                            Err(e) => {
+                                let why = format!("{e:#}");
+                                skyward_sys::kmsg(&format!("the screen lock was not kept: {why}"))?;
+                                self.app.set_kept(self.kept_lock.is_some());
+                                self.app.report(&why, now);
+                            }
+                        }
+                    }
+                }
             }
             decrypt::Ended::Unlocked(Err(why)) => {
-                skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
-                let said = skyward_ui::fmt::unlock_failed(self.app.state.lang, &why);
-                self.app.unlock_failed(said, now);
+                // A wrong code is kept for nothing, typed or kept alike.
+                self.keeping = None;
+                if self.from_kept {
+                    // The lock kept opened nothing: it is taken away, not
+                    // tried again, and the page asks by hand. Taking it
+                    // away failing leaves it for the settings to delete;
+                    // it is still not tried again this start.
+                    self.from_kept = false;
+                    self.kept_lock = None;
+                    skyward_sys::kmsg(&format!("the screen lock kept opened nothing and is taken away: {why}"))?;
+                    if let Err(e) = secret::forget() {
+                        skyward_sys::kmsg(&format!("the screen lock kept was not taken away: {e:#}"))?;
+                    }
+                    self.app.lock_forgotten(now);
+                } else {
+                    skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
+                    let said = skyward_ui::fmt::unlock_failed(self.app.state.lang, &why);
+                    self.app.unlock_failed(said, now);
+                }
             }
+        }
+        // A screen lock kept is given one try, through the same chain a
+        // typed lock goes through, once the partition is open and the
+        // owner's files wait on it. The end above takes a wrong one away
+        // and the page asks by hand; nothing here retries it.
+        if !self.lock_tried
+            && self.decryptor.is_none()
+            && let Some(code) = self.kept_lock.clone()
+            && let Data::Locked { user: 0, .. } = self.app.state.data
+        {
+            self.lock_tried = true;
+            self.from_kept = true;
+            self.app.lock_checking();
+            let job = decrypt::Job::Unlock { closed: self.closed.clone(), user: 0, credential: code.into_bytes() };
+            self.decryptor = Some(Decryptor::start(job)?);
+            skyward_sys::kmsg("the screen lock kept is tried once")?;
         }
         // Screenshots taken while internal storage was closed go into
         // the gallery's once it opens.
@@ -2670,6 +2943,14 @@ impl Pages<'_> {
                     self.pending = Some(wanted);
                 }
                 _ => self.installer = Some(install_asked(self.programs, &self.app, wanted)?),
+            }
+        }
+        // The page the decrypt page was opened for — the modules, read
+        // from behind the lock — asks for what it shows as it arrives.
+        if self.app.screen() == Screen::Modules && self.app.state.modules.is_none() {
+            let mut queue = VecDeque::from(self.app.arrive());
+            while let Some(fx) = queue.pop_front() {
+                queue.extend(self.effect(fx, now)?);
             }
         }
         Ok(())
@@ -2939,11 +3220,30 @@ impl Pages<'_> {
                 ensure!(self.decryptor.is_none(), "the data partition is being opened already");
                 self.decryptor = Some(Decryptor::start(decrypt::Job::Open)?);
             }
-            Effect::Unlock { user, code } => {
+            Effect::Unlock { user, code, keep } => {
                 ensure!(self.decryptor.is_none(), "the data partition is being opened already");
+                // What is typed is kept once it has opened its user's
+                // files, so that a wrong one is never written down.
+                self.keeping = keep.then(|| (user, code.clone()));
+                self.from_kept = false;
                 let job = decrypt::Job::Unlock { closed: self.closed.clone(), user, credential: code.into_bytes() };
                 self.decryptor = Some(Decryptor::start(job)?);
             }
+            Effect::ForgetSecret => match secret::forget() {
+                Ok(()) => {
+                    skyward_sys::kmsg("the screen lock kept is taken away")?;
+                    self.kept_lock = None;
+                    self.lock_tried = true;
+                    self.keeping = None;
+                    self.app.lock_deleted(now);
+                }
+                Err(e) => {
+                    let why = format!("{e:#}");
+                    skyward_sys::kmsg(&format!("the screen lock kept was not taken away: {why}"))?;
+                    self.app.set_kept(self.kept_lock.is_some());
+                    self.app.report(&why, now);
+                }
+            },
             Effect::ReadDir(folder) => list(&mut self.app, folder)?,
             Effect::ReadPlace(place, folder) => list_place(&mut self.app, place, folder)?,
             Effect::Paste { op, path, into, clash } => self.paste(op, path, into, clash, now)?,
@@ -2999,10 +3299,94 @@ impl Pages<'_> {
                 self.scanned_at = Instant::now();
                 wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
             }
-            Effect::JoinWlan { ssid, name, security, password } => {
-                wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0 })
+            Effect::JoinWlan { ssid, name, security, password, remember, hidden } => {
+                self.keeping_wifi = remember.then(|| wifi::Saved {
+                    ssid: ssid.clone(),
+                    security,
+                    password: password.0.clone(),
+                    name: name.clone(),
+                    hidden,
+                });
+                wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0, hidden })
             }
-            Effect::LeaveWlan => wlan_worker(&self.wlan)?.send(wlan::Command::Leave),
+            Effect::JoinSaved { ssid } => {
+                self.keeping_wifi = None;
+                wlan_worker(&self.wlan)?.send(wlan::Command::JoinSaved { ssid })
+            }
+            Effect::LeaveWlan => {
+                self.keeping_wifi = None;
+                wlan_worker(&self.wlan)?.send(wlan::Command::Leave)
+            }
+            Effect::ForgetNetwork { ssid } => {
+                if self.keeping_wifi.as_ref().is_some_and(|s| s.ssid == ssid) {
+                    self.keeping_wifi = None;
+                }
+                if let Some(worker) = &self.wlan {
+                    worker.send(wlan::Command::Forget { ssid: ssid.clone() });
+                }
+                match wifi::forget_network(&ssid) {
+                    Ok(saved) => {
+                        skyward_sys::kmsg("a kept Wi-Fi network is forgotten")?;
+                        self.app.set_saved_wifi(saved_wifi(&saved));
+                    }
+                    Err(e) => {
+                        let why = format!("{e:#}");
+                        skyward_sys::kmsg(&format!("a kept Wi-Fi network was not forgotten: {why}"))?;
+                        self.app.set_saved_wifi(saved_wifi(&wifi::read()));
+                        self.app.report(&why, now);
+                    }
+                }
+            }
+            Effect::ForgetWifi => {
+                self.keeping_wifi = None;
+                match wifi::forget() {
+                    Ok(()) => {
+                        skyward_sys::kmsg("the kept Wi-Fi networks are taken away")?;
+                        if let Some(worker) = &self.wlan {
+                            worker.send(wlan::Command::ForgetAll);
+                        }
+                        self.app.wifi_forgotten(now);
+                    }
+                    Err(e) => {
+                        let why = format!("{e:#}");
+                        skyward_sys::kmsg(&format!("the kept Wi-Fi networks were not taken away: {why}"))?;
+                        self.app.report(&why, now);
+                    }
+                }
+            }
+            Effect::ReadModules => {
+                // Nothing is read from behind the lock: the page asks
+                // again once the owner's files are open.
+                if self.app.state.modules_reachable() {
+                    self.app.set_modules(modules::read());
+                }
+            }
+            Effect::SetModuleServed { id, served } => {
+                let done = modules::serve(&id, served);
+                self.modules_written(done.map(|()| ()), now);
+            }
+            Effect::SetModuleRemoved { id, removed } => {
+                let done = modules::remove(&id, removed);
+                self.modules_written(done.map(|()| ()), now);
+            }
+            Effect::DisableModules => {
+                let done = modules::disable_all().map(|_| ());
+                self.modules_written(done, now);
+            }
+            Effect::InstallModule { place, path } => {
+                ensure!(self.module_installer.is_none(), "a module is being installed already");
+                ensure!(
+                    !path.is_empty()
+                        && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
+                    "the module zip's path reaches out of its place"
+                );
+                self.module_installer = Some(modules::Worker::start(in_place(place, &path))?);
+            }
+            Effect::StopModuleInstall => {
+                if let Some(worker) = &self.module_installer {
+                    worker.stop();
+                }
+            }
             Effect::CheckUpdate => self.check_update()?,
             Effect::Download(release) => self.download(release, now)?,
             Effect::StopDownload => self.downloader.as_ref().context("there is no download to stop")?.stop(),
@@ -3068,21 +3452,22 @@ impl Pages<'_> {
             // typed; where those cannot be given, the entry still stands
             // and the page says so.
             Effect::Make { into, name, folder, mode } => {
-                let path = Path::new(&into).join(&name);
-                // A name already there is the folder's to refuse: making
-                // over it would throw away what it holds.
-                let taken = fs::symlink_metadata(&path).is_ok();
-                let made = if taken {
-                    Err(MakeRefused::Taken)
-                } else {
-                    ownership(Path::new(&into)).and_then(|own| {
-                        if folder {
-                            skyward_files::make_folders(&path, own).and_then(|()| skyward_files::set_mode(&path, mode).map(|_| ()))
+                // A name already there is refused, never made over:
+                // the entry is created new, as the folder compares
+                // names. What it is given first is what the folder
+                // gives its own, then the permissions ticked.
+                let made = ownership(Path::new(&into))
+                    .and_then(|own| skyward_files::make_entry_named(Path::new(&into), &name, folder, own))
+                    .and_then(|path| skyward_files::set_mode(&path, mode).map(|_| ()))
+                    .map_err(|e| {
+                        if e.is::<skyward_files::Taken>() {
+                            MakeRefused::Taken
+                        } else if skyward_files::read_only(&e) {
+                            MakeRefused::ReadOnly
                         } else {
-                            skyward_files::make_file(&path, own).and_then(|_| skyward_files::set_mode(&path, mode).map(|_| ()))
+                            MakeRefused::Failed(format!("{e:#}"))
                         }
-                    }).map_err(|e| MakeRefused::Failed(format!("{e:#}")))
-                };
+                    });
                 match made {
                     Ok(()) => {
                         self.app.made(Ok(()), now);
@@ -3208,7 +3593,8 @@ impl Pages<'_> {
             self.app.erase_ended(Err(EraseStop::Erased), now);
         } else {
             let steps = chosen.into_iter().map(step).collect();
-            self.eraser = Some(parts_wipe(&mut self.app, steps, &self.cfg.wipe.logs, false, None)?);
+            let keep_backups = self.app.state.keeps_backups();
+            self.eraser = Some(parts_wipe(&mut self.app, steps, &self.cfg.wipe.logs, false, None, keep_backups)?);
         }
         Ok(())
     }

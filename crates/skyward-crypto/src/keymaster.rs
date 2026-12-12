@@ -121,6 +121,27 @@ fn parameters(m: &mut Message, list: &[(i32, Value<'_>)]) {
     m.vec_with(count, &mut data, &children);
 }
 
+/// The parameters a decryption is opened with, or a key renewed with
+/// where `nonce` is left out, as the phone's own storage code names them:
+/// the block mode, the mac length, the padding, what the key is bound to
+/// where it is bound to anything, and the nonce. The purpose is the
+/// call's own first value and is refused as a parameter, so it is never
+/// in this list.
+fn gcm_param_list<'a>(app_id: &'a [u8], nonce: Option<&'a [u8]>) -> Vec<(i32, Value<'a>)> {
+    let mut list = vec![
+        (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
+        (TAG_MAC_LENGTH, Value::Integer(128)),
+        (TAG_PADDING, Value::Integer(PADDING_NONE)),
+    ];
+    if !app_id.is_empty() {
+        list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
+    }
+    if let Some(nonce) = nonce {
+        list.push((TAG_NONCE, Value::Blob(nonce)));
+    }
+    list
+}
+
 /// Read the elements of a `vec<KeyParameter>` whose array has just been
 /// taken, along with the blob each element carries. The blob is written for
 /// every element, empty or not, so one address follows per element.
@@ -402,31 +423,15 @@ impl<'a> Keymaster<'a> {
     /// and the nonce. The purpose is the call's own first value and is
     /// refused as a parameter.
     fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8]) {
-        let mut list = vec![
-            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
-            (TAG_MAC_LENGTH, Value::Integer(128)),
-            (TAG_PADDING, Value::Integer(PADDING_NONE)),
-        ];
-        if !app_id.is_empty() {
-            list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
-        }
-        list.push((TAG_NONCE, Value::Blob(nonce)));
-        parameters(m, &list);
+        parameters(m, &gcm_param_list(app_id, Some(nonce)));
     }
 
     /// What `upgradeKey` is told, as the phone's own storage code tells
     /// it: the same parameters a decryption is opened with, save the
-    /// nonce, which belongs to the message and not the key.
+    /// nonce, which belongs to the message and not the key. A renewal
+    /// carrying the nonce is refused, so it is left out by construction.
     fn upgrade_params(m: &mut Message, app_id: &[u8]) {
-        let mut list = vec![
-            (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
-            (TAG_MAC_LENGTH, Value::Integer(128)),
-            (TAG_PADDING, Value::Integer(PADDING_NONE)),
-        ];
-        if !app_id.is_empty() {
-            list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
-        }
-        parameters(m, &list);
+        parameters(m, &gcm_param_list(app_id, None));
     }
 
     /// Open a decryption with the phone's key naming what it is bound to as
@@ -653,4 +658,39 @@ fn refused_with(e: &anyhow::Error) -> Option<i32> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tags(list: &[(i32, Value<'_>)]) -> Vec<i32> {
+        list.iter().map(|(tag, _)| *tag).collect()
+    }
+
+    #[test]
+    fn a_decryption_names_its_binding_and_nonce_and_no_purpose() {
+        let list = gcm_param_list(b"bound", Some(&[7; 12]));
+        assert_eq!(tags(&list), [TAG_BLOCK_MODE, TAG_MAC_LENGTH, TAG_PADDING, TAG_APPLICATION_ID, TAG_NONCE]);
+        assert!(!tags(&list).contains(&TAG_PURPOSE), "the purpose is the call's first value");
+    }
+
+    #[test]
+    fn an_unbound_key_names_no_binding_and_a_renewal_no_nonce() {
+        assert_eq!(tags(&gcm_param_list(&[], Some(&[7; 12]))), [TAG_BLOCK_MODE, TAG_MAC_LENGTH, TAG_PADDING, TAG_NONCE]);
+        for app_id in [&b"bound"[..], &b""[..]] {
+            let list = gcm_param_list(app_id, None);
+            assert!(!tags(&list).contains(&TAG_NONCE), "a renewal with a nonce is refused");
+            assert!(!tags(&list).contains(&TAG_PURPOSE));
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_read_back_by_its_number() {
+        let refused = anyhow::anyhow!("the key service refused the call with its error -26");
+        assert_eq!(refused_with(&refused), Some(-26));
+        let renewed = anyhow::anyhow!("the key has to be renewed");
+        assert_eq!(refused_with(&renewed), Some(KEY_REQUIRES_UPGRADE));
+        assert_eq!(refused_with(&anyhow::anyhow!("something else")), None);
+    }
 }

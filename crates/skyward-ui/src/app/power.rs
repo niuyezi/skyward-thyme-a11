@@ -47,6 +47,9 @@ impl App {
             self.curtain.set(true, now);
         }
         self.woke_at = Some(now);
+        self.dark_since = None;
+        self.tap_candidate = None;
+        self.tap_down = None;
         self.stir(now);
     }
 
@@ -72,6 +75,69 @@ impl App {
         } else {
             self.wake(now);
         }
+    }
+
+    /// Whether work under way keeps a double tap from putting the
+    /// panel out: decrypting, installing, backing up or restoring,
+    /// downloading, a module or file job, partition work, erasing.
+    pub(super) fn double_tap_busy(&self) -> bool {
+        let s = &self.state;
+        matches!(s.data, Data::Locked { checking: true, .. })
+            || !matches!(s.install, Install::Idle | Install::Finished { .. } | Install::Wiped(_))
+            || s.backup_job.as_ref().is_some_and(|j| j.outcome.is_none())
+            || s.skyward_job.as_ref().is_some_and(|j| j.outcome.is_none())
+            || s.download.as_ref().is_some_and(|d| d.outcome.is_none())
+            || s.module_job.as_ref().is_some_and(|j| j.stage.running())
+            || s.job.as_ref().is_some_and(|j| j.outcome.is_none())
+            || s.part_work.as_ref().is_some_and(|j| j.outcome.is_none())
+    }
+
+    /// Whether a double tap may put the panel out from this page:
+    /// never from a keyboard page, the browser, the terminal or
+    /// editor, a menu, or a page whose work is under way.
+    pub(super) fn double_tap_sleep_page(&self) -> bool {
+        if !self.state.double_tap_sleep || self.double_tap_busy() {
+            return false;
+        }
+        if self.state.adding.as_ref().is_some_and(|a| a.choosing) {
+            return false;
+        }
+        !matches!(
+            self.screen(),
+            Screen::Decrypt
+                | Screen::Browser
+                | Screen::BrowserDownloads
+                | Screen::Editor
+                | Screen::Terminal
+                | Screen::Search
+                | Screen::WlanPassword
+                | Screen::WlanAdd
+                | Screen::Rename
+                | Screen::NewEntry
+                | Screen::NewMenu
+                | Screen::Clash
+                | Screen::Fastboot
+                | Screen::Erase
+                | Screen::CantStart
+                | Screen::Unhandled
+                | Screen::Installing
+                | Screen::BackupJob
+                | Screen::ModuleInstall
+                | Screen::PartWork
+        )
+    }
+
+    /// Whether `tap` followed by a finger down at (`x`, `y`) at `now`
+    /// is a double tap: the second landing 120 to 400 ms after the
+    /// first lifted, within 24 dp of it, on the same page unscrolled.
+    pub(super) fn double_tap(&self, tap: &Tap, x: f32, y: f32, now: u64, screen: Option<Screen>, scroll: f32) -> bool {
+        let gap = now.saturating_sub(tap.up);
+        let near = self.theme().m.dp(24.0);
+        (120..=400).contains(&gap)
+            && (x - tap.x).abs() <= near
+            && (y - tap.y).abs() <= near
+            && tap.screen == screen
+            && (tap.scroll - scroll).abs() < 0.5
     }
 
     /// The charging screen has gone, and what was drawn for it with it.
@@ -113,6 +179,9 @@ impl App {
         // again, which is when the power key lighting it says so.
         self.locked = true;
         self.unlock = 0.0;
+        self.dark_since = Some(now);
+        self.tap_candidate = None;
+        self.tap_down = None;
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
         self.display_on = false;
@@ -583,5 +652,111 @@ mod tests {
         app.install(Event::Finished(Outcome::Cancelled), 20);
         assert!(!app.display_on());
         assert_eq!(app.state.install, Install::Idle);
+    }
+
+    fn blank(app: &mut App, f: &Fonts, i: &DeviceInfo) -> (f32, f32) {
+        let fr = app.frame(f, i);
+        for y in (600..3000).step_by(40) {
+            for x in (200..1240).step_by(40) {
+                let (x, y) = (x as f32, y as f32);
+                if fr.hit(x, y).is_none() && fr.button.is_none() {
+                    return (x, y);
+                }
+            }
+        }
+        panic!("a blank part of the page");
+    }
+
+    fn tap_xy(app: &mut App, f: &Fonts, x: f32, y: f32, down: u64, up: u64) {
+        app.touch(Touch::Down(x, y), f, down);
+        app.touch(Touch::Up, f, up);
+    }
+
+    #[test]
+    fn a_double_tap_on_a_blank_part_sleeps_and_nothing_else_does() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        assert!(app.state.double_tap_sleep && !app.state.double_tap_wake, "sleep on, wake off by default");
+        let old = crate::settings::Settings::read("{}").unwrap();
+        assert!(old.double_tap_sleep && !old.double_tap_wake, "an old settings file reads the defaults");
+        let (x, y) = blank(&mut app, &f, &i);
+        // One tap, then one too slow, then one too far: still lit.
+        tap_xy(&mut app, &f, x, y, 1000, 1100);
+        assert!(app.display_on());
+        tap_xy(&mut app, &f, x, y, 2000, 2100);
+        assert!(app.display_on(), "too slow is two taps");
+        tap_xy(&mut app, &f, x + 400.0, y, 2300, 2400);
+        assert!(app.display_on(), "too far is two taps");
+        // A long press is not a tap.
+        tap_xy(&mut app, &f, x, y, 3000, 3400);
+        tap_xy(&mut app, &f, x, y, 3550, 3650);
+        assert!(app.display_on(), "a long press first does not count");
+        // The double tap itself: the second landing puts it out.
+        tap_xy(&mut app, &f, x, y, 5000, 5100);
+        app.touch(Touch::Down(x, y), &f, 5300);
+        assert!(!app.display_on(), "double-tap blank sleeps");
+        app.touch(Touch::Up, &f, 5400);
+        assert!(!app.display_on(), "lifting on the dark panel does not wake it");
+    }
+
+    #[test]
+    fn a_double_tap_on_a_control_a_keyboard_page_or_busy_work_does_not_sleep() {
+        let (f, i) = (fonts(), info());
+        // Blank, then a control: the control answers, the panel stays.
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        let (x, y) = blank(&mut app, &f, &i);
+        tap_xy(&mut app, &f, x, y, 1000, 1100);
+        let (bx, by) = spot(&mut app, &f, &i, Action::Open(Screen::Settings));
+        tap_xy(&mut app, &f, bx, by, 1300, 1400);
+        assert!(app.display_on() && app.screen() == Screen::Settings);
+        // A keyboard page never sleeps by double tap.
+        let mut app = App::new(Screen::Search, W, H, PPD);
+        let (x, y) = blank(&mut app, &f, &i);
+        tap_xy(&mut app, &f, x, y, 1000, 1100);
+        tap_xy(&mut app, &f, x, y, 1300, 1400);
+        assert!(app.display_on(), "the search keyboard page");
+        // Work under way: a backup running keeps the panel.
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.backup_job = Some(BackupJob {
+            restore: false,
+            place: Place::Storage,
+            checks: false,
+            plan: Vec::new(),
+            at: None,
+            outcome: None,
+            stopping: false,
+        });
+        let (x, y) = blank(&mut app, &f, &i);
+        tap_xy(&mut app, &f, x, y, 1000, 1100);
+        tap_xy(&mut app, &f, x, y, 1300, 1400);
+        assert!(app.display_on(), "a backup under way");
+        // Switched off, blank double tap does nothing.
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.double_tap_sleep = false;
+        let (x, y) = blank(&mut app, &f, &i);
+        tap_xy(&mut app, &f, x, y, 1000, 1100);
+        tap_xy(&mut app, &f, x, y, 1300, 1400);
+        assert!(app.display_on(), "switched off");
+    }
+
+    #[test]
+    fn a_double_tap_on_the_dark_panel_wakes_only_where_that_is_on() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.sleep(0);
+        tap_xy(&mut app, &f, 700.0, 1500.0, 1000, 1100);
+        tap_xy(&mut app, &f, 700.0, 1500.0, 1300, 1400);
+        assert!(!app.display_on(), "off by default");
+        app.state.double_tap_wake = true;
+        // Inside the dark guard nothing counts.
+        app.sleep(2000);
+        tap_xy(&mut app, &f, 700.0, 1500.0, 2100, 2200);
+        tap_xy(&mut app, &f, 700.0, 1500.0, 2400, 2500);
+        assert!(!app.display_on(), "too soon after going dark");
+        tap_xy(&mut app, &f, 700.0, 1500.0, 4000, 4100);
+        app.touch(Touch::Down(700.0, 1500.0), &f, 4300);
+        assert!(app.display_on() && app.lock_shown(), "wakes onto the lock screen");
+        app.touch(Touch::Up, &f, 4400);
+        assert!(app.lock_shown(), "the lifting finger does not unlock");
     }
 }

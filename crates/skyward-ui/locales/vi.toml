@@ -416,6 +416,11 @@ ip_address = "Địa chỉ IP"
 subnet_mask = "Mặt nạ mạng con"
 router = "Bộ định tuyến"
 forget = "Quên mạng"
+disconnect = "Ngắt kết nối"
+saved = "Đã lưu"
+out_of_range = "Ngoài vùng phủ sóng"
+saved_networks = "Mạng đã lưu"
+hidden_network = "Mạng ẩn"
 generation = "Wi-Fi {n}"
 off = "Tắt"
 turning_on = "Đang bật"
@@ -423,6 +428,11 @@ connecting = "Đang kết nối"
 not_connected = "Chưa kết nối"
 needs_login = "Mạng này cần đăng nhập trên trình duyệt thì mới vào được Internet, mà Skyward không có trình duyệt để đăng nhập. Hãy dùng mạng không cần đăng nhập, chẳng hạn điểm phát sóng của điện thoại."
 offline = "Mạng này không vào được Internet: {why}"
+auto_connect = "Kết nối khi khởi động"
+auto_connect_note = "Khi có mật khẩu đã lưu, tự kết nối với mạng đã ghi nhớ mạnh nhất lúc khởi động."
+remember = "Nhớ mật khẩu"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "Rất tốt"
@@ -565,6 +575,8 @@ merge = "Trượt để hợp nhất"
 fix = "Trượt để sửa"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "Trượt để tắt tất cả"
+install_module = "Trượt để cài"
 
 [page]
 home = "Trang chủ"
@@ -596,7 +608,18 @@ filesystems = "Hệ thống tệp"
 
 browser = "Trình duyệt"
 browser_downloads = "Tệp đã tải"
+root_modules = "Mô-đun"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Không dùng được tính năng rung"
+brightness = "Không đổi được độ sáng"
+settings = "Không đọc được cài đặt"
+details = "Không đọc được thông tin của điện thoại này"
+why = "Lý do có trong nhật ký"
 
 [skyward_update]
 updating = "Đang cập nhật"
@@ -623,6 +646,10 @@ light_mode = "Chế độ sáng"
 dark_mode = "Chế độ tối"
 brightness = "Độ sáng"
 screen_brightness = "Độ sáng màn hình"
+double_tap_sleep = "Chạm hai lần để tắt"
+double_tap_sleep_note = "Chạm hai lần vào vùng trống để tắt màn hình."
+double_tap_wake = "Chạm hai lần để bật"
+double_tap_wake_note = "Chạm hai lần vào màn hình tối để bật lại. Bảng cảm ứng vẫn thức và tốn điện hơn."
 vibration = "Rung"
 touch_vibration = "Rung khi chạm"
 vibration_intensity = "Cường độ rung"
@@ -631,6 +658,17 @@ file_transfer = "Truyền tệp"
 file_transfer_note = "Khi bật, máy tính có thể quản lý các tệp trong bộ nhớ trong sau khi bộ nhớ được giải mã."
 debugging = "Gỡ lỗi"
 about = "Giới thiệu"
+security = "Bảo mật"
+forget_lock = "Xoá mật khẩu đã lưu"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "Đã xoá mật khẩu đã lưu"
+no_lock = "Không có mật khẩu đã lưu"
+forget_wifi = "Xoá các mạng Wi-Fi đã lưu"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "Đã xoá các mạng Wi-Fi đã lưu"
+no_wifi = "Không có mạng Wi-Fi đã lưu"
 
 [reboot]
 to = "Khởi động lại vào"
@@ -688,6 +726,12 @@ to_see_files = "Giải mã để xem tệp của điện thoại"
 wrong_credential = "Đó không phải là mật khẩu khóa màn hình"
 key_service_gone = "Dịch vụ khóa không phản hồi; hãy thử lại sau ít phút"
 key_refused = "Dịch vụ khóa đã từ chối yêu cầu; hãy thử lại sau ít phút"
+remember = "Nhớ mật khẩu"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "Mật khẩu đã lưu không đúng và đã bị xoá"
 
 [install]
 current_system = "Hệ thống hiện tại"
@@ -862,9 +906,21 @@ everything = "Toàn bộ nội dung"
 stays = "Hệ thống và các bản cập nhật đã cài được giữ lại. Sau đó phải thiết lập lại điện thoại."
 note = "Muốn xóa dữ liệu ứng dụng hoặc bộ nhớ đệm ứng dụng thì phải giải mã phân vùng data trước. Dữ liệu đã xóa không thể lấy lại."
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "Giữ lại bản sao lưu"
+
+[wipe.backups_go]
+one = "{n} bản sao lưu trong bộ nhớ trong ({size}) cũng bị xóa. Muốn giữ lại, hãy sao chép Skyward/backups sang máy tính hoặc ổ USB trước."
+other = "{n} bản sao lưu trong bộ nhớ trong ({size}) cũng bị xóa. Muốn giữ lại, hãy sao chép Skyward/backups sang máy tính hoặc ổ USB trước."
+
+[wipe.backups_kept]
+one = "{n} bản sao lưu trong Skyward/backups, {size}"
+other = "{n} bản sao lưu trong Skyward/backups, {size}"
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de, cùng Android/data và Android/media trong bộ nhớ trong. Ứng dụng trở về trạng thái như lúc mới cài"
-media = "/data/media: ảnh, video và tệp trong /sdcard"
+media = "/data/media: ảnh, video và tệp trong /sdcard, gồm cả các bản sao lưu trong Skyward/backups"
+media_keeping = "/data/media: ảnh, video và tệp trong /sdcard, trừ Skyward/backups"
 app_caches = "cache và code_cache trong dữ liệu của từng ứng dụng, cùng cache trong Android/data. Ứng dụng sẽ tạo lại khi cần"
 system_caches = "/data/system/package_cache, /data/resource-cache và /data/cache, được tạo lại ở lần khởi động tới"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache và /data/ota, được biên dịch lại ở lần khởi động tới nên lần đó sẽ lâu hơn"
@@ -920,6 +976,8 @@ license = "giayphep giay phep nguonmo"
 fonts = "phongchu phong chu"
 
 browser = "trinhduyet trinh duyet web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "Nội dung"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta và recovery"
@@ -939,6 +997,20 @@ verify = "Xác minh khi xong"
 verify_note = "Kiểm tra các tệp của bản sao lưu còn nguyên vẹn"
 note = "Bản sao lưu nằm trong thư mục Skyward/backups, đặt tên theo thời điểm bắt đầu."
 
+[backup.left_out]
+title = "Không có trong bản sao lưu này"
+no_key = "Được mã hóa lại mỗi lần khởi động"
+changed = "Thay đổi trong lúc sao lưu"
+failed = "Không đọc được"
+
+[backup.left_out.more]
+one = "và {n} mục khác"
+other = "và {n} mục khác"
+
+[backup.left_out.note]
+one = "{n} mục không có trong bản sao lưu này và khi khôi phục sẽ được giữ nguyên như trên điện thoại này. Tệp backup.toml trong thư mục của bản sao lưu liệt kê toàn bộ."
+other = "{n} mục không có trong bản sao lưu này và khi khôi phục sẽ được giữ nguyên như trên điện thoại này. Tệp backup.toml trong thư mục của bản sao lưu liệt kê toàn bộ."
+
 [restore]
 backups = "Bản sao lưu"
 none = "Không có bản sao lưu"
@@ -953,6 +1025,7 @@ overwrites = "Khôi phục sẽ ghi bản sao lưu đè lên nội dung hiện c
 data_note = "Phân vùng data nhận lại ứng dụng và dữ liệu của ứng dụng, tài khoản và cài đặt, gồm cả thư mục Android trong bộ nhớ trong, còn các tệp của bạn trong bộ nhớ trong, khóa màn hình và vân tay được giữ nguyên. Nếu phân vùng data đã được tạo lại sau khi sao lưu, như khi đặt lại dữ liệu gốc, bạn cần đăng nhập lại vào một số ứng dụng."
 media_note = "Bộ nhớ trong nhận lại các tệp trong bản sao lưu: tệp trùng tên bị thay thế, các tệp khác được giữ nguyên."
 other_version = "Bản sao lưu này thuộc {was}, còn điện thoại này đang chạy {now}. Chỉ khôi phục một trong hai loại phân vùng khởi động và phân vùng hệ thống có thể khiến điện thoại không khởi động được."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Xóa bản sao lưu"
 ask_delete = "Xóa bản sao lưu này? Không thể lấy lại sau khi xóa."
 
@@ -1291,6 +1364,10 @@ name_slash = "Tên không được chứa “/”"
 name_taken = "Thư mục này đã có “{name}”"
 renamed = "Đã đổi tên"
 made = "Đã tạo"
+new_file_read_only = "Vị trí này chỉ cho phép đọc nên không tạo được tệp ở đây"
+new_folder_read_only = "Vị trí này chỉ cho phép đọc nên không tạo được thư mục ở đây"
+new_file_failed = "Không tạo được tệp: {why}"
+new_folder_failed = "Không tạo được thư mục: {why}"
 inside_itself = "Không thể đưa “{name}” vào chính nó"
 already_there = "“{name}” đã ở trong thư mục này"
 copied = "Đã sao chép"
@@ -1405,3 +1482,37 @@ download_state_cancelled = "Đã hủy"
 [lock]
 hint = "Vuốt để mở khóa"
 slide = "Vuốt"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Đang đọc các mô-đun…"
+unreadable = "Không đọc được các mô-đun"
+no_root = "Không có giải pháp root"
+no_root_note = "Hệ thống không có giải pháp root nào phục vụ mô-đun: hãy cài Magisk, KernelSU hoặc APatch trước."
+none = "Không có mô-đun"
+left_out = "Đã tắt"
+to_remove = "Sẽ bị gỡ"
+disable_all_note = "Dành cho hệ thống không khởi động được vì một mô-đun: mọi mô-đun vẫn ở nguyên chỗ và được phục vụ lại khi bật lên."
+removed = "Gỡ"
+install = "Cài mô-đun"
+choose_in_storage = "Chọn mô-đun trong bộ nhớ trong"
+choose_on_usb_drive = "Chọn mô-đun trên ổ USB"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Đang giải nén mô-đun"
+installed = "Đã cài mô-đun"
+failed = "Không cài được mô-đun"
+
+[root_modules.count]
+one = "{n} mô-đun"
+other = "{n} mô-đun"

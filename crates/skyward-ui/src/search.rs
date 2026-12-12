@@ -53,6 +53,7 @@ pub const ENTRIES: &[Entry] = &[
     entry(texts::install::title::FROM_USB_DRIVE, INSTALL, Screen::Install, keys::FROM_USB_DRIVE),
     entry(texts::install::title::FROM_COMPUTER, INSTALL, Screen::Install, keys::FROM_COMPUTER),
     entry(page::BACKUP, HOME, Screen::Backup, keys::BACKUP),
+    entry(page::ROOT_MODULES, HOME, Screen::Modules, keys::ROOT_MODULES),
     entry(page::RESTORE, HOME, Screen::Restore, keys::RESTORE),
     entry(MOUNT, HOME, Screen::Mount, keys::MOUNT),
     entry(page::WIPE, HOME, Screen::Wipe, keys::WIPE),
@@ -172,10 +173,12 @@ mod tests {
     }
 
     #[test]
-    fn the_second_system_is_found_where_the_phone_can_hold_one() {
-        assert_eq!(titles("sxt"), ["双系统"]);
-        assert_eq!(titles("qiehuan"), ["双系统"]);
-        assert_eq!(find("dual", Lang::En).iter().map(|e| Lang::En.pick(e.title)).collect::<Vec<_>>(), ["Dual boot"]);
+    fn no_second_system_is_found_because_this_recovery_holds_none() {
+        // Dual boot was taken out of this fork on purpose: nothing in
+        // search may lead to a page that is not there.
+        assert!(titles("sxt").is_empty(), "{:?}", titles("sxt"));
+        assert!(titles("qiehuan").is_empty(), "{:?}", titles("qiehuan"));
+        assert!(find("dual", Lang::En).is_empty());
     }
 
     #[test]

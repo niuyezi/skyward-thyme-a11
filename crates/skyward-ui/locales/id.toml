@@ -413,6 +413,11 @@ ip_address = "Alamat IP"
 subnet_mask = "Subnet mask"
 router = "Router"
 forget = "Lupakan jaringan"
+disconnect = "Putuskan sambungan"
+saved = "Tersimpan"
+out_of_range = "Di luar jangkauan"
+saved_networks = "Jaringan tersimpan"
+hidden_network = "Jaringan tersembunyi"
 generation = "Wi-Fi {n}"
 off = "Nonaktif"
 turning_on = "Mengaktifkan"
@@ -420,6 +425,11 @@ connecting = "Menghubungkan"
 not_connected = "Tidak terhubung"
 needs_login = "Jaringan ini memerlukan login di browser sebelum dapat mengakses internet, dan Skyward tidak memiliki browser untuk login. Gunakan jaringan yang tidak memerlukan login, misalnya hotspot ponsel."
 offline = "Jaringan ini tidak dapat mengakses internet: {why}"
+auto_connect = "Sambung saat mulai"
+auto_connect_note = "Dengan kata sandi tersimpan, menyambung ke jaringan terkuat yang diingat saat mulai."
+remember = "Ingat kata sandi"
+# English placeholder: not yet translated for this language.
+remember_note = "Kept in plain text on /metadata, root-only, and joined again as the recovery starts."
 
 [wlan.signal]
 excellent = "Sangat baik"
@@ -560,6 +570,8 @@ merge = "Geser untuk gabungkan"
 fix = "Geser untuk perbaiki"
 turn_on = "Slide to turn on"
 turn_off = "Slide to turn off"
+disable_modules = "Geser untuk nonaktifkan semua"
+install_module = "Geser untuk instal"
 
 [page]
 home = "Beranda"
@@ -591,7 +603,18 @@ filesystems = "Sistem file"
 
 browser = "Peramban"
 browser_downloads = "Unduhan"
+root_modules = "Modul"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "Getaran tidak tersedia"
+brightness = "Kecerahan tidak dapat diubah"
+settings = "Tidak dapat membaca setelan"
+details = "Tidak dapat membaca detail ponsel ini"
+why = "Sebabnya ada di log"
 
 [skyward_update]
 updating = "Mengupdate"
@@ -618,6 +641,10 @@ light_mode = "Mode terang"
 dark_mode = "Mode gelap"
 brightness = "Kecerahan"
 screen_brightness = "Kecerahan layar"
+double_tap_sleep = "Ketuk dua kali untuk tidur"
+double_tap_sleep_note = "Ketuk dua kali area kosong untuk mematikan layar."
+double_tap_wake = "Ketuk dua kali untuk bangun"
+double_tap_wake_note = "Ketuk dua kali layar gelap untuk menyalakannya. Panel sentuh tetap bangun dan memakai lebih banyak daya."
 vibration = "Getaran"
 touch_vibration = "Getaran sentuhan"
 vibration_intensity = "Intensitas getaran"
@@ -626,6 +653,17 @@ file_transfer = "Transfer file"
 file_transfer_note = "Jika aktif, komputer dapat mengelola file di penyimpanan internal setelah penyimpanan itu didekripsi."
 debugging = "Proses debug"
 about = "Tentang"
+security = "Keamanan"
+forget_lock = "Hapus kata sandi tersimpan"
+# English placeholder: not yet translated for this language.
+forget_lock_note = "Stored in plain text on /metadata. The next start asks for the screen lock again."
+lock_deleted = "Kata sandi tersimpan sudah dihapus"
+no_lock = "Tidak ada kata sandi tersimpan"
+forget_wifi = "Hapus jaringan Wi-Fi tersimpan"
+# English placeholder: not yet translated for this language.
+forget_wifi_note = "Passwords are kept in plain text on /metadata. The recovery joins none of them by itself after this."
+wifi_deleted = "Jaringan Wi-Fi tersimpan sudah dihapus"
+no_wifi = "Tidak ada jaringan Wi-Fi tersimpan"
 
 [reboot]
 to = "Mulai ulang ke"
@@ -683,6 +721,12 @@ to_see_files = "Dekripsi untuk melihat file ponsel"
 wrong_credential = "Itu bukan kata sandi kunci layar"
 key_service_gone = "Layanan kunci tidak merespons; coba lagi sebentar lagi"
 key_refused = "Layanan kunci menolak permintaan; coba lagi sebentar lagi"
+remember = "Ingat kata sandi"
+# English placeholder: not yet translated for this language.
+remember_note = "Stored in plain text on /metadata: anyone who can read that partition can read it. Tap again to confirm."
+# English placeholder: not yet translated for this language.
+remember_on_note = "Kept in plain text on /metadata and tried once at the next start. Turn off to delete it."
+lock_forgotten = "Kata sandi tersimpan salah dan dihapus"
 
 [install]
 current_system = "Sistem saat ini"
@@ -857,9 +901,19 @@ everything = "Semuanya"
 stays = "Sistem dan update yang terinstal tetap ada. Setelah itu ponsel harus disiapkan lagi."
 note = "Menghapus data aplikasi atau cache aplikasi memerlukan partisi data yang sudah didekripsi. Yang sudah dihapus tidak dapat dikembalikan."
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "Pertahankan cadangan"
+
+[wipe.backups_go]
+other = "{n} cadangan di penyimpanan internal ({size}) ikut dihapus. Untuk mempertahankannya, salin dulu Skyward/backups ke komputer atau drive USB."
+
+[wipe.backups_kept]
+other = "{n} cadangan di Skyward/backups, {size}"
+
 [wipe.what]
 app_data = "/data/data, /data/user, /data/user_de, serta Android/data dan Android/media di penyimpanan internal. Aplikasi kembali seperti saat baru diinstal"
-media = "/data/media: foto, video, dan file di /sdcard"
+media = "/data/media: foto, video, dan file di /sdcard, termasuk cadangan di Skyward/backups"
+media_keeping = "/data/media: foto, video, dan file di /sdcard, kecuali Skyward/backups"
 app_caches = "cache dan code_cache di data setiap aplikasi, serta cache di Android/data. Aplikasi membuatnya lagi saat diperlukan"
 system_caches = "/data/system/package_cache, /data/resource-cache, dan /data/cache, dibuat lagi saat booting berikutnya"
 art = "/data/dalvik-cache, /data/misc/apexdata/com.android.art/dalvik-cache, dan /data/ota, dikompilasi lagi saat booting berikutnya, yang akan berlangsung lebih lama"
@@ -914,6 +968,8 @@ license = "lisensi sumber terbuka"
 fonts = "huruf antarmuka tampilan"
 
 browser = "peramban browser web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "Isi"
 boot_holds = "boot, init_boot, vendor_boot, dtbo, vbmeta, dan recovery"
@@ -933,6 +989,18 @@ verify = "Verifikasi di akhir"
 verify_note = "Memeriksa keutuhan file cadangan"
 note = "Cadangan disimpan di folder Skyward/backups, dinamai menurut waktu mulainya."
 
+[backup.left_out]
+title = "Tidak ada dalam cadangan ini"
+no_key = "Dienkripsi ulang setiap kali booting"
+changed = "Berubah selama pencadangan"
+failed = "Tidak dapat dibaca"
+
+[backup.left_out.more]
+other = "dan {n} lainnya"
+
+[backup.left_out.note]
+other = "{n} item tidak ada dalam cadangan ini, dan saat dipulihkan tetap seperti yang ada di ponsel ini. Semuanya tercantum di backup.toml dalam folder cadangan."
+
 [restore]
 backups = "Cadangan"
 none = "Tidak ada cadangan"
@@ -947,6 +1015,7 @@ overwrites = "Pemulihan menimpa isi bagian yang dipilih dengan isi cadangan."
 data_note = "Aplikasi beserta datanya, akun, dan setelan di partisi data dikembalikan, termasuk folder Android di penyimpanan internal, sedangkan file Anda di penyimpanan internal, kunci layar, dan sidik jari tetap seperti semula. Jika partisi data dibuat ulang setelah pencadangan, seperti pada reset pabrik, Anda perlu login lagi di beberapa aplikasi."
 media_note = "File dalam cadangan dikembalikan ke penyimpanan internal: file dengan nama yang sama diganti, dan file lainnya tetap seperti semula."
 other_version = "Cadangan ini berasal dari {was}, sedangkan ponsel ini menjalankan {now}. Memulihkan hanya salah satu dari partisi boot dan partisi sistem dapat membuat ponsel tidak dapat booting."
+other_slot = "This backup was made from slot {was}. Its system partitions are written to slot {now}, the one this phone runs from now; its boot partitions go back to the slot each was read from."
 delete = "Hapus cadangan"
 ask_delete = "Hapus cadangan ini? Yang dihapus tidak dapat dikembalikan."
 
@@ -1284,6 +1353,10 @@ name_slash = "Nama tidak boleh berisi “/”"
 name_taken = "Folder ini sudah berisi “{name}”"
 renamed = "Nama diganti"
 made = "Dibuat"
+new_file_read_only = "Lokasi ini hanya-baca, berkas tidak dapat dibuat di sini"
+new_folder_read_only = "Lokasi ini hanya-baca, folder tidak dapat dibuat di sini"
+new_file_failed = "Tidak dapat membuat berkas: {why}"
+new_folder_failed = "Tidak dapat membuat folder: {why}"
 inside_itself = "“{name}” tidak dapat dimasukkan ke dalam dirinya sendiri"
 already_there = "“{name}” sudah ada di folder ini"
 copied = "Disalin"
@@ -1398,3 +1471,36 @@ download_state_cancelled = "Dibatalkan"
 [lock]
 hint = "Geser untuk membuka kunci"
 slide = "Geser"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "Membaca modul…"
+unreadable = "Modul tidak dapat dibaca"
+no_root = "Tidak ada solusi root"
+no_root_note = "Sistem tidak punya solusi root yang menyajikan modul: pasang Magisk, KernelSU, atau APatch dulu."
+none = "Tidak ada modul"
+left_out = "Dinonaktifkan"
+to_remove = "Akan dihapus"
+disable_all_note = "Untuk sistem yang gagal menyala karena sebuah modul: semua modul tetap di tempatnya dan disajikan lagi setelah dinyalakan."
+removed = "Hapus"
+install = "Pasang modul"
+choose_in_storage = "Pilih modul di penyimpanan internal"
+choose_on_usb_drive = "Pilih modul di drive USB"
+# English placeholder: not yet translated for this language.
+what = "The zip is unpacked into the data partition. A new module goes into /data/adb/modules; an update of one already there is staged in /data/adb/modules_update and merged at the next start. Either way it takes effect after a reboot."
+# English placeholder: not yet translated for this language.
+caution = "Not every module installs whole without its script: one that relies on customize.sh to choose files or set permissions may be incomplete, and a bad module can keep the system from starting. Disable it here if that happens."
+# English placeholder: not yet translated for this language.
+script_not_run = "The module's script does not run"
+# English placeholder: not yet translated for this language.
+script_not_run_note = "customize.sh and install.sh are never run here. A module that unpacks itself (SKIPUNZIP=1) or only installs by its script is refused."
+# English placeholder: not yet translated for this language.
+merging = "Merged at next start"
+# English placeholder: not yet translated for this language.
+decrypt_first = "Decrypt first: modules live behind the screen lock, and nothing is listed until the owner's files are open."
+unpacking = "Mengekstrak modul"
+installed = "Modul terpasang"
+failed = "Modul tidak dapat dipasang"
+
+[root_modules.count]
+other = "{n} modul"

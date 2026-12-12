@@ -8,6 +8,25 @@ impl App {
         let l = self.state.lang;
         match action {
             Action::Open(s) => {
+                // A place opened from its own page chooses a package; the
+                // modules page opens one for a module itself.
+                if matches!(s, Screen::Choose(_)) {
+                    self.state.choosing = Wanted::Package;
+                }
+                // The modules live behind the screen lock, so while the
+                // owner's files are closed the page that opens them
+                // stands in, and the modules open once it has. Nothing
+                // is listed before then.
+                if s == Screen::Modules && !self.state.modules_reachable() {
+                    self.state.decrypt_after = Some(Screen::Modules);
+                    self.open(Screen::Decrypt);
+                    return self.arrive_at(Screen::Decrypt);
+                }
+                // Opened by its own row, the partition's page opens the
+                // partition and nothing else.
+                if s == Screen::Decrypt {
+                    self.state.decrypt_after = None;
+                }
                 if s == Screen::Search && self.screen() == Screen::Home {
                     // The bar moves up from where it stands unfolded: a
                     // page easing there for the keys gets there at once.
@@ -66,7 +85,13 @@ impl App {
                     Switch::KeepRecovery => &mut self.state.keep_recovery,
                     Switch::KeepBoot => &mut self.state.keep_boot,
                     Switch::PatchAfterInstall => &mut self.state.patch_after_install,
+                    Switch::KeepBackups => &mut self.state.keep_backups,
                     Switch::ShowPassword => &mut self.state.show_password,
+                    Switch::RememberWifi => &mut self.state.remember_wifi,
+                    Switch::AutoWifi => &mut self.state.auto_wifi,
+                    Switch::DoubleTapSleep => &mut self.state.double_tap_sleep,
+                    Switch::DoubleTapWake => &mut self.state.double_tap_wake,
+                    Switch::HiddenNetwork => &mut self.state.adding.as_mut().expect("the switch is on the page that adds a network").hidden,
                     Switch::Wlan | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                 };
                 *on = !*on;
@@ -83,6 +108,81 @@ impl App {
                 let row = &self.state.mounts.as_ref().expect("a partition toggled is one the page lists")[i];
                 let base = row.base.clone();
                 return vec![if row.mounted { Effect::Unmount(base) } else { Effect::Mount(base) }];
+            }
+            // Keeping the screen lock is off unless asked for, and asking
+            // takes two taps: the first only arms the plain-text warning
+            // its row shows, the second confirms it. Turning it off takes
+            // the one kept away at once.
+            Action::Remember => {
+                if self.state.keep_lock {
+                    self.state.keep_lock = false;
+                    self.state.keep_lock_asking = false;
+                    let kept = self.state.kept_lock;
+                    self.refresh();
+                    if kept {
+                        return vec![Effect::ForgetSecret];
+                    }
+                } else if self.state.keep_lock_asking {
+                    self.state.keep_lock = true;
+                    self.state.keep_lock_asking = false;
+                    self.refresh();
+                } else {
+                    self.state.keep_lock_asking = true;
+                    self.refresh();
+                }
+            }
+            Action::ForgetKept => {
+                if !self.state.kept_lock {
+                    self.say(l.pick(texts::settings::NO_LOCK), now);
+                    return Vec::new();
+                }
+                self.state.keep_lock = false;
+                self.state.keep_lock_asking = false;
+                self.refresh();
+                return vec![Effect::ForgetSecret];
+            }
+            Action::ForgetWifi => {
+                if self.state.wifi_saved == 0 {
+                    self.say(l.pick(texts::settings::NO_WIFI), now);
+                    return Vec::new();
+                }
+                return vec![Effect::ForgetWifi];
+            }
+            // The switch moves at once; the runtime then tells how the
+            // solution took to it, and the page is read again.
+            Action::ModuleServed(i) => {
+                let Some(module) = self.module_mut(i) else { return Vec::new() };
+                module.disabled.toggle();
+                let (id, served) = (module.id.clone(), !module.disabled);
+                self.refresh();
+                return vec![Effect::SetModuleServed { id, served }];
+            }
+            Action::ModuleRemoved(i) => {
+                let Some(module) = self.module_mut(i) else { return Vec::new() };
+                module.removing.toggle();
+                let (id, removed) = (module.id.clone(), module.removing);
+                self.refresh();
+                return vec![Effect::SetModuleRemoved { id, removed }];
+            }
+            // A zip is chosen in internal storage or on a USB drive, as a
+            // package is on the install page, and installed as a module
+            // rather than a package. Internal storage waits on the
+            // owner's screen lock: the decrypt page opens it first.
+            Action::ModuleFile(Place::Storage) if !self.state.data.storage_open() => {
+                return self.act(Action::Open(Screen::Decrypt), now);
+            }
+            Action::ModuleFile(place) if !self.state.place_open(place) => {}
+            Action::ModuleFile(place) => {
+                self.state.choosing = Wanted::Module;
+                self.open(Screen::Choose(place));
+                return self.arrive_at(Screen::Choose(place));
+            }
+            Action::StopModuleInstall => {
+                if let Some(job) = self.state.module_job.as_mut().filter(|job| job.stage.running() && !job.stopping) {
+                    job.stopping = true;
+                    self.refresh();
+                    return vec![Effect::StopModuleInstall];
+                }
             }
             Action::RebootTarget(i) => {
                 self.state.reboot = i;
@@ -188,7 +288,7 @@ impl App {
                 self.state.making = Some(Making {
                     folder: action == Action::NewFolder,
                     name: String::new(),
-                    mode: NEW_MODE,
+                    mode: if action == Action::NewFolder { NEW_FOLDER_MODE } else { NEW_MODE },
                 });
                 self.state.layer = Layer::Letters;
                 self.open(Screen::NewEntry);
@@ -414,7 +514,15 @@ impl App {
                         self.state.folder_mut(screen).leave(scroll);
                         return vec![Effect::ReadPlace(place, path)];
                     }
-                    FileKind::File | FileKind::Link { folder: false, .. } => return self.install_file(place, path, entry.size, now),
+                    FileKind::File | FileKind::Link { folder: false, .. } => {
+                        return match self.state.choosing {
+                            Wanted::Package => self.install_file(place, path, entry.size, now),
+                            Wanted::Module => {
+                                self.module_chosen(place, path, entry.name.clone());
+                                Vec::new()
+                            }
+                        };
+                    }
                     FileKind::Special => unreachable!("a place lists no special files"),
                 }
             }
@@ -434,6 +542,11 @@ impl App {
                 if w.joined.as_ref().is_some_and(|j| j.ssid == network.ssid) {
                     return self.act(Action::OpenJoined, now);
                 }
+                // A network kept joins with the password kept for it;
+                // the pages never hold that password themselves.
+                if self.state.saved_wifi.iter().any(|s| s.ssid == network.ssid) {
+                    return vec![Effect::JoinSaved { ssid: network.ssid }];
+                }
                 match network.security {
                     Security::Wep => self.say(l.pick(texts::toast::WEP_UNSUPPORTED), now),
                     Security::Enterprise => self.say(l.pick(texts::toast::ENTERPRISE_UNSUPPORTED), now),
@@ -444,6 +557,8 @@ impl App {
                             name: network.name,
                             security: network.security,
                             password: Secret::default(),
+                            remember: self.state.remember_wifi,
+                            hidden: false,
                         }]
                     }
                 }
@@ -474,14 +589,48 @@ impl App {
                     self.open(Screen::WlanNetwork);
                 }
             }
+            // Disconnecting is not forgetting: what is kept of the
+            // network stays kept, and a later start may join it again.
             Action::LeaveNetwork => {
                 let mut fx = self.back(now);
                 fx.push(Effect::LeaveWlan);
                 return fx;
             }
+            // Forgetting takes the kept password away, and leaves the
+            // network where it is the one joined.
+            Action::ForgetNetwork => {
+                let Some(ssid) = self.state.details.as_ref().map(|n| n.ssid.clone()) else { return Vec::new() };
+                let joined = self.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| j.ssid == ssid);
+                self.state.saved_wifi.retain(|s| s.ssid != ssid);
+                self.state.wifi_saved = self.state.saved_wifi.len();
+                let mut fx = self.back(now);
+                if joined {
+                    fx.push(Effect::LeaveWlan);
+                }
+                fx.push(Effect::ForgetNetwork { ssid });
+                return fx;
+            }
+            Action::SavedDetails(i) => {
+                let Some(saved) = self.state.saved_wifi.get(i).cloned() else { return Vec::new() };
+                self.state.details = Some(Network {
+                    ssid: saved.ssid,
+                    name: saved.name,
+                    signal: 0,
+                    frequency: 0,
+                    bands: Default::default(),
+                    security: saved.security,
+                });
+                self.open(Screen::WlanNetwork);
+            }
+            Action::ConnectSaved => {
+                let Some(ssid) = self.state.details.as_ref().map(|n| n.ssid.clone()) else { return Vec::new() };
+                let mut fx = self.back(now);
+                fx.push(Effect::JoinSaved { ssid });
+                return fx;
+            }
             Action::Rescan => return vec![Effect::ScanWlan],
             Action::AddNetwork => {
-                self.state.adding = Some(Adding { name: String::new(), security: Security::Open, field: Field::Name, choosing: false });
+                self.state.adding = Some(Adding { name: String::new(), security: Security::Open, hidden: false, field: Field::Name, choosing: false });
                 self.state.password.clear();
                 self.state.show_password = false;
                 self.state.layer = Layer::Letters;
@@ -754,7 +903,7 @@ impl App {
                         None => {
                             let password = Secret(std::mem::take(&mut self.state.password));
                             let mut fx = self.back(now);
-                            fx.push(Effect::JoinWlan { ssid: network.ssid, name: network.name, security: network.security, password });
+                            fx.push(Effect::JoinWlan { ssid: network.ssid, name: network.name, security: network.security, password, remember: self.state.remember_wifi, hidden: false });
                             return fx;
                         }
                     }
@@ -778,13 +927,13 @@ impl App {
                             self.say(&why, now)
                         }
                         None => {
-                            let (name, security) = (a.name.clone(), a.security);
+                            let (name, security, hidden) = (a.name.clone(), a.security, a.hidden);
                             let password = match security.password() {
                                 true => Secret(std::mem::take(&mut self.state.password)),
                                 false => Secret::default(),
                             };
                             let mut fx = self.back(now);
-                            fx.push(Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security, password });
+                            fx.push(Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security, password, remember: self.state.remember_wifi, hidden });
                             return fx;
                         }
                     }
@@ -919,6 +1068,25 @@ impl App {
                     fx.push(Effect::Flash { partition: name.clone(), place, pick: choice.pick });
                     self.state.install = Install::Flashing { partition: name, stage: None };
                     self.refresh();
+                }
+            }
+            // Every switch on the page moves at once, and the runtime then
+            // leaves them all out of the next start and reads them again.
+            Confirm::DisableModules => {
+                if let Some(rows) = self.state.modules.as_mut().and_then(|read| read.as_mut().ok()) {
+                    for module in &mut rows.modules {
+                        module.disabled = true;
+                    }
+                    self.refresh();
+                    fx.push(Effect::DisableModules);
+                }
+            }
+            // The zip chosen is unpacked, its script never run, and the
+            // page follows it from the first file on.
+            Confirm::InstallModule => {
+                if let Some(job) = self.state.module_job.as_ref().filter(|job| job.stage == ModuleStage::Ready) {
+                    fx.push(Effect::InstallModule { place: job.place, path: job.path.clone() });
+                    self.module_install_started();
                 }
             }
         }

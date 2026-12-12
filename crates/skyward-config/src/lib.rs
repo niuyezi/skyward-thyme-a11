@@ -44,20 +44,22 @@ pub mod ramdisk {
     /// gzip file, which the recovery unpacks before it is installed.
     pub const SELF_IMAGE: &str = "skyward/self.img.gz";
     /// The recovery environment the running recovery boots under, gzipped:
-    /// the files of the third-party base's ramdisk that the phone's stock
-    /// ramdisk does not hold, or holds with other contents — the `init`
-    /// that reads the start for itself, the policy it runs under, and the
-    /// services and libraries a start in the recovery needs. This
-    /// recovery's own tree and the installers are left out, and are put in
-    /// from the running recovery's files.
+    /// the files of the ramdisk built here that the phone's stock ramdisk
+    /// does not hold, or holds with other contents. On a stock base that
+    /// is only what Skyward itself adds — its init rules, its property
+    /// file, its command links, and the first-stage shim when one is
+    /// packed. On the legacy third-party base it is that base's whole
+    /// environment besides. This recovery's own tree and the installers
+    /// are left out, and are put in from the running recovery's files.
     ///
     /// A permanent install puts these into the ramdisk the phone's boot
     /// partition holds. A phone whose bootloader hands every start to the
     /// installed system — Xiaomi's does on thyme, with
     /// `androidboot.force_normal_boot=1` on every start, a recovery start
     /// included — can only come up in the recovery from an `init` that
-    /// reads the start for itself, and that `init` is only in the
-    /// third-party base's ramdisk.
+    /// reads the start for itself: the shim Skyward is moving to, or, on
+    /// the legacy leg kept until the stock base is proven on the phone,
+    /// the third-party base's `init`.
     ///
     /// The environment is not read from the running root instead: by the
     /// time an install runs, the phone's own partitions are mounted over
@@ -65,6 +67,44 @@ pub mod ramdisk {
     /// files, not the ramdisk's — the rebuild would take in the whole of
     /// them and the image would no longer fit the partition.
     pub const ENV_RAMDISK: &str = "skyward/env-ramdisk.cpio.gz";
+    /// The first program the kernel runs from the ramdisk. On a stock
+    /// base this is a link to [`STOCK_INIT`]; a first-stage shim packed
+    /// in its place reads the start for itself and hands over to that
+    /// init either way.
+    pub const INIT: &str = "init";
+    /// The stock init a shim hands over to, kept where the stock ramdisk
+    /// holds it so a system start runs it exactly as the phone's own
+    /// image does.
+    pub const STOCK_INIT: &str = "system/bin/init";
+    /// The folder whose presence tells stock init the ramdisk is the
+    /// installed system's first stage. A temporary image drops it so
+    /// init reads the ramdisk as the recovery's own; a permanent image
+    /// keeps it, which is also what keeps the recovery's property file
+    /// from ever being read by a system start.
+    pub const FIRST_STAGE: &str = "first_stage_ramdisk";
+    /// The kernel command-line word that marks a start from memory: the
+    /// packer writes it into a temporary image's header, and the
+    /// recovery reads it back to tell that start from one off the boot
+    /// partition. It is Skyward's own word, replacing the third-party
+    /// base's `twrpfastboot`, which only the legacy leg still carries.
+    pub const TEMPBOOT_PARAM: &str = "skyward.tempboot";
+    /// [`TEMPBOOT_PARAM`] as the packer writes it.
+    pub const TEMPBOOT_CMDLINE: &str = "skyward.tempboot=1";
+    /// The third-party base's own start-from-memory word, named here so
+    /// the packer can refuse to forge it on a stock base and the
+    /// recovery can keep reading it on the legacy leg alone.
+    pub const LEGACY_TEMPBOOT_PARAM: &str = "twrpfastboot";
+
+    /// Whether a start is the permanent one off the boot partition, from
+    /// the marks on its command line: Skyward's own `skyward.tempboot=1`
+    /// on a stock base, or the legacy base's `twrpfastboot` word on the
+    /// legacy leg alone. Either mark means the start came from memory
+    /// (`fastboot boot`), so the install page must not take it for the
+    /// flashed start; a `skyward.tempboot` of any other value is not the
+    /// mark the packer writes and says nothing.
+    pub fn permanent_start(tempboot: Option<&str>, legacy: Option<&str>) -> bool {
+        tempboot != Some("1") && legacy.is_none()
+    }
     /// The Magisk installers this recovery carries, each a zip an install
     /// runs the script of: the branches its advanced page offers to patch
     /// a boot image with, and to install after a system. Each is carried
@@ -147,16 +187,60 @@ pub struct DeviceConfig {
 }
 
 /// The stock build a recovery is made on: the phone maker's full update
-/// package of it, whose recovery partition the recovery is built on top
-/// of, and that partition as it should come out of the package.
+/// package of it, the partition of that package the recovery is built
+/// on top of, and that partition as it should come out of the package.
+///
+/// The partition is the recovery's own on phones that have one, and the
+/// boot partition on phones whose recovery runs from its ramdisk, as
+/// thyme's does. Which stock image — and so which kernel — a build is
+/// made on follows the Android generation group it serves (`a11-13`,
+/// `a14-16`, `a17`, …): a group is named, never assumed, so a phone
+/// served across groups gets one stock profile and one build leg per
+/// group rather than one image stretched over kernels it was not made
+/// on. A group this build does not serve yet is still a name the
+/// configuration may carry; serving it is a leg and a stock image of
+/// its own, not a change of shape here.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Stock {
     /// The build's version, such as OS4.0.4.0.XPACNXM.
     pub version: String,
     /// Where the package is downloaded from, over HTTPS.
     pub package: String,
-    /// The recovery partition's SHA-256, in lowercase hex.
-    pub recovery: String,
+    /// The partition taken out of the package, as the package names it.
+    /// The recovery's own unless the phone keeps its recovery in the
+    /// boot partition's ramdisk.
+    #[serde(default = "default_stock_partition")]
+    pub partition: String,
+    /// That partition's SHA-256, in lowercase hex. Configurations
+    /// written when the partition could only be the recovery's name it
+    /// `recovery`; both spellings read the same.
+    #[serde(alias = "recovery")]
+    pub sha256: String,
+    /// The Android generation group this stock build serves, such as
+    /// `a11-13` or `a17`, where the phone is served by group.
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+fn default_stock_partition() -> String {
+    "recovery".into()
+}
+
+/// Whether `group` names an Android generation group: `a` and a
+/// generation, or a range of them rising, as `a17` and `a11-13` do.
+/// The shape is checked, not a list of the groups served today, so a
+/// group added later needs no change here.
+pub fn generation_group(group: &str) -> bool {
+    let Some(rest) = group.strip_prefix('a') else { return false };
+    let generation = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && !s.starts_with('0');
+    match rest.split_once('-') {
+        None => generation(rest),
+        Some((from, to)) => {
+            generation(from)
+                && generation(to)
+                && from.parse::<u32>().is_ok_and(|f| to.parse::<u32>().is_ok_and(|t| f < t))
+        }
+    }
 }
 
 /// What brings the phone's WLAN up inside a recovery, which loads none of
@@ -719,10 +803,19 @@ impl DeviceConfig {
                 stock.version
             );
             ensure!(
-                stock.recovery.len() == 64 && stock.recovery.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-                "[stock] recovery: {} is not a SHA-256 in lowercase hex",
-                stock.recovery
+                stock.sha256.len() == 64 && stock.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "[stock] sha256: {} is not a SHA-256 in lowercase hex",
+                stock.sha256
             );
+            ensure!(
+                !stock.partition.is_empty()
+                    && stock.partition.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'),
+                "[stock] partition: {} is not a partition's name",
+                stock.partition
+            );
+            if let Some(group) = &stock.group {
+                ensure!(generation_group(group), "[stock] group: {group} is not an Android generation group, as a11-13 and a17 are");
+            }
         }
         if let Some(wlan) = &cfg.wlan {
             ensure!(wlan.probe.starts_with("http://"), "[wlan] probe: {} is not a plain HTTP address", wlan.probe);
@@ -758,6 +851,19 @@ mod tests {
         for command in ramdisk::COMMANDS {
             assert_eq!(folder(command), folder(ramdisk::RECOVERY), "{command}");
         }
+    }
+
+    #[test]
+    fn a_start_from_memory_is_told_by_either_mark() {
+        // The stock leg's own mark, as the packer writes it.
+        assert!(!ramdisk::permanent_start(Some("1"), None));
+        // The legacy leg's word, which only that leg still carries.
+        assert!(!ramdisk::permanent_start(None, Some("1")));
+        assert!(!ramdisk::permanent_start(Some("1"), Some("1")));
+        // No mark: the start off the boot partition.
+        assert!(ramdisk::permanent_start(None, None));
+        // A value the packer refuses to write is not the mark.
+        assert!(ramdisk::permanent_start(Some("0"), None));
     }
 
     #[test]
@@ -968,6 +1074,44 @@ mod tests {
         assert_eq!(cfg.device.codename, "thyme");
         assert!(cfg.haptics.is_some(), "its motor's resonance is a path from the top of the tree");
         assert!(!cfg.wipe.logs.is_empty(), "and so are the folders wiping takes in");
+        // No stock build is named until one's package and the SHA-256 of
+        // its boot partition have been verified: the stock boot image
+        // the build legs are made on is pinned in the workflow, hard
+        // checked there, and recorded in docs/BASELINE-thyme.md, and a
+        // [stock] profile invented ahead of that would name a build no
+        // one has checked. Its shape, when it lands, is partition =
+        // "boot" with the group it serves.
+        assert_eq!(cfg.stock, None, "no stock build is named before one is verified");
+        assert_eq!(cfg.modules.sources, ["vendor"], "a 4.19 kernel's modules are the vendor partition's");
+        assert!(cfg.wlan.is_some() && cfg.update.is_some() && cfg.firmware.is_some());
+    }
+
+    #[test]
+    fn a_stock_build_names_its_partition_and_the_group_it_serves() {
+        let ok = "[device]\ncodename = \"x\"\n[stock]\nversion = \"OS1.0.1.0.XXXCNXM\"\npackage = \"https://d.example/OS1.0.1.0.XXXCNXM/x-ota_full-OS1.0.1.0.XXXCNXM-user-16.0-0123456789.zip\"\n";
+        let hash = "faa425b10231a0cfe2d74ff34f344f032ee2d891ea5e9420bf4e67cd86d622a7";
+        // Written the old way, the partition is the recovery's own and
+        // no group is claimed.
+        let old = DeviceConfig::parse(&format!("{ok}recovery = \"{hash}\"\n")).unwrap().stock.unwrap();
+        assert_eq!((old.partition.as_str(), old.sha256.as_str(), old.group.as_deref()), ("recovery", hash, None));
+        // A phone whose recovery runs from its boot partition names that
+        // partition and the group the build serves, as thyme's will.
+        for group in ["a11-13", "a14-16", "a17"] {
+            let stock = DeviceConfig::parse(&format!("{ok}partition = \"boot\"\nsha256 = \"{hash}\"\ngroup = \"{group}\"\n"))
+                .unwrap()
+                .stock
+                .unwrap();
+            assert_eq!((stock.partition.as_str(), stock.group.as_deref()), ("boot", Some(group)));
+        }
+        for bad in ["a13-11", "a11-", "a-13", "11-13", "a11-13-15", "a0", "a11_13", ""] {
+            let text = format!("{ok}sha256 = \"{hash}\"\ngroup = \"{bad}\"\n");
+            assert!(DeviceConfig::parse(&text).is_err(), "group {bad:?} is refused");
+        }
+        assert!(generation_group("a18-20"), "a group not served yet is still a name of the right shape");
+        for bad in ["by-name/boot", "", "..", "Boot", "boot.img"] {
+            let text = format!("{ok}partition = \"{bad}\"\nsha256 = \"{hash}\"\n");
+            assert!(DeviceConfig::parse(&text).is_err(), "partition {bad:?} is refused");
+        }
     }
 
     #[test]

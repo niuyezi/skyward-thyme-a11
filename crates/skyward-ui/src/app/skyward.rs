@@ -43,6 +43,8 @@ pub enum SkywardEnd {
     Stopped,
     /// The download did not end with the build whole.
     Download(Failure),
+    /// The battery holds too little charge to write the build on.
+    LowCharge { level: u8, charging: bool },
     /// The build could not go in, or where it goes could not be told: why.
     /// Nothing was written.
     NotWritten(String),

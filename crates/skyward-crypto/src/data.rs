@@ -409,6 +409,271 @@ fn blobs(user: u32) -> PathBuf {
 const NONCE_BYTES: usize = 12;
 const TAG_BYTES: usize = 16;
 
+/// The ways a user's own (CE) files are tried, in the order they are
+/// tried. The order is the strategy, and it is the same on every phone:
+/// what differs between builds is which of them the phone's key answers
+/// to, not which is asked first.
+///
+/// 1. [`CeStrategy::HardwareOnly`] — the key wrapped by the key service
+///    alone, with nothing the user knows. Some builds bind no secret to
+///    it at all, and those open here without asking for one.
+/// 2. [`CeStrategy::NoSecret`] — no synthetic password blob is kept for
+///    the user, whose key is wrapped with no secret.
+/// 3. [`CeStrategy::Protector`] — the blob chain: the secret the blob is
+///    closed with, from weaver or from the credential stretched and bound
+///    to its secdiscardable, carrying the gatekeeper's note where the key
+///    asks for one.
+///
+/// A later way is tried only where the earlier one failed, and the
+/// failure is logged by its class (see [`failure_class`]) before moving
+/// on: a chain that swallows why each link failed cannot be told apart
+/// from one that was never tried, which is how a regression on one build
+/// hides behind a success on another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CeStrategy {
+    HardwareOnly,
+    NoSecret,
+    Protector,
+}
+
+impl CeStrategy {
+    fn said(self) -> &'static str {
+        match self {
+            CeStrategy::HardwareOnly => "hardware-only",
+            CeStrategy::NoSecret => "no-secret",
+            CeStrategy::Protector => "protector chain",
+        }
+    }
+}
+
+/// Which generation of Android the installed system is, as far as this
+/// recovery supports telling them apart. thyme is supported on A11, A12,
+/// and A13; anything else is `Unknown` and takes the same safe order,
+/// with no generation's behaviour assumed of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Generation {
+    A11,
+    A12,
+    A13,
+    Unknown,
+}
+
+impl Generation {
+    fn said(self) -> &'static str {
+        match self {
+            Generation::A11 => "Android 11",
+            Generation::A12 => "Android 12",
+            Generation::A13 => "Android 13",
+            Generation::Unknown => "an unrecognised Android generation",
+        }
+    }
+}
+
+/// The generation an SDK level names. The VNDK version is no signal for
+/// it, however the two number the same generations on a phone whose
+/// vendor was updated with its system: thyme's Android 13 system still
+/// names VNDK v30, its vendor never having been updated past Android
+/// 11's, so a generation read from the VNDK version would call that
+/// system Android 11 and select the wrong row. The VNDK version is kept
+/// for what it does name — which bundle of libraries the partitions were
+/// built against — and where the SDK level could not be read the
+/// generation is `Unknown`, which takes the safe common order with no
+/// generation's behaviour assumed of it.
+fn generation_of(sdk: Option<u32>, _vndk: Option<u32>) -> Generation {
+    match sdk {
+        Some(30) => Generation::A11,
+        Some(31 | 32) => Generation::A12,
+        Some(33) => Generation::A13,
+        _ => Generation::Unknown,
+    }
+}
+
+/// One row of the CE policy table: what a generation is expected to need,
+/// and what is known about its key service. The order the ways are tried
+/// in is [`CE_ORDER`] for every row today — identification selects the
+/// expectation the log is read against, not a different chain — so a
+/// generation whose expectation is wrong still opens by the next way, and
+/// the log shows which. A row gains its own order only where a phone of
+/// that generation has shown one is needed.
+struct CePolicy {
+    generation: Generation,
+    /// The way that generation's key is expected to open by, where one
+    /// has been shown on a phone. `None` is a reserved row: the place is
+    /// held, and nothing is assumed.
+    expected: Option<CeStrategy>,
+    /// What that generation's key service is, as far as it is known.
+    key_service: &'static str,
+}
+
+/// The order every generation's CE ways are tried in: hardware-only
+/// first, then whichever of no-secret or the protector chain the phone
+/// keeps (see [`after_hardware_only`]).
+const CE_ORDER: [CeStrategy; 3] = [CeStrategy::HardwareOnly, CeStrategy::NoSecret, CeStrategy::Protector];
+
+/// The CE policy table, one row per supported generation.
+const CE_POLICIES: [CePolicy; 4] = [
+    CePolicy {
+        generation: Generation::A11,
+        // The A11 baseline opens by the protector chain, gatekeeper note
+        // and all; that chain is kept exactly as it is.
+        expected: Some(CeStrategy::Protector),
+        key_service: "HIDL keymaster@4.0",
+    },
+    CePolicy {
+        generation: Generation::A12,
+        // No A12 phone has been through this yet. What is known is that
+        // A12 is of A13's kind, not A11's: its system carries keystore2
+        // and the compat libraries over the same HIDL keymaster@4.0
+        // vendor, as A13's does, where A11's system carries neither. So
+        // the expectation is A13's — hardware-only first — with the
+        // protector token chain kept behind it in the common order where
+        // that fails. This is to be confirmed, and the row filled in from
+        // what it shows, on an A12 phone; until then the log says which
+        // way opened it, so that run settles it.
+        expected: Some(CeStrategy::HardwareOnly),
+        key_service: "HIDL keymaster@4.0 read back through keystore2 compat, as A13 (not yet shown on an A12 phone)",
+    },
+    CePolicy {
+        generation: Generation::A13,
+        // Shown on the phone: the CE key is wrapped by the hardware
+        // alone, with no authentication bound to it.
+        expected: Some(CeStrategy::HardwareOnly),
+        key_service: "HIDL keymaster@4.0 read back through keystore2 compat (the installed system's where it carries one, the base image's as a fallback)",
+    },
+    CePolicy {
+        generation: Generation::Unknown,
+        expected: None,
+        key_service: "whatever the phone declares",
+    },
+];
+
+fn ce_policy(generation: Generation) -> &'static CePolicy {
+    CE_POLICIES.iter().find(|p| p.generation == generation).expect("every generation has a policy row")
+}
+
+/// What the installed system says about itself, read from its own
+/// property files: its SDK level and the VNDK version it names. The
+/// recovery's own properties are the base image's, which is another
+/// generation's, and are never read for this. A file that is not there
+/// (its partition not mounted yet) simply does not answer.
+struct Identification {
+    sdk: Option<u32>,
+    vndk: Option<u32>,
+    generation: Generation,
+}
+
+fn identify() -> Identification {
+    const FILES: [&str; 6] = [
+        "/mnt/system/system/build.prop",
+        "/vendor/default.prop",
+        "/vendor/build.prop",
+        "/mnt/system/system_ext/etc/build.prop",
+        "/mnt/product/etc/build.prop",
+        "/odm/etc/build.prop",
+    ];
+    let (mut sdk, mut vndk) = (None, None);
+    for file in FILES {
+        let Ok(text) = std::fs::read_to_string(file) else { continue };
+        sdk = sdk.or_else(|| prop_number(&text, "ro.build.version.sdk"));
+        vndk = vndk.or_else(|| prop_number(&text, "ro.vndk.version"));
+        if sdk.is_some() && vndk.is_some() {
+            break;
+        }
+    }
+    Identification { sdk, vndk, generation: generation_of(sdk, vndk) }
+}
+
+/// The number a property file gives `name`, where it gives one.
+fn prop_number(text: &str, name: &str) -> Option<u32> {
+    text.lines().find_map(|line| line.trim().strip_prefix(name)?.strip_prefix('=')?.trim().parse().ok())
+}
+
+/// Say what was identified and which policy row it selected, before any
+/// way is tried: the generation, the numbers it was read from, the key
+/// service actually reached, and the way that generation is expected to
+/// open by. Where the SDK level could not be read, that is said too, and
+/// that the VNDK version was not taken for the generation: it names the
+/// library bundle, and on this phone it names an older generation than
+/// the system is. No credential, secret, or note is part of this.
+fn log_identification(user: u32, service: &KeyMint) {
+    let id = identify();
+    let policy = ce_policy(id.generation);
+    eprintln!(
+        "user {user}'s own files: installed system is {} (sdk {:?}, vndk {:?}), key service reached is {}; CE policy for {} expects {} ({}), trying {} first, then the protector token chain or no-secret way the phone keeps",
+        id.generation.said(),
+        id.sdk,
+        id.vndk,
+        service.kind_said(),
+        id.generation.said(),
+        policy.expected.map_or("no particular way yet", CeStrategy::said),
+        policy.key_service,
+        CE_ORDER[0].said(),
+    );
+    if id.sdk.is_none() {
+        eprintln!(
+            "user {user}'s own files: the installed system's SDK level could not be read, so its generation is unknown and the safe common order is used; vndk {:?} is a library-path signal only and was not taken for the generation",
+            id.vndk
+        );
+    }
+}
+
+/// Which way follows the hardware-only try, from whether the phone keeps
+/// a synthetic password blob for the user.
+fn after_hardware_only(has_protector: bool) -> CeStrategy {
+    match has_protector {
+        true => CeStrategy::Protector,
+        false => CeStrategy::NoSecret,
+    }
+}
+
+/// What kind of failure ended a try, for the log. Only the class is
+/// logged, never the failure's own words: those can carry a dump of the
+/// call that was made, and a log that is exported for diagnosis must not
+/// carry key material, tokens, or what a user typed. The class is enough
+/// to tell the failures that matter apart — above all `-26`, which the
+/// key service gives both where no note was carried and where the note
+/// it was shown does not check, so it is recorded as the refusal it is
+/// and never read as proof of either.
+fn failure_class(e: &anyhow::Error) -> String {
+    if let Some(code) = skyward_binder::status::refused_with(e) {
+        return service_refusal(code);
+    }
+    for cause in e.chain() {
+        if cause.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) {
+            return "a file the try needs is not there".to_string();
+        }
+        let said = cause.to_string();
+        if said.contains("has to be renewed") {
+            return service_refusal(-62);
+        }
+        // The older key service's refusals arrive as words, not as the
+        // binder fault the newer one's do.
+        if let Some(rest) = said.strip_prefix("the key service refused the call with its error ")
+            && let Ok(code) = rest.trim().parse::<i32>()
+        {
+            return service_refusal(code);
+        }
+    }
+    "another failure".to_string()
+}
+
+/// A key service refusal, by its number, in words that say no more than
+/// the number does.
+fn service_refusal(code: i32) -> String {
+    match code {
+        -26 => "the key service refused with -26 (user not authenticated; it does not say whether a note was missing or did not check)".to_string(),
+        -62 => "the key service refused with -62 (the key has to be renewed for the firmware running now)".to_string(),
+        other => format!("the key service refused with {other}"),
+    }
+}
+
+/// Say how a CE try went: which user, which way, and where it failed the
+/// class of the failure. Nothing a user typed, no secret, and no note is
+/// ever part of this.
+fn log_ce(user: u32, strategy: CeStrategy, outcome: &str) {
+    eprintln!("user {user}'s own files, {}: {outcome}", strategy.said());
+}
+
 /// Let in the key for a user's own files. `credential` is what the user
 /// would type at their screen lock; a user who has set none needs none.
 /// The owner's files open, their shared storage shows at /sdcard.
@@ -424,18 +689,33 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>) -> R
 /// asks for the note its credential service writes for the stand-in
 /// credential the phone enrolled in place of one.
 fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>, protector: Option<crate::user::Protector>) -> Result<()> {
-    // A key the phone keeps wrapped by its key service alone opens without
-    // anything the user knows, and some builds bind no secret to it at all.
-    // It is tried first, so a phone that needs no secret is opened without
-    // asking for one; the ways below are for the keys that do.
-    if open_files_by_hardware(service, user).is_ok() {
-        return Ok(());
+    log_identification(user, service);
+    // Strategy 1, hardware-only: a key the phone keeps wrapped by its key
+    // service alone opens without anything the user knows, and some
+    // builds bind no secret to it at all. It is tried first, so a phone
+    // that needs no secret is opened without asking for one; the ways
+    // below are for the keys that do, and they stay for the builds whose
+    // key is bound to a secret. Why this try failed is logged before
+    // falling through, not swallowed.
+    match open_files_by_hardware(service, user) {
+        Ok(()) => {
+            log_ce(user, CeStrategy::HardwareOnly, "opened");
+            return Ok(());
+        }
+        Err(e) => log_ce(user, CeStrategy::HardwareOnly, &format!("did not open ({}); trying the next way", failure_class(&e))),
     }
 
     let Some(protector) = protector else {
         anyhow::ensure!(credential.is_none(), "user {user} has no synthetic password on the phone, and nothing typed opens their files");
-        return open_files_without_secret(service, user);
+        // Strategy 2, no-secret.
+        let opened = open_files_without_secret(service, user);
+        match &opened {
+            Ok(()) => log_ce(user, after_hardware_only(false), "opened"),
+            Err(e) => log_ce(user, after_hardware_only(false), &format!("did not open ({})", failure_class(e))),
+        }
+        return opened;
     };
+    // Strategy 3, the protector chain, below.
     let none = protector.lock.as_ref().is_some_and(|l| l.kind == crate::user::Lock::NONE);
     anyhow::ensure!(!none || credential.is_none(), "user {user} has set no screen lock, and nothing typed opens their files");
 
@@ -452,48 +732,36 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
     let mut last: Option<anyhow::Error> = None;
     let tries = candidates(user, &protector, credential, none)?;
     let ways = tries.len();
-    let noted = tries.iter().filter(|(_, note)| note.is_some()).count();
-    for (secret, note) in tries {
-        if std::env::var_os("SKYWARD_NOTE").is_some() {
-            match note.as_ref() {
-                Some(n) => eprintln!(
-                    "note: challenge {} user {} authenticator {} kind {} when {} mac {}",
-                    n.challenge,
-                    n.user,
-                    n.authenticator,
-                    n.kind,
-                    n.when,
-                    n.mac.len()
-                ),
-                None => eprintln!("note: none"),
-            }
-        }
-        if std::env::var_os("SKYWARD_NOTE").is_some() {
-            match service.upgrade_now(&held, &secret) {
-                Ok(renewed) => {
-                    eprintln!("renewed to {} bytes", renewed.len());
-                    for (what, id) in [("none", &[][..]), ("secret", &secret[..])] {
-                        match service.authorizations(&renewed, id) {
-                            Ok(list) => {
-                                for (tag, value) in list {
-                                    eprintln!("  app id {what}: tag {tag:#x} = {value}");
-                                }
-                            }
-                            Err(e) => eprintln!("  app id {what}: {e:#}"),
-                        }
-                    }
-                }
-                Err(e) => eprintln!("renew: {e:#}"),
-            }
-        }
+    let noted = tries.iter().filter(|c| c.note.is_some()).count();
+    for (at, candidate) in tries.into_iter().enumerate() {
+        let (secret, note, kind) = (candidate.secret, candidate.note, candidate.kind);
         let inner = match service.gcm_decrypt(&held, &[], nonce, body, note.as_ref()) {
             Ok(inner) => inner,
-            Err(why) => { last = Some(why); continue; }
+            Err(why) => {
+                eprintln!(
+                    "user {user}'s own files, {} way {}/{ways} ({kind}): did not open ({})",
+                    CeStrategy::Protector.said(),
+                    at + 1,
+                    failure_class(&why)
+                );
+                last = Some(why);
+                continue;
+            }
         };
         let synthetic = match crate::user::open_inner(&secret, &inner) {
             Ok(synthetic) => synthetic,
-            Err(why) => { last = Some(why); continue; }
+            Err(why) => {
+                eprintln!(
+                    "user {user}'s own files, {} way {}/{ways} ({kind}): the blob opened but what it holds did not ({})",
+                    CeStrategy::Protector.said(),
+                    at + 1,
+                    failure_class(&why)
+                );
+                last = Some(why);
+                continue;
+            }
         };
+        log_ce(user, CeStrategy::Protector, &format!("opened by way {}/{ways} ({kind})", at + 1));
         return finish_user_files(service, user, &crate::user::file_secret(&synthetic));
     }
     Err(last.unwrap_or_else(|| anyhow::anyhow!("the phone keeps no way of opening the user's blob")))
@@ -502,12 +770,22 @@ fn open_user_files_with(service: &KeyMint, user: u32, credential: Option<&[u8]>,
         ))
 }
 
-/// The ways a user's blob may be opened, as (software secret, note) pairs.
+/// One way a user's blob may be opened: the software secret it is closed
+/// with, the note the key service is shown where one is carried, and what
+/// the way is called in the log. The name carries no secret and no note;
+/// it exists so a failure says which way failed, not only that one did.
+struct Candidate {
+    secret: Vec<u8>,
+    note: Option<Token>,
+    kind: &'static str,
+}
+
+/// The ways a user's blob may be opened, in the order they are tried.
 /// A screen lock the user set has one: what they typed, stretched as the
 /// phone recorded, and the note its credential service wrote for it. A
 /// user who set none has the stand-in credential the phone enrolled, at
 /// each slot it may have used, and a key bound to no note at all.
-fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<&[u8]>, none: bool) -> Result<Vec<(Vec<u8>, Option<Token>)>> {
+fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<&[u8]>, none: bool) -> Result<Vec<Candidate>> {
     // A record of a screen lock the user set, where there is one. A
     // record that names no lock is kept separately below, for the
     // stand-in credential the phone enrolled in its place.
@@ -528,7 +806,7 @@ fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<
             let weaver = Weaver::open(&binder)?;
             let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
             let value = weaver.read(*slot, &key)?;
-            Ok(vec![(crate::user::weaver_protector_secret(&stretched, &value), None)])
+            Ok(vec![Candidate { secret: crate::user::weaver_protector_secret(&stretched, &value), note: None, kind: "weaver" }])
         }
         Bound::Secdiscardable(secdiscardable) => {
             let mut out = Vec::new();
@@ -563,13 +841,17 @@ fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<
                             Gatekeeper::open(&binder, &hardware)?.verify(slot, &lock.enrolled, &password)
                         })();
                         if let Ok(note) = note {
-                            out.push((secret.clone(), Some(note)));
+                            out.push(Candidate {
+                                secret: secret.clone(),
+                                note: Some(note),
+                                kind: "stand-in credential with the gatekeeper's note",
+                            });
                         }
                     }
                     // A key the secure world did not bind to a note is
                     // tried last; carrying no note is refused by a key
                     // that asks for one, but works where none is asked.
-                    out.push((secret, None));
+                    out.push(Candidate { secret, note: None, kind: "stand-in credential without a note" });
                 }
             } else if let Some(lock) = lock {
                 // The key holding this user's secret is guarded by the
@@ -587,12 +869,16 @@ fn candidates(user: u32, protector: &crate::user::Protector, credential: Option<
                 // A key the secure world did not bind to a note is tried
                 // beside it: some builds keep the user's key open to a call
                 // that carries none at all.
-                out.push((secret.clone(), Some(note)));
-                out.push((secret, None));
+                out.push(Candidate { secret: secret.clone(), note: Some(note), kind: "screen lock with the gatekeeper's note" });
+                out.push(Candidate { secret, note: None, kind: "screen lock without a note" });
             } else {
                 // The phone kept no record of a screen lock beside the
                 // blob at all; its key asks for no note.
-                out.push((crate::user::protector_secret(&stretched, secdiscardable), None));
+                out.push(Candidate {
+                    secret: crate::user::protector_secret(&stretched, secdiscardable),
+                    note: None,
+                    kind: "no lock recorded, without a note",
+                });
             }
             Ok(out)
         }
@@ -675,3 +961,79 @@ fn open_files_without_secret(service: &KeyMint, user: u32) -> Result<()> {
     Ok(())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hardware_only_try_is_followed_by_the_way_the_phone_keeps() {
+        assert_eq!(after_hardware_only(true), CeStrategy::Protector);
+        assert_eq!(after_hardware_only(false), CeStrategy::NoSecret);
+    }
+
+    #[test]
+    fn a_generation_is_named_by_its_sdk_alone() {
+        assert_eq!(generation_of(Some(30), None), Generation::A11);
+        assert_eq!(generation_of(Some(31), None), Generation::A12);
+        assert_eq!(generation_of(Some(32), None), Generation::A12);
+        assert_eq!(generation_of(Some(33), None), Generation::A13);
+        assert_eq!(generation_of(Some(34), None), Generation::Unknown, "A14 is not this round's to assume");
+        // thyme's A13 system names VNDK v30, its vendor never updated:
+        // the VNDK version must not pull it back to A11.
+        assert_eq!(generation_of(Some(33), Some(30)), Generation::A13, "an A13 system with VNDK v30 is A13, not A11");
+        assert_eq!(generation_of(Some(31), Some(30)), Generation::A12);
+        // And with no SDK level read, the VNDK version names nothing:
+        // the generation is unknown and takes the safe common order,
+        // whatever bundle of libraries the partitions were built against.
+        assert_eq!(generation_of(None, Some(30)), Generation::Unknown, "VNDK v30 alone does not make an A11");
+        assert_eq!(generation_of(None, Some(33)), Generation::Unknown, "VNDK v33 alone does not make an A13");
+        assert_eq!(generation_of(None, None), Generation::Unknown);
+        assert_eq!(ce_policy(generation_of(None, Some(30))).expected, None, "an unknown generation assumes no way");
+    }
+
+    #[test]
+    fn every_supported_generation_has_a_policy_row_and_a12_is_as_a13() {
+        for generation in [Generation::A11, Generation::A12, Generation::A13, Generation::Unknown] {
+            assert_eq!(ce_policy(generation).generation, generation);
+        }
+        assert_eq!(ce_policy(Generation::A11).expected, Some(CeStrategy::Protector), "the A11 token chain is the baseline");
+        assert_eq!(ce_policy(Generation::A13).expected, Some(CeStrategy::HardwareOnly));
+        // A12 carries keystore2 compat over the HIDL vendor, as A13
+        // does: hardware-only is expected first, to be confirmed on an
+        // A12 phone, and the token chain stays behind it either way.
+        assert_eq!(ce_policy(Generation::A12).expected, Some(CeStrategy::HardwareOnly), "A12 is expected as A13, not as A11");
+        assert_eq!(CE_ORDER[0], CeStrategy::HardwareOnly, "hardware-only is tried first for every generation");
+        assert!(CE_ORDER.contains(&CeStrategy::Protector), "the token chain stays in the order as the fallback");
+    }
+
+    #[test]
+    fn a_property_is_read_by_its_whole_name() {
+        let text = "ro.build.version.sdk=33\nro.vndk.version=33\nro.build.version.sdk_int=33\n";
+        assert_eq!(prop_number(text, "ro.build.version.sdk"), Some(33));
+        assert_eq!(prop_number(text, "ro.vndk.version"), Some(33));
+        assert_eq!(prop_number(text, "ro.build.version.release"), None);
+        assert_eq!(prop_number("ro.vndk.version=current\n", "ro.vndk.version"), None);
+    }
+
+    #[test]
+    fn a_refusal_is_classified_by_its_number_and_no_more() {
+        let refused = anyhow::anyhow!("the key service refused the call with its error -26");
+        let class = failure_class(&refused);
+        assert!(class.contains("-26"), "{class}");
+        assert!(class.contains("does not say"), "-26 is not read as proof of either cause: {class}");
+
+        let renewed = anyhow::anyhow!("the key was made under an older build and has to be renewed");
+        assert!(failure_class(&renewed).contains("-62"));
+
+        let other = anyhow::anyhow!("the key service refused the call with its error -33");
+        assert_eq!(failure_class(&other), "the key service refused with -33");
+    }
+
+    #[test]
+    fn a_missing_file_and_an_unknown_failure_are_their_own_classes() {
+        let missing = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound)).context("read the key");
+        assert!(failure_class(&missing).contains("not there"));
+        assert_eq!(failure_class(&anyhow::anyhow!("something else")), "another failure");
+    }
+}

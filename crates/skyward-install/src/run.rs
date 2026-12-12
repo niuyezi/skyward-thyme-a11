@@ -745,6 +745,13 @@ fn lines(from: impl Read, mut each: impl FnMut(&str) -> io::Result<()>) -> io::R
 /// system, and neither while an update is in flight, whose partitions
 /// they are.
 fn flash_image(ctx: &mut Context, image: &Image, file_name: Option<&str>) -> Result<Done> {
+    // Nothing is written on too little charge, as with a package: this
+    // covers a plain image, the rebuilt boot image a permanent install
+    // writes, and a Magisk/KernelPatch-patched boot image alike, all of
+    // which reach a partition through here or through run_script.
+    if let Some(refusal) = short_of_charge(ctx.origin)? {
+        return Ok(Done::Decided(Outcome::Refused(refusal)));
+    }
     let dir = Path::new(skyward_block::BY_NAME);
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     // A super that does not read lists no partition to write into.

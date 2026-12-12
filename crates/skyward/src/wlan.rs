@@ -3,25 +3,28 @@
 //! address asked for over DHCP and kept. The screen is told how things
 //! stand each time that changes.
 
+use crate::wifi::Saved;
+use crate::wlan_shield::{errno_name, shield_plan, Shield, ShieldPlan};
 use anyhow::{bail, ensure, Context, Result};
 use skyward_config::{Firmware, Wlan as Config};
 use skyward_net::dhcp::{self, Kept, Lease};
 use skyward_net::http::Servers;
 use skyward_net::iface;
 use skyward_net::reach::{self, Reach};
+use skyward_net::sntp::{self, Sought, Time};
 use skyward_net::supplicant::{self, Bss, Control, Event as Told, Security};
 use skyward_net::wlan::{self, Joined, Link, Next, Power, Stage, Traffic, Wlan};
 use skyward_sys::worker::{self, Teller};
 use std::fs;
 use std::net::Ipv4Addr;
 use std::os::fd::RawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The first folder the firmware loader looks in that a recovery can
 /// write.
@@ -60,8 +63,16 @@ pub enum Command {
     On,
     Off,
     Scan,
-    Join { ssid: Vec<u8>, name: String, security: Security, password: String },
+    Join { ssid: Vec<u8>, name: String, security: Security, password: String, hidden: bool },
+    /// Join the kept network `ssid` with the password kept for it.
+    JoinSaved { ssid: Vec<u8> },
     Leave,
+    /// A network kept just now joins the ones a start may join by itself.
+    Remember(Saved),
+    /// The kept network `ssid` is forgotten: no start joins it by itself.
+    Forget { ssid: Vec<u8> },
+    /// Every kept network is forgotten.
+    ForgetAll,
 }
 
 /// What comes to the thread: a command, how asking for an address went,
@@ -71,6 +82,9 @@ enum Inbox {
     Command(Command),
     Address(u64, Result<Asked>),
     Reach(u64, Reach),
+    /// What the SNTP servers answered, asked once a network was found to
+    /// reach the internet.
+    Time(Result<Time>),
     End,
 }
 
@@ -84,6 +98,8 @@ enum Asked {
 enum Report {
     Wlan(Wlan),
     Traffic(Traffic),
+    /// The system clock was set from the network; the pages read it again.
+    Clock,
 }
 
 pub struct Worker {
@@ -99,11 +115,11 @@ impl Worker {
     /// driver's modules are found in, `libraries` the bundle of the vendor
     /// interface's libraries, and `servers` where the DNS servers the
     /// network gives are kept for whoever looks names up.
-    pub fn start(cfg: Config, modules: Vec<PathBuf>, libraries: Option<PathBuf>, servers: Servers) -> Result<Worker> {
+    pub fn start(cfg: Config, modules: Vec<PathBuf>, libraries: Option<PathBuf>, servers: Servers, saved: Vec<Saved>, auto_on: bool) -> Result<Worker> {
         let (inbox, asked) = worker::telling().context("make the WLAN thread's inbox")?;
         let back = inbox.clone();
         let worker = worker::Worker::start("wlan", move |tell| {
-            let mut s = Station { cfg, modules, libraries, servers, state: Wlan::default(), running: None, back, tell };
+            let mut s = Station { cfg, modules, libraries, servers, saved, auto_on, auto: false, state: Wlan::default(), running: None, sought: Sought::default(), back, tell };
             s.run(&asked);
         })?;
         Ok(Worker { inbox, worker })
@@ -120,15 +136,16 @@ impl Worker {
 
     /// How the WLAN stands now, and how fast data went over it in the last
     /// second, each if told since the last call.
-    pub fn told(&self) -> (Option<Wlan>, Option<Traffic>) {
-        let (mut wlan, mut traffic) = (None, None);
+    pub fn told(&self) -> (Option<Wlan>, Option<Traffic>, bool) {
+        let (mut wlan, mut traffic, mut clock_set) = (None, None, false);
         for report in self.worker.events() {
             match report {
                 Report::Wlan(w) => wlan = Some(w),
                 Report::Traffic(t) => traffic = Some(t),
+                Report::Clock => clock_set = true,
             }
         }
-        (wlan, traffic)
+        (wlan, traffic, clock_set)
     }
 }
 
@@ -195,8 +212,20 @@ struct Station {
     modules: Vec<PathBuf>,
     libraries: Option<PathBuf>,
     servers: Servers,
+    /// The networks kept, newest first, and whether one of them joins by
+    /// itself as the WLAN comes up. `auto` is that joining still to do
+    /// in this bringing-up: it is tried once, on the first scan that
+    /// sees a kept network, and only behind the socket folder's memory
+    /// cover (see `join_saved`).
+    saved: Vec<Saved>,
+    auto_on: bool,
+    auto: bool,
     state: Wlan,
     running: Option<Running>,
+    /// Whether the system clock has been set from the network since the
+    /// recovery started; a network found to reach the internet is asked
+    /// the time once, and a failure is retried only on a later network.
+    sought: Sought,
     /// What a thread asking for an address, or looking how far the
     /// network reaches, answers to: the thread's own inbox.
     back: Teller<Inbox>,
@@ -221,6 +250,7 @@ impl Station {
                     Inbox::Command(c) => self.command(c),
                     Inbox::Address(n, answer) => self.addressed(n, answer),
                     Inbox::Reach(n, reach) => self.reached(n, reach),
+                    Inbox::Time(answer) => self.timed(answer),
                     Inbox::End => return self.off(),
                 }
             }
@@ -254,16 +284,34 @@ impl Station {
                     }
                 }
             }
-            Command::Join { ssid, name, security, password } => {
+            Command::JoinSaved { ssid } => {
+                // The password kept never reaches the pages; joining
+                // again is asked for by name alone.
+                match self.saved.iter().find(|s| s.ssid == ssid).cloned() {
+                    Some(network) => self.command(Command::Join {
+                        ssid: network.ssid,
+                        name: network.name,
+                        security: network.security,
+                        password: network.password,
+                        hidden: network.hidden,
+                    }),
+                    None => {
+                        let _ = skyward_sys::kmsg("a network asked to join again is not kept any more");
+                    }
+                }
+            }
+            Command::Join { ssid, name, security, password, hidden } => {
+                self.auto = false;
                 self.unaddress();
                 let mut joined = Joined { ssid, name, security, stage: Stage::Joining };
-                if let Err(e) = self.join(&joined, &password) {
+                if let Err(e) = self.join(&joined, &password, hidden) {
                     let _ = skyward_sys::kmsg(&format!("joining {} failed: {e:#}", joined.name));
                     joined.stage = Stage::Failed;
                 }
                 self.state.joined = Some(joined);
             }
             Command::Leave => {
+                self.auto = false;
                 self.unaddress();
                 if let Some(r) = &self.running
                     && let Err(e) = r.control.order("REMOVE_NETWORK all")
@@ -272,6 +320,12 @@ impl Station {
                 }
                 self.state.joined = None;
             }
+            Command::Remember(network) => {
+                self.saved.retain(|s| s.ssid != network.ssid);
+                self.saved.insert(0, network);
+            }
+            Command::Forget { ssid } => self.saved.retain(|s| s.ssid != ssid),
+            Command::ForgetAll => self.saved.clear(),
         }
     }
 
@@ -279,6 +333,7 @@ impl Station {
         if self.running.is_some() {
             return;
         }
+        self.auto = self.auto_on && !self.saved.is_empty();
         self.state.power = Power::Starting;
         self.tell.tell(Report::Wlan(self.state.clone()));
         match self.start() {
@@ -288,6 +343,7 @@ impl Station {
                 self.command(Command::Scan);
             }
             Err(e) => {
+                self.auto = false;
                 let _ = skyward_sys::kmsg(&format!("the WLAN did not come up: {e:#}"));
                 self.state.power = Power::Failed(format!("{e:#}"));
             }
@@ -346,6 +402,7 @@ impl Station {
     }
 
     fn off(&mut self) {
+        self.auto = false;
         self.unaddress();
         if let Some(mut r) = self.running.take() {
             end(&mut r.child, Some(&r.control));
@@ -363,13 +420,13 @@ impl Station {
         self.state.power = Power::Failed(format!("{e:#}"));
     }
 
-    fn join(&self, joined: &Joined, password: &str) -> Result<()> {
+    fn join(&self, joined: &Joined, password: &str, hidden: bool) -> Result<()> {
         let r = self.running.as_ref().context("the WLAN is off")?;
         r.control.order("REMOVE_NETWORK all")?;
         let id: u32 = r.control.ask("ADD_NETWORK")?.trim().parse().context("wpa_supplicant numbered the network with no number")?;
         // One the last scan did not see may hide its name, as one added by
-        // hand may.
-        let hidden = !r.found.iter().any(|b| b.ssid == joined.ssid);
+        // hand may; one told to hide is asked for by name either way.
+        let hidden = hidden || !r.found.iter().any(|b| b.ssid == joined.ssid);
         for c in supplicant::network_commands(id, &joined.ssid, joined.security, password, hidden)? {
             r.control.order(&c)?;
         }
@@ -410,7 +467,48 @@ impl Station {
         }
         self.state.networks = wlan::networks(&found);
         r.found = found;
+        self.join_saved();
         Ok(())
+    }
+
+    /// Join the strongest kept network this scan saw, once, where
+    /// joining at startup stands on. The socket folder's memory cover
+    /// is checked first and fails closed, as bringing the WLAN up
+    /// does: where the folder cannot be hidden, nothing joins by
+    /// itself, and the phone's own folder is never written in. A scan
+    /// that sees no kept network leaves the joining for a later one.
+    /// The password is never written to a log.
+    fn join_saved(&mut self) {
+        if !self.auto || self.state.joined.is_some() {
+            return;
+        }
+        let Some(r) = &self.running else { return };
+        let mut best: Option<(&Saved, i32)> = None;
+        for network in &self.saved {
+            if let Some(signal) = r.found.iter().filter(|b| b.ssid == network.ssid).map(|b| b.signal).max()
+                && best.is_none_or(|(_, s)| signal > s)
+            {
+                best = Some((network, signal));
+            }
+        }
+        // A kept network that hides its name is in no scan; where no
+        // scan saw a kept one, the newest hiding one is asked for by
+        // name, once, as a scan that saw nothing leaves it for later
+        // no longer once it has been asked.
+        let best = match best {
+            Some((network, _)) => Some(network),
+            None => self.saved.iter().find(|network| network.hidden),
+        };
+        let Some(network) = best else { return };
+        let network = network.clone();
+        if let Err(e) = hide_sockets_folder() {
+            self.auto = false;
+            let _ = skyward_sys::kmsg(&format!("no kept network joins by itself: the WLAN socket folder is not hidden: {e:#}"));
+            return;
+        }
+        self.auto = false;
+        let _ = skyward_sys::kmsg(&format!("joining the kept network {} by itself", network.name));
+        self.command(Command::Join { ssid: network.ssid, name: network.name, security: network.security, password: network.password, hidden: network.hidden });
     }
 
     fn joining(&mut self, told: &Told) {
@@ -534,7 +632,54 @@ impl Station {
         }
         let Some(Joined { stage: Stage::Connected(link), .. }) = &mut self.state.joined else { return };
         let _ = skyward_sys::kmsg(&format!("the network on {} {reach}", self.cfg.interface));
+        let online = reach == Reach::Online;
         link.reach = Some(reach);
+        if online {
+            self.ask_time();
+        }
+    }
+
+    /// Whether the network joined was found to reach the internet.
+    fn online(&self) -> bool {
+        matches!(&self.state.joined, Some(Joined { stage: Stage::Connected(link), .. }) if link.reach == Some(Reach::Online))
+    }
+
+    /// The network joined reaches the internet: unless the system clock
+    /// was set from it already, or the servers are being asked, ask them
+    /// the time on a thread of its own, their names looked up in the
+    /// network's own DNS servers. Failure is silent but for the log.
+    fn ask_time(&mut self) {
+        let Some(dns) = self.running.as_ref().and_then(|r| r.lease.as_ref()).map(|h| h.lease.dns.clone()) else { return };
+        if !self.sought.online() {
+            return;
+        }
+        let back = self.back.clone();
+        thread::spawn(move || back.tell(Inbox::Time(sntp::query(&dns))));
+    }
+
+    /// The servers gave the time, which the system clock alone is set to
+    /// (not the RTC, not persist), or gave none: they are asked again
+    /// when a network is next found to reach the internet.
+    fn timed(&mut self, answer: Result<Time>) {
+        let set = answer.and_then(|time| {
+            let stood = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            let now = time.now();
+            skyward_sys::clock::set(now)?;
+            Ok(format!("clock set to {} ms, as {} at stratum {} gave it; it stood at {} ms", now.as_millis(), time.server, time.stratum, stood.as_millis()))
+        });
+        match set {
+            Ok(done) => {
+                let _ = skyward_sys::kmsg(&done);
+                self.sought.set();
+                self.tell.tell(Report::Clock);
+            }
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("clock not set from the network: {e:#}"));
+                if self.sought.failed() && self.online() {
+                    self.ask_time();
+                }
+            }
+        }
     }
 
     /// Give the address back, and stop asking for one or keeping it.
@@ -633,73 +778,112 @@ impl Station {
     }
 }
 
-/// Make the folders the phone's WLAN daemons keep their own sockets in, under
-/// the data partition. Those folders are the phone's own, and a file a
-/// recovery leaves in them is one the phone's daemons cannot use after it
-/// starts — the supplicant of the installed system cannot bind its socket, so
-/// the phone has no WLAN until the partition is wiped. Where the partition is
-/// mounted, the folder is therefore hidden behind a memory one for as long as
-/// this recovery runs, and nothing written there outlives it. A partition not
-/// mounted yet has the empty folder it will be mounted on, and the places are
-/// made there, hidden once it is mounted over them.
-fn hide_sockets_folder() -> Result<()> {
+/// Hide the folders the phone's WLAN daemons keep their own sockets in,
+/// under the data partition. Those folders are the phone's own, and a file
+/// a recovery leaves in them is one the phone's daemons cannot use after it
+/// starts — the supplicant of the installed system cannot bind its socket,
+/// so the phone has no WLAN until the partition is wiped. Where the
+/// partition is mounted, the folder is therefore hidden behind a memory
+/// one for as long as this recovery runs, and nothing written there
+/// outlives it. A partition not mounted yet has the empty folder it will
+/// be mounted on, and the places are made there, hidden once it is mounted
+/// over them.
+///
+/// This fails closed. A state that cannot be read, a memory folder that
+/// cannot be mounted or cannot be seen to have taken, and a mounted
+/// partition with no folder of its own are all errors, and the caller
+/// does not bring the WLAN up: nothing here creates, owns, or modes a
+/// folder on the phone's own partition, ever. Which of those it is, is
+/// decided by [`shield_plan`], where the decision is tested.
+fn hide_sockets_folder() -> Result<Shield> {
     const FOLDER: &str = "/data/vendor/wifi";
     let at = Path::new(FOLDER);
     let data = Path::new("/data");
-    let mounted = skyward_block::mount::is_mount_point(data).unwrap_or(false);
-    if !at.exists() {
-        if !mounted {
-            // The placeholder: made with the places inside it, below.
-            fs::create_dir_all(at).with_context(|| format!("make {FOLDER}"))?;
-            return Ok(());
+    // A fact that cannot be read is not taken for the convenient answer:
+    // whether the partition is mounted is what tells the phone's own
+    // folder from the placeholder, so not knowing stops here.
+    let data_mounted = skyward_block::mount::is_mount_point(data)
+        .context("tell whether the data partition is mounted, so the WLAN socket folder is not touched")?;
+    let folder = match fs::symlink_metadata(at) {
+        Ok(m) => Some(m.is_dir()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).with_context(|| format!("look at {FOLDER}")),
+    };
+    let mounted_on = skyward_block::mount::visible(at)
+        .with_context(|| format!("tell what is mounted on {FOLDER}, so it is not touched"))?
+        .map(|v| v.filesystem);
+    match shield_plan(data_mounted, folder, mounted_on.as_deref()) {
+        ShieldPlan::Already(shield) => Ok(shield),
+        ShieldPlan::Refuse(why) => bail!("{why} ({FOLDER}); the WLAN is not brought up"),
+        ShieldPlan::MakePlaceholder => {
+            fs::create_dir_all(at).with_context(|| format!("make the placeholder {FOLDER}"))?;
+            // The partition mounting over the placeholder between the
+            // check above and the making would make what was just made
+            // the phone's own. It is not written in then: the check is
+            // made again, and the socket places are not placed.
+            ensure!(
+                !skyward_block::mount::is_mount_point(data)
+                    .context("tell whether the data partition mounted over the WLAN socket folder's placeholder")?,
+                "the data partition mounted while {FOLDER}'s placeholder was made; the WLAN is not brought up"
+            );
+            Ok(Shield::Placeholder)
         }
-        // A partition with no folder of its own yet: it is made as the
-        // phone's own start makes it, and hidden at once.
-        fs::create_dir_all(at).with_context(|| format!("make {FOLDER}"))?;
-        std::os::unix::fs::chown(at, Some(WIFI), Some(WIFI)).with_context(|| format!("give {FOLDER} to the WLAN's own user"))?;
-        fs::set_permissions(at, fs::Permissions::from_mode(0o770)).with_context(|| format!("keep {FOLDER} to the WLAN's own user"))?;
+        ShieldPlan::MountMemory => {
+            let options = ["mode=0770".to_string(), format!("uid={WIFI}"), format!("gid={WIFI}")];
+            skyward_block::mount::mount(Path::new("tmpfs"), at, "tmpfs", &options)
+                .with_context(|| format!("hide {FOLDER} behind a memory folder; the WLAN is not brought up"))?;
+            // Mounted is not taken for hidden until the mount table says
+            // a memory folder is what shows there.
+            let showing = skyward_block::mount::visible(at)
+                .with_context(|| format!("tell what is mounted on {FOLDER} after hiding it"))?
+                .map(|v| v.filesystem);
+            ensure!(
+                showing.as_deref() == Some("tmpfs"),
+                "{FOLDER} was hidden behind a memory folder, but {:?} shows there; the WLAN is not brought up",
+                showing.as_deref().unwrap_or("nothing")
+            );
+            skyward_sys::kmsg(&format!("{FOLDER} is hidden behind a memory folder for this run"))?;
+            Ok(Shield::Hidden)
+        }
     }
-    if skyward_block::mount::is_mount_point(at)? {
-        return Ok(());
-    }
-    let options = ["mode=0770".to_string(), format!("uid={WIFI}"), format!("gid={WIFI}")];
-    match skyward_block::mount::mount(Path::new("tmpfs"), at, "tmpfs", &options) {
-        Ok(()) => skyward_sys::kmsg(&format!("{FOLDER} is hidden behind a memory folder for this run"))?,
-        Err(e) => skyward_sys::kmsg(&format!("{FOLDER} is not hidden behind a memory folder: {e:#}"))?,
-    }
-    Ok(())
 }
 
 /// Cover the folders the WLAN daemon writes under the data partition with a
 /// memory one, once that partition is mounted: a start before it was mounted
 /// wrote to the empty folder it is mounted over, and a start after it must not
-/// write to the phone's own.
-pub fn shield_data_folder() {
-    if let Err(e) = hide_sockets_folder() {
-        let _ = skyward_sys::kmsg(&format!("the folders for the WLAN sockets are not hidden: {e:#}"));
-    }
+/// write to the phone's own. How the folder stands is given back, and an
+/// error means it is not hidden and must not be written in.
+pub fn shield_data_folder() -> Result<Shield> {
+    hide_sockets_folder()
 }
 
-/// Make the places inside that folder, for the sockets themselves.
-fn place_sockets() {
+/// Make the places inside that folder, for the sockets themselves. This is
+/// only ever called with the folder hidden — behind a memory folder, or
+/// the placeholder of a partition not mounted yet — which the `shield`
+/// it is handed is the proof of: there is no way to call it on the phone's
+/// own folder. A place that cannot be made stops the WLAN coming up,
+/// rather than leaving the daemon to give up on it once a second.
+fn place_sockets(shield: Shield) -> Result<()> {
+    let _ = skyward_sys::kmsg(&format!("the WLAN socket places are made where the folder is {}", shield.said()));
     let known = skyward_sys::ueventd::accounts(
         &skyward_sys::ueventd::PASSWD_FILES.iter().chain(&skyward_sys::ueventd::GROUP_FILES).copied().collect::<Vec<_>>(),
     );
     let owner = known.get("system").copied();
+    if owner.is_none() {
+        let _ = skyward_sys::kmsg("no system account is known, so the WLAN socket places keep the owner they are made with");
+    }
     for folder in ["/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
         let path = Path::new(folder);
-        let made = fs::create_dir_all(path)
-            .and_then(|()| match owner {
-                Some(id) => std::os::unix::fs::chown(path, Some(id), Some(id)),
-                None => Ok(()),
-            })
-            .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o770)));
-        let said = match made {
-            Ok(()) => format!("made {folder} for the WLAN sockets"),
-            Err(e) => format!("{folder} is not made for the WLAN sockets: {e}"),
-        };
-        let _ = skyward_sys::kmsg(&said);
+        fs::create_dir_all(path).with_context(|| format!("make {folder} for the WLAN sockets"))?;
+        if let Some(id) = owner {
+            std::os::unix::fs::chown(path, Some(id), Some(id))
+                .with_context(|| format!("give {folder} to the WLAN sockets' own user"))?;
+        }
+        fs::set_permissions(path, fs::Permissions::from_mode(0o770))
+            .with_context(|| format!("keep {folder} to the WLAN sockets' own user"))?;
+        let _ = skyward_sys::kmsg(&format!("made {folder} for the WLAN sockets"));
     }
+    Ok(())
 }
 
 /// Load the driver where its interface is not there yet, and bring the
@@ -715,10 +899,13 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // own start finds it already made — and, where the partition is
         // mounted, behind a memory folder, so what is written there is not
         // left in the phone's own.
-        hide_sockets_folder().unwrap_or_else(|e| {
-            let _ = skyward_sys::kmsg(&format!("the folders for the WLAN sockets are not hidden: {e:#}"));
-        });
-        place_sockets();
+        // Failing to hide the folder fails the whole bring-up: the
+        // socket places are made only where the folder is hidden, and a
+        // WLAN that does not come up in the recovery is recoverable in a
+        // way a phone whose own folder was written in is not.
+        let shield = hide_sockets_folder()?;
+        place_sockets(shield)?;
+        log_platform();
         // The module talks to a platform driver the phone's own start brings
         // up before it; loaded where that driver has no device, this phone's
         // WLAN module takes the kernel down rather than failing to load, so
@@ -741,13 +928,27 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // offload whether its SMMU is on, and only the IPA's own firmware
         // answers, which nothing loads in a recovery until it is asked to.
         write_all(&cfg.before)?;
-        for path in skyward_modules::load_with(modules, &cfg.modules, &cfg.module_params)? {
+        log_modules(modules, &cfg.modules);
+        let loaded = match skyward_modules::load_with(modules, &cfg.modules, &cfg.module_params) {
+            Ok(loaded) => loaded,
+            Err(e) => {
+                // A module the kernel refuses — a vermagic or a symbol
+                // that does not match the kernel running — is a fact the
+                // log has to carry with the refusal itself, not only as
+                // the bring-up's failure further up.
+                let _ = skyward_sys::kmsg(&format!("loading the WLAN modules failed: {e:#}"));
+                return Err(e);
+            }
+        };
+        for path in loaded {
             skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
         }
         // What the phone's own start sets for the driver, in its order: the
         // firmware's cold-boot calibration starts on fs_ready, and ON to the
         // driver's own device is what makes it create the interface once the
         // firmware answers.
+        log_platform();
+        log_daemons();
         write_all(&cfg.writes)?;
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
@@ -765,21 +966,55 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
 /// in the version of the kernel it was built for, and the one it answers to
 /// is not always the one the installed system writes.
 fn write_all(what: &[skyward_config::Write]) -> Result<()> {
+    // When each write lands, from the first of them: on this phone the
+    // writes are fs_ready, which starts the firmware's cold-boot
+    // calibration, and then ON, which a driver still calibrating may
+    // refuse with EINVAL. How far apart the two landed is part of what a
+    // refusal has to be read against, and the kernel log's own stamps
+    // alone do not say which write they belong to.
+    let began = Instant::now();
     for w in what {
+        log_node(&w.path);
         let mut last: Option<std::io::Error> = None;
         let mut took: Option<&str> = None;
         for value in std::iter::once(w.value.as_str()).chain(w.also.iter().map(String::as_str)) {
             match fs::write(&w.path, value) {
                 Ok(()) => {
+                    let _ = skyward_sys::kmsg(&format!(
+                        "wrote {} to {} at +{} ms",
+                        value.trim(),
+                        w.path,
+                        began.elapsed().as_millis()
+                    ));
                     took = Some(value);
                     break;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    skyward_sys::kmsg(&format!("the phone has no {}, so {} is not written", w.path, value.trim()))?;
+                    skyward_sys::kmsg(&format!(
+                        "the phone has no {} ({}), so {} is not written",
+                        w.path,
+                        errno_name(e.raw_os_error()),
+                        value.trim()
+                    ))?;
                     took = Some(value);
                     break;
                 }
-                Err(e) => last = Some(e),
+                Err(e) => {
+                    // Each refusal is said with its errno as it happens,
+                    // not only the last: a switch that refuses one value
+                    // with EINVAL and the next with EACCES is two facts,
+                    // and which base image and driver state they came
+                    // from is only in the log if they are written there.
+                    let _ = skyward_sys::kmsg(&format!(
+                        "{} refuses {} with {} ({:?}) at +{} ms",
+                        w.path,
+                        value.trim(),
+                        errno_name(e.raw_os_error()),
+                        e.raw_os_error(),
+                        began.elapsed().as_millis()
+                    ));
+                    last = Some(e);
+                }
             }
         }
         match (took, last) {
@@ -794,13 +1029,163 @@ fn write_all(what: &[skyward_config::Write]) -> Result<()> {
     Ok(())
 }
 
+/// The WLAN platform devices the phone has, each with the driver bound
+/// to it where one is. The device tree makes the device whether the
+/// driver is built in or a module; the binding is the platform driver's
+/// own doing, and whether it has happened is part of what a refused
+/// switch value has to be read against.
+fn platform_devices() -> Vec<(String, Option<String>)> {
+    let Ok(entries) = fs::read_dir("/sys/bus/platform/devices") else { return Vec::new() };
+    let mut devices: Vec<(String, Option<String>)> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("cnss"))
+        .map(|e| {
+            let driver = fs::read_link(e.path().join("driver"))
+                .ok()
+                .and_then(|at| at.file_name().map(|n| n.to_string_lossy().into_owned()));
+            (e.file_name().to_string_lossy().into_owned(), driver)
+        })
+        .collect();
+    devices.sort();
+    devices
+}
+
 /// Whether the phone has the platform device the WLAN's module starts
-/// against. The device tree makes it whether the driver is built in or a
-/// module; where it is absent the module has nothing to start against, and
-/// this phone's kernel goes down rather than the module failing to load.
+/// against. Where it is absent the module has nothing to start against,
+/// and this phone's kernel goes down rather than the module failing to
+/// load, so it is not loaded at all.
 fn platform_ready() -> bool {
-    let Ok(entries) = fs::read_dir("/sys/bus/platform/devices") else { return false };
-    entries.flatten().any(|e| e.file_name().to_string_lossy().contains("cnss"))
+    !platform_devices().is_empty()
+}
+
+/// Say which WLAN platform devices there are and whether a driver is
+/// bound to each, at the points where that is about to matter. This
+/// observes; it does not gate. A base image whose init and ueventd are of
+/// another generation can leave the driver's switch refusing every value
+/// with EINVAL, and whether the platform device was bound by then is one
+/// of the things that has to be in the log to tell why.
+fn log_platform() {
+    let devices = platform_devices();
+    if devices.is_empty() {
+        let _ = skyward_sys::kmsg("the phone has no WLAN platform device");
+    }
+    for (device, driver) in devices {
+        let _ = skyward_sys::kmsg(&match driver {
+            Some(driver) => format!("WLAN platform device {device} is bound to driver {driver}"),
+            None => format!("WLAN platform device {device} has no driver bound"),
+        });
+    }
+}
+
+/// Say whether the daemons the WLAN platform talks through are running.
+/// Like the platform binding, this is observed for the log and does not
+/// gate: their absence is a fact to read a refusal against, not yet a
+/// reason to refuse the bring-up ourselves.
+fn log_daemons() {
+    for daemon in ["qrtr-ns", "cnss-daemon"] {
+        let running = fs::read_dir("/proc").is_ok_and(|entries| {
+            entries.flatten().any(|e| {
+                e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit())
+                    && fs::read_to_string(e.path().join("comm")).is_ok_and(|comm| comm.trim() == daemon)
+            })
+        });
+        let _ = skyward_sys::kmsg(&format!("{daemon} is {}running", if running { "" } else { "not " }));
+    }
+}
+
+/// Say how a driver's switch node stands before it is written: whether it
+/// is there, and the owner and mode it was made with. A node made late,
+/// or made for another owner by another generation of ueventd rules,
+/// refuses differently from a driver that is not ready, and the log has
+/// to carry which it was. The label another generation's policy put on
+/// it, and whether that policy is enforcing, are carried too: a refusal
+/// that is the policy's reads as the driver's own EINVAL without them.
+fn log_node(path: &str) {
+    match fs::metadata(path) {
+        Ok(m) => {
+            let _ = skyward_sys::kmsg(&format!(
+                "{path} is there: mode {:o}, owner {}:{}, character device {}, SELinux context {}, enforcing {}",
+                m.mode() & 0o7777,
+                m.uid(),
+                m.gid(),
+                m.file_type().is_char_device(),
+                selinux_context(path).as_deref().unwrap_or("unread"),
+                selinux_enforcing().as_deref().unwrap_or("unread")
+            ));
+        }
+        Err(e) => {
+            let _ = skyward_sys::kmsg(&format!("{path} is not there: {} ({e})", errno_name(e.raw_os_error())));
+        }
+    }
+}
+
+/// The SELinux context a file is labelled with, where the policy labels
+/// it and the label can be read.
+fn selinux_context(path: &str) -> Option<String> {
+    use std::ffi::CString;
+    let path = CString::new(path).ok()?;
+    let name = CString::new("security.selinux").ok()?;
+    let mut buf = vec![0u8; 256];
+    let read = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if read <= 0 {
+        return None;
+    }
+    buf.truncate(read as usize);
+    let text = String::from_utf8_lossy(&buf);
+    Some(text.trim_end_matches('\0').trim().to_string())
+}
+
+/// Whether the running policy is enforcing, as the kernel says it: `1`
+/// enforcing, `0` permissive, where SELinux is there at all.
+fn selinux_enforcing() -> Option<String> {
+    fs::read_to_string("/sys/fs/selinux/enforce").ok().map(|text| text.trim().to_string())
+}
+
+/// Say which module files are about to be loaded and what kernel each was
+/// built for, against the kernel running. A module taken from the
+/// installed vendor over a base image of another generation may be built
+/// for another kernel than the one running, and then it half-loads or
+/// the kernel refuses it; which file, and its vermagic beside the running
+/// kernel's release, is what tells that apart from a driver that is
+/// merely not ready. This observes; it does not gate the load.
+fn log_modules(modules: &[PathBuf], names: &[String]) {
+    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|text| text.trim().to_string())
+        .unwrap_or_else(|_| "unread".to_string());
+    for name in names {
+        let file = format!("{name}.ko");
+        match modules.iter().map(|dir| dir.join(&file)).find(|path| path.is_file()) {
+            Some(path) => {
+                let _ = skyward_sys::kmsg(&format!(
+                    "WLAN module {} is {}, vermagic {}, kernel running {kernel}",
+                    path.display(),
+                    file,
+                    module_vermagic(&path).as_deref().unwrap_or("unread")
+                ));
+            }
+            None => {
+                let _ = skyward_sys::kmsg(&format!("WLAN module {file} is in none of {modules:?}, kernel running {kernel}"));
+            }
+        }
+    }
+}
+
+/// What kernel a module file says it was built for, from the `vermagic=`
+/// its `.modinfo` carries, where it carries one that can be read.
+fn module_vermagic(path: &Path) -> Option<String> {
+    let data = fs::read(path).ok()?;
+    let at = data.windows(9).position(|window| window == b"vermagic=")? + 9;
+    let rest = &data[at..];
+    let end = rest.iter().position(|byte| *byte == 0).unwrap_or(rest.len());
+    let text = String::from_utf8_lossy(&rest[..end]).trim().to_string();
+    (!text.is_empty()).then_some(text)
 }
 
 /// Put a file the driver asks for where the firmware loader looks. One the

@@ -413,6 +413,11 @@ ip_address = "IP 地址"
 subnet_mask = "子网掩码"
 router = "路由器"
 forget = "删除网络"
+disconnect = "断开连接"
+saved = "已保存"
+out_of_range = "不在范围内"
+saved_networks = "已保存的网络"
+hidden_network = "隐藏网络"
 generation = "第{n}代"
 off = "已关闭"
 turning_on = "正在开启"
@@ -420,6 +425,10 @@ connecting = "正在连接"
 not_connected = "未连接"
 needs_login = "该网络需要先在网页上登录才能访问互联网，Skyward 无法打开网页登录。可以改用无需登录的网络，例如手机热点。"
 offline = "该网络无法访问互联网：{why}"
+auto_connect = "启动时自动连接"
+auto_connect_note = "有保存的密码时，Recovery 启动后自动连接信号最强的已保存网络。"
+remember = "记住密码"
+remember_note = "以明文保存在 /metadata（仅 root 可读），下次启动自动连接。"
 
 [wlan.signal]
 excellent = "极佳"
@@ -560,6 +569,8 @@ merge = "滑动以合并"
 fix = "滑动以修复"
 turn_on = "滑动开启"
 turn_off = "滑动关闭"
+disable_modules = "滑动以全部停用"
+install_module = "滑动以安装"
 
 [page]
 home = "主页"
@@ -591,7 +602,18 @@ filesystems = "文件系统"
 
 browser = "浏览器"
 browser_downloads = "下载管理"
+root_modules = "模块"
+
 [home]
+
+# What Skyward started without, as it could not be opened or read, and
+# under each, where the reason is.
+[home.missing]
+vibration = "振动不可用"
+brightness = "无法调节亮度"
+settings = "未能读取设置"
+details = "未能读取本机信息"
+why = "原因见日志"
 
 [skyward_update]
 updating = "正在更新"
@@ -618,6 +640,10 @@ light_mode = "浅色模式"
 dark_mode = "深色模式"
 brightness = "亮度"
 screen_brightness = "屏幕亮度"
+double_tap_sleep = "双击息屏"
+double_tap_sleep_note = "双击页面空白处关闭屏幕。"
+double_tap_wake = "双击亮屏"
+double_tap_wake_note = "双击暗屏重新点亮。暗屏时触摸屏保持唤醒，会更耗电。"
 vibration = "振动"
 touch_vibration = "触摸振动"
 vibration_intensity = "振动强度"
@@ -626,6 +652,15 @@ file_transfer = "文件传输"
 file_transfer_note = "开启后，可在电脑上管理内部存储中的文件，需先完成「解密」。"
 debugging = "调试"
 about = "关于"
+security = "安全"
+forget_lock = "删除记住的密码"
+forget_lock_note = "密码以明文保存在 /metadata；删除后下次启动重新输入锁屏密码。"
+lock_deleted = "已删除记住的密码"
+no_lock = "没有记住的密码"
+forget_wifi = "删除保存的 Wi-Fi 网络"
+forget_wifi_note = "密码以明文保存在 /metadata；删除后 Recovery 不再自动连接这些网络。"
+wifi_deleted = "已删除保存的 Wi-Fi 网络"
+no_wifi = "没有保存的 Wi-Fi 网络"
 
 [reboot]
 to = "重启到"
@@ -683,6 +718,10 @@ to_see_files = "解密后可查看本机文件"
 wrong_credential = "锁屏密码不正确"
 key_service_gone = "密钥服务暂时无响应，请稍后重试"
 key_refused = "密钥服务拒绝了请求，请稍后重试"
+remember = "记住锁屏密码"
+remember_note = "以明文保存在 /metadata：能读该分区的人就能读到密码。再次点击确认。"
+remember_on_note = "已以明文保存在 /metadata，下次启动自动试一次；关闭即删除。"
+lock_forgotten = "保存的密码不对，已删除"
 
 [install]
 current_system = "当前系统"
@@ -857,9 +896,19 @@ everything = "全部内容"
 stays = "系统和已安装的更新不受影响，清除后需重新设置手机。"
 note = "清除应用数据和应用缓存前，需先完成「解密」。清除后无法恢复。"
 
+# The switch under internal storage, where it holds backups.
+keep_backups = "保留备份"
+
+[wipe.backups_go]
+other = "内部存储中的 {n} 个备份（{size}）将一并清除。如需保留，请先将 Skyward/backups 复制到电脑或 U 盘。"
+
+[wipe.backups_kept]
+other = "Skyward/backups 中的 {n} 个备份，共 {size}"
+
 [wipe.what]
 app_data = "/data/data、/data/user、/data/user_de，以及内部存储中的 Android/data、Android/media，应用将恢复到初始状态"
-media = "/data/media，即 /sdcard 中的照片、视频和文件"
+media = "/data/media，即 /sdcard 中的照片、视频和文件，包括 Skyward/backups 中的备份"
+media_keeping = "/data/media，即 /sdcard 中的照片、视频和文件，Skyward/backups 除外"
 app_caches = "各应用数据中的 cache、code_cache，以及 Android/data 中的 cache，应用将按需重新生成"
 system_caches = "/data/system/package_cache、/data/resource-cache、/data/cache，下次开机时重新生成"
 art = "/data/dalvik-cache、/data/misc/apexdata/com.android.art/dalvik-cache、/data/ota，下次开机时重新编译，启动时间较长"
@@ -914,6 +963,8 @@ license = "kaiyuanxuke kyxk"
 fonts = "jiemianziti jmzt ziti dengkuan"
 
 browser = "liulanqi llq wangye wy browser web"
+root_modules = "modules magisk kernelsu sukisu apatch root"
+
 [backup]
 contents = "备份内容"
 boot_holds = "boot、init_boot、vendor_boot、dtbo、vbmeta 和 recovery"
@@ -933,6 +984,18 @@ verify = "完成后校验"
 verify_note = "确认备份文件完整"
 note = "备份将保存在 Skyward/backups 文件夹中，以开始备份的时间命名。"
 
+[backup.left_out]
+title = "未包含在备份中"
+no_key = "每次开机重新加密"
+changed = "备份期间发生变化"
+failed = "无法读取"
+
+[backup.left_out.more]
+other = "以及另外 {n} 项"
+
+[backup.left_out.note]
+other = "有 {n} 项未包含在备份中，恢复时保持手机上的现状。备份文件夹中的 backup.toml 列出了全部项目。"
+
 [restore]
 backups = "备份"
 none = "暂无备份"
@@ -947,6 +1010,7 @@ overwrites = "恢复后，所选内容的现有数据将被备份覆盖。"
 data_note = "data 分区将恢复应用及其数据、账户和设置，包括内部存储中的 Android 文件夹；内部存储中的个人文件、锁屏密码和指纹保持不变。data 分区在备份后重新创建过时（例如恢复过出厂设置），部分应用需重新登录。"
 media_note = "内部存储将恢复备份中的文件，同名文件将被覆盖，其他文件保持不变。"
 other_version = "该备份来自 {was}，本机当前为 {now}。仅恢复启动分区或系统分区中的一项，可能导致无法开机。"
+other_slot = "此备份来自槽位 {was}。其 system 分区将写入当前运行的槽位 {now}；boot 分区写回各自读取时的槽位。"
 delete = "删除备份"
 ask_delete = "删除该备份？删除后无法恢复。"
 
@@ -1284,6 +1348,10 @@ name_slash = "名称不能包含\"/\""
 name_taken = "该文件夹中已有\"{name}\""
 renamed = "已重命名"
 made = "已创建"
+new_file_read_only = "此位置为只读，无法新建文件"
+new_folder_read_only = "此位置为只读，无法新建文件夹"
+new_file_failed = "新建文件失败：{why}"
+new_folder_failed = "新建文件夹失败：{why}"
 inside_itself = "无法将\"{name}\"放入其自身中"
 already_there = "\"{name}\"已在该文件夹中"
 copied = "已复制"
@@ -1398,3 +1466,30 @@ download_state_cancelled = "已取消"
 [lock]
 hint = "滑动解锁"
 slide = "滑动"
+
+# Ported from venti1112/skyward-hummer (see README attribution).
+[root_modules]
+reading = "正在读取模块…"
+unreadable = "无法读取模块"
+no_root = "未检测到 root 方案"
+no_root_note = "系统中没有提供模块的 root 方案：请先安装 Magisk、KernelSU 或 APatch。"
+none = "没有模块"
+left_out = "已停用"
+to_remove = "待移除"
+disable_all_note = "用于模块导致系统无法启动的情况：所有模块都留在原处，重新启用后照常生效。"
+removed = "删除"
+install = "安装模块"
+choose_in_storage = "选择内部存储中的模块"
+choose_on_usb_drive = "选择 U 盘中的模块"
+what = "压缩包会解压到 data 分区：新模块放入 /data/adb/modules；已有模块的更新暂存到 /data/adb/modules_update，下次启动时合并。两种情况都要重启后生效。"
+caution = "并非所有模块都能在不运行脚本的情况下完整安装：依赖 customize.sh 选文件或设权限的模块可能不完整，坏模块也可能让系统无法启动；遇到时可回到这里停用它。"
+script_not_run = "不运行模块的脚本"
+script_not_run_note = "这里绝不运行 customize.sh / install.sh；靠脚本自行解压（SKIPUNZIP=1）或只能靠脚本安装的模块会被拒绝。"
+merging = "重启后合并"
+decrypt_first = "请先解密：模块在锁屏之后，未打开机主文件前不列出任何模块。"
+unpacking = "正在解压模块"
+installed = "模块已安装"
+failed = "模块未能安装"
+
+[root_modules.count]
+other = "{n} 个模块"

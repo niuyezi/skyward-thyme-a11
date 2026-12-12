@@ -20,8 +20,11 @@ mod haptics;
 mod input;
 #[cfg(target_os = "android")]
 mod keys;
+mod kept;
 #[cfg(target_os = "android")]
 mod merge;
+#[cfg(target_os = "android")]
+mod modules;
 #[cfg(target_os = "android")]
 mod partwork;
 #[cfg(target_os = "android")]
@@ -34,6 +37,7 @@ mod refit;
 mod relabel;
 #[cfg(target_os = "android")]
 mod secure;
+mod secret;
 #[cfg(target_os = "android")]
 mod services;
 #[cfg(target_os = "android")]
@@ -49,6 +53,9 @@ mod waveform;
 mod wipe;
 #[cfg(target_os = "android")]
 mod wlan;
+mod wifi;
+#[cfg(any(target_os = "android", test))]
+mod wlan_shield;
 
 #[derive(Parser)]
 #[command(name = "skyward", version, about = "Skyward recovery")]
@@ -1074,15 +1081,15 @@ fn info(config: &str) -> Result<()> {
     let i = skyward_info::collect(&cfg)?;
     println!("model         = {} ({})", i.model, i.codename);
     println!("soc           = {:?}", i.soc);
-    println!("cpu           = {} cores, max {:?} kHz", i.cpu.cores, i.cpu.max_khz);
-    println!("ram           = {} KiB", i.ram_kib);
+    println!("cpu           = {:?}", i.cpu);
+    println!("ram           = {:?} KiB", i.ram_kib);
     println!("panel         = {:?}", i.panel);
     println!("screen        = {:?} in", i.screen);
     println!("os_version    = {:?}", i.os_version);
     println!("android       = {:?}", i.android);
     println!("patch         = {:?}", i.security_patch);
-    println!("kernel        = {}", i.kernel);
-    println!("storage       = {} bytes, free {:?}", i.storage.total, i.storage.free);
+    println!("kernel        = {:?}", i.kernel);
+    println!("storage       = {:?}", i.storage);
     println!("battery       = {:?}", i.battery);
     println!("boot          = {:?}", i.boot);
     println!("recovery      = {}", skyward_info::VERSION);

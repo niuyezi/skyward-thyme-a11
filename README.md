@@ -69,7 +69,8 @@ CI 产出**唯一一个镜像文件** `skyward-<sha>-thyme.img`（SHA-256 见构
 
 ## 致谢
 
-- [kirklin/skyward](https://github.com/kirklin/skyward) — 上游项目
+- [kirklin/skyward](https://github.com/kirklin/skyward) — 上游项目（AGPL-3.0-or-later；本分支不因移植其他代码而放松对上游代码的署名与源码义务）
+- [venti1112/skyward-hummer](https://github.com/venti1112/skyward-hummer) — 保存锁屏密码自动解锁（提交 `624c28b`）、保存 WiFi 密码自动联网（提交 `6abb7df`）与 root 模块管理（提交 `3119c43`）移植自该项目（GPL-3.0-or-later），界面文案随源码一并移植；未移植其双系统功能，模块 zip 安装不执行模块脚本（见模块页说明）
 - TWRP for thyme — 临时启动底座与 Android 11 HIDL 适配参考
 
 ## License
