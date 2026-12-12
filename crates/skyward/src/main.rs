@@ -695,12 +695,36 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
         let at = skyward_block::fstab::mount(name)?;
         skyward_sys::kmsg(&format!("{name} is mounted on {}", at.display()))?;
     }
-    for path in load_modules(cfg, &cfg.modules.load)? {
-        skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
+    // The configured modules are for devices the recovery can do without
+    // — an exFAT USB drive, say — where the key services below are what
+    // opens the data partition. A module built for another kernel than
+    // the base image's is refused by this one, and that refusal must not
+    // take the key services down with it: on thyme an A11 base kernel
+    // under an A13 vendor refused exfat, the bring-up stopped there, no
+    // keystore2 compat was started, and decryption fell back to the
+    // older key service directly, which refused to renew the metadata
+    // key. Each module is tried on its own and a refusal is logged.
+    for name in &cfg.modules.load {
+        match load_modules(cfg, std::slice::from_ref(name)) {
+            Ok(paths) => {
+                for path in paths {
+                    skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
+                }
+            }
+            Err(e) => {
+                skyward_sys::kmsg(&format!("the {name} module is not loaded, and the recovery goes on without it: {e:#}"))?;
+            }
+        }
     }
     if !cfg.owners.is_empty() {
-        let handed = hand_over(&cfg.owners)?;
-        skyward_sys::kmsg(&format!("{handed} of the phone's own files handed to the accounts its init gives them"))?;
+        match hand_over(&cfg.owners) {
+            Ok(handed) => {
+                skyward_sys::kmsg(&format!("{handed} of the phone's own files handed to the accounts its init gives them"))?;
+            }
+            Err(e) => {
+                skyward_sys::kmsg(&format!("the phone's own files are not handed over, and the recovery goes on: {e:#}"))?;
+            }
+        }
     }
     // What the phone describes is known wherever its partitions could be
     // read at all; what they say of its keys may still not be.
