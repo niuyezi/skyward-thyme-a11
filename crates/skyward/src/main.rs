@@ -761,11 +761,11 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     let mut told = registering.clone();
     told.extend(described.into_iter().filter(|name| !registering.contains(name)));
     if !told.is_empty() {
-        // The recovery's own init starts no service of the phone's, so the
-        // directory the descriptions are told to is the recovery's to start
-        // first; where the phone's own init runs it, this asks nothing of it.
-        secure::start_service_directory()?;
+        // The descriptions are written before the directory starts, so it
+        // reads them as it comes up and never has to start again to see
+        // them; a directory an earlier run left running is asked instead.
         secure::publish_descriptions(&told)?;
+        secure::start_service_directory()?;
         skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?;
     }
     let libraries = secure::libraries()?;

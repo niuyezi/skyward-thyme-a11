@@ -236,44 +236,44 @@ fn image(file: &Path) -> Result<(u64, u64)> {
 }
 
 /// What the service directory needs before it will run inside a recovery:
-/// the libraries it asks its loader for, which the recovery's own folders
-/// do not carry, copied beside the recovery's own where its loader finds
-/// them; and the directory itself, running. The phone's own init knows the
-/// service and is asked to start it, as its own scripts do; where the
-/// init of this recovery starts no service of the phone's, the recovery
-/// starts the program itself and keeps it running, as init keeps it, for
-/// the phone's own programs to register with. A directory already running,
-/// as one an earlier run of the recovery service started, is left as it is.
+/// the libraries it asks its loader for, copied beside the recovery's own
+/// where its loader finds them; and the directory itself, running, started
+/// by the recovery and kept running as init keeps it, for the phone's own
+/// programs to register with. Init is not asked to start it: the stock
+/// script names it `critical`, so a directory that ends at once is started
+/// again and again by init until init reboots the phone to the bootloader
+/// (thyme, 2026-12-15: four ends in twenty seconds, no screen ever shown),
+/// and the wait for it to answer held the pages back the whole time. A
+/// directory already running, as one an earlier run of the recovery
+/// service started, is left as it is.
 pub fn start_service_directory() -> Result<()> {
     if crate::services::running(DIRECTORY_PROGRAM).is_some() {
         return Ok(());
     }
     let program = Path::new(DIRECTORY_PROGRAM);
     ensure!(program.is_file(), "{DIRECTORY_PROGRAM} is missing; is its partition mounted?");
-    // The loader looks in its own folders alone, and the recovery's own
-    // /system is a folder of the recovery's that carries none of the
-    // installed system's libraries: each one the directory asks for is
-    // copied into it from the installed system's own folder, where the
-    // loader of the directory finds it, whoever starts the directory.
-    let loader: Vec<PathBuf> = skyward_programs::loaded::OWN_FOLDERS.iter().map(PathBuf::from).collect();
+    // The whole closure the directory loads is taken from the installed
+    // system's own folder, not only the names the recovery's folders lack:
+    // the two that were missing (libbinder, libvintf) were copied in beside
+    // the recovery's older libutils and libbase, and the installed
+    // libbinder asks those for symbols they do not carry, so the directory
+    // ended at once with nothing but its loader's word for it. A matched
+    // set from one build is what a recovery that carries its own directory
+    // ships. What the installed folder does not have stays the recovery's.
+    let own = PathBuf::from(skyward_programs::loaded::OWN_FOLDERS[0]);
     let installed = Path::new("/mnt/system/system/lib64");
-    let beyond = skyward_programs::loaded::beyond(program, &loader, &[installed.to_path_buf()], &loader[0])?;
-    for library in &beyond.elsewhere {
-        crate::services::place(library, &loader[0])?;
-        skyward_sys::kmsg(&format!("{} is at {} for the service directory", library.display(), loader[0].display()))?;
-    }
-    for name in &beyond.nowhere {
-        skyward_sys::kmsg(&format!("the service directory asks for {name}, which none of its folders has"))?;
-    }
-    // The phone's own init starts the directory where its scripts ask it
-    // to; a recovery's own init may know the service and start nothing.
-    let _ = skyward_sys::set_prop("ctl.start", DIRECTORY_SERVICE);
-    let until = Instant::now() + REGISTER_TIMEOUT;
-    while Instant::now() < until {
-        if crate::services::reachable() {
-            return skyward_sys::kmsg("the service directory runs, started by init");
+    let closure = skyward_programs::loaded::beyond(program, &[], &[installed.to_path_buf()], &own)?;
+    for library in &closure.elsewhere {
+        // The lowest libraries are the loader's own generation and every
+        // program of the recovery runs on them; they are not replaced.
+        if matches!(library.file_name().and_then(|n| n.to_str()), Some("libc.so" | "libm.so" | "libdl.so" | "ld-android.so")) {
+            continue;
         }
-        std::thread::sleep(Duration::from_millis(100));
+        crate::services::place(library, &own)?;
+        skyward_sys::kmsg(&format!("{} is at {} for the service directory", library.display(), own.display()))?;
+    }
+    for name in &closure.nowhere {
+        skyward_sys::kmsg(&format!("the service directory asks for {name}, which the installed system does not carry"))?;
     }
     let mut service = skyward_config::Service { path: DIRECTORY_PROGRAM.to_string(), ..Default::default() };
     service.libraries.push(installed.to_string_lossy().into_owned());
@@ -316,6 +316,13 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
     fs::write(&to, skyward_programs::description::offering(&untold)?).with_context(|| format!("write {}", to.display()))?;
     fs::set_permissions(&to, std::os::unix::fs::PermissionsExt::from_mode(0o644)).with_context(|| format!("let every user read {}", to.display()))?;
     let rewritten = say_framework(into)?;
+    // No directory running yet reads these as it starts, so there is
+    // nothing to ask and nothing to start again. Asking init to restart
+    // one that is not running starts its `critical` service instead,
+    // whose ends reboot the phone to the bootloader.
+    if crate::services::running(DIRECTORY_PROGRAM).is_none() {
+        return Ok(());
+    }
     // The directory reads the descriptions once and keeps to them, so one
     // that read them before these were written has to start again to see
     // these. One an earlier run of the recovery service had start again

@@ -24,7 +24,10 @@ use std::time::{Duration, Instant};
 const RESTART_DELAY: Duration = Duration::from_secs(1);
 
 /// How long a program gets to become what it says it will be.
-const READY_TIMEOUT: Duration = Duration::from_secs(20);
+/// Ten seconds is what a program that will register takes; one that ends
+/// at once is restarted by its supervisor either way, and waiting longer
+/// only keeps the pages dark (thyme, 2026-12-15).
+const READY_TIMEOUT: Duration = Duration::from_secs(10);
 const READY_POLL: Duration = Duration::from_millis(100);
 
 /// Where the kernel says the highest capability it knows.
@@ -103,7 +106,13 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
         let waiting = s.clone();
         let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
         thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread")?;
-        ready(&waiting)?;
+        // A program that never becomes ready must not keep the rest, or
+        // the pages after them, from starting: what it would have served
+        // is missing, and the log says so, where stopping here left a
+        // dark panel with nothing said at all.
+        if let Err(e) = ready(&waiting) {
+            skyward_sys::kmsg(&format!("{e:#}, and the recovery goes on without it"))?;
+        }
     }
     Ok(())
 }
@@ -468,6 +477,18 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
 fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
     let handed = given.make()?;
     let mut child = command(s, who, given, &handed).spawn().with_context(|| format!("start {}", s.path))?;
+    // What a program says as it ends is the only word of why: a loader
+    // that cannot find a symbol says so on stderr and nowhere else, and
+    // discarding it left a crash loop with no reason in any log.
+    if let Some(stderr) = child.stderr.take() {
+        let name = s.path.clone();
+        thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok).take(20) {
+                let _ = skyward_sys::kmsg(&format!("{name}: {line}"));
+            }
+        });
+    }
     // The program has its sockets now, and as init does, the recovery
     // keeps none of them open itself.
     drop(handed);
@@ -483,7 +504,7 @@ fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
 /// searched after those it is given here.
 fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, OwnedFd)]) -> Command {
     let mut cmd = Command::new(&s.path);
-    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut libraries = s.libraries.clone();
     for (name, value) in &given.environment {
         match name == LIBRARY_PATH {
