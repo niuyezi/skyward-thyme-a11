@@ -74,4 +74,4 @@ For upstream's own build instructions see [kirklin/skyward](https://github.com/k
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[AGPL-3.0-or-later](LICENSE)

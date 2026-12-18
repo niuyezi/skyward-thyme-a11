@@ -75,4 +75,4 @@ CI 产出**唯一一个镜像文件** `skyward-<sha>-thyme.img`（SHA-256 见构
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[AGPL-3.0-or-later](LICENSE)
