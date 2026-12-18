@@ -154,6 +154,13 @@ pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Ve
             None => carried.add(path, mode, data).with_context(|| format!("add /{path}")),
         }
     };
+    // The stock recovery's own UI images are not read by Skyward, and a
+    // permanent image of the 128 MiB boot partition cannot hold them beside
+    // the installers the ramdisk carries (it overflows by about 2 MiB): the
+    // rebuild leaves them out, as the packer does for the built image.
+    if carried.find("res/images").is_some() {
+        carried.remove_tree("res/images")?;
+    }
     let environment = Ramdisk::decode(&std::fs::read(root.join(wants.environment)).with_context(|| format!("read /{}", wants.environment))?)
         .with_context(|| format!("unpack /{}", wants.environment))?;
     for entry in environment.entries.iter().filter(|e| !e.is_dir()) {

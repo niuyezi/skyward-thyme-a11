@@ -288,6 +288,16 @@ fn main() -> Result<()> {
             if twrp_base.is_some() {
                 strip_base_usb_and_haptics(&mut rd)?;
             }
+            // A permanent install rebuilds the phone's boot ramdisk around
+            // this recovery while keeping the stock first stage: the stock
+            // recovery's own UI images (`res/images`, 8.4 MB) are never read
+            // once `system/bin/recovery` is Skyward, and carrying them in a
+            // 128 MiB boot partition beside the installers overflows it by
+            // about 2 MiB. They are left out of the built image and of every
+            // rebuild in `skyward_bootimg::merge`.
+            if embed.is_some() && rd.find("res/images").is_some() {
+                rd.remove_tree("res/images")?;
+            }
             let read = |p: &PathBuf| std::fs::read(p).with_context(|| format!("read {}", p.display()));
             skyward_config::DeviceConfig::load(&config)?;
             rd.replace(paths::RECOVERY, read(&binary)?)?;
