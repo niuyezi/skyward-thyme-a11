@@ -859,9 +859,16 @@ fn hide_sockets_folder() -> Result<Shield> {
 /// memory one, once that partition is mounted: a start before it was mounted
 /// wrote to the empty folder it is mounted over, and a start after it must not
 /// write to the phone's own. How the folder stands is given back, and an
-/// error means it is not hidden and must not be written in.
+/// error means it is not hidden and must not be written in. The socket
+/// places are made again inside the memory folder that is now what shows
+/// there: the ones the start made before the partition was mounted sat in
+/// the placeholder the mount covered, and the daemon cannot bind its user
+/// socket without them — it ends as soon as it starts, with status 0 and
+/// nothing said (thyme, 2026-12-19).
 pub fn shield_data_folder() -> Result<Shield> {
-    hide_sockets_folder()
+    let shield = hide_sockets_folder()?;
+    place_sockets(shield)?;
+    Ok(shield)
 }
 
 /// Make the places inside that folder, for the sockets themselves. This is
