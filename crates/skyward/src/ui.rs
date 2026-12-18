@@ -1803,7 +1803,7 @@ if !w.disabled {
                 // a recovery has started it keeps this off: the page turns
                 // the radio on when it is asked for, and a recovery that is
                 // only looked at leaves the chip as the phone's start left it.
-                if w.auto || (auto_wifi && !saved.is_empty()) {
+                if self.app.state.wlan_on && (w.auto || (auto_wifi && !saved.is_empty())) {
                     skyward_sys::kmsg("the WLAN is brought up as the recovery starts")?;
                     self.wlan.as_ref().context("the WLAN worker just started")?.send(wlan::Command::On);
                 }
@@ -3301,8 +3301,11 @@ impl Pages<'_> {
                 self.scanned_at = Instant::now();
                 wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
             }
-            Effect::JoinWlan { ssid, name, security, password, remember, hidden } => {
-                self.keeping_wifi = remember.then(|| wifi::Saved {
+            Effect::JoinWlan { ssid, name, security, password, hidden, .. } => {
+                // As upstream keeps every network joined, the password is
+                // written down once the network has taken it; the pages
+                // say so and the kept list lets it be forgotten.
+                self.keeping_wifi = Some(wifi::Saved {
                     ssid: ssid.clone(),
                     security,
                     password: password.0.clone(),

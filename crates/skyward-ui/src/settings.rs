@@ -63,6 +63,10 @@ pub struct Settings {
     /// turned off, so a file that does not name it keeps it on through
     /// the default settings.
     pub auto_wifi: bool,
+    /// The WLAN switch as it was last turned, on unless a file says it
+    /// was turned off.
+    #[serde(default = "wlan_on_default")]
+    pub wlan_on: bool,
     /// Double-tap blank to sleep, on unless turned off; double-tap
     /// the dark panel to wake, off unless turned on. A file that
     /// names neither reads those defaults.
@@ -107,6 +111,10 @@ pub struct Logs {
     pub to: String,
 }
 
+fn wlan_on_default() -> bool {
+    true
+}
+
 impl Default for Settings {
     /// The settings a recovery starts with.
     fn default() -> Self {
@@ -149,6 +157,7 @@ impl Settings {
             file_transfer: state.file_transfer,
             remember_wifi: state.remember_wifi,
             auto_wifi: state.auto_wifi,
+            wlan_on: state.wlan_on,
             double_tap_sleep: state.double_tap_sleep,
             double_tap_wake: state.double_tap_wake,
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
@@ -215,6 +224,7 @@ impl Settings {
         state.file_transfer = self.file_transfer;
         state.remember_wifi = self.remember_wifi;
         state.auto_wifi = self.auto_wifi;
+        state.wlan_on = self.wlan_on;
         state.double_tap_sleep = self.double_tap_sleep;
         state.double_tap_wake = self.double_tap_wake;
         state.check_signature = self.install.check_signature;

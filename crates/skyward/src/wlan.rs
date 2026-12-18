@@ -126,7 +126,7 @@ impl Worker {
         let (inbox, asked) = worker::telling().context("make the WLAN thread's inbox")?;
         let back = inbox.clone();
         let worker = worker::Worker::start("wlan", move |tell| {
-            let mut s = Station { cfg, modules, libraries, servers, saved, auto_on, auto: false, state: Wlan::default(), running: None, sought: Sought::default(), back, tell };
+            let mut s = Station { cfg, modules, libraries, servers, saved, auto_on, left: Vec::new(), state: Wlan::default(), running: None, sought: Sought::default(), back, tell };
             s.run(&asked);
         })?;
         Ok(Worker { inbox, worker })
@@ -226,7 +226,9 @@ struct Station {
     /// cover (see `join_saved`).
     saved: Vec<Saved>,
     auto_on: bool,
-    auto: bool,
+    /// The networks the user left, or whose kept password was refused, in
+    /// this run: they are not joined by themselves until it starts anew.
+    left: Vec<Vec<u8>>,
     state: Wlan,
     running: Option<Running>,
     /// Whether the system clock has been set from the network since the
@@ -283,10 +285,12 @@ impl Station {
             Command::On => self.on(),
             Command::Off => self.off(),
             Command::Scan => {
+                let named: Vec<Vec<u8>> = self.saved.iter().filter(|s| s.hidden).map(|s| s.ssid.clone()).collect();
+                let scan = supplicant::scan_command(&named);
                 if let Some(r) = &self.running {
                     // A scan under way answers FAIL-BUSY, and its results
                     // come all the same.
-                    if let Err(e) = r.control.ask("SCAN") {
+                    if let Err(e) = r.control.ask(&scan) {
                         self.lost(e);
                     }
                 }
@@ -294,6 +298,7 @@ impl Station {
             Command::JoinSaved { ssid } => {
                 // The password kept never reaches the pages; joining
                 // again is asked for by name alone.
+                self.left.retain(|s| s != &ssid);
                 match self.saved.iter().find(|s| s.ssid == ssid).cloned() {
                     Some(network) => self.command(Command::Join {
                         ssid: network.ssid,
@@ -308,7 +313,7 @@ impl Station {
                 }
             }
             Command::Join { ssid, name, security, password, hidden } => {
-                self.auto = false;
+                self.left.retain(|s| s != &ssid);
                 self.unaddress();
                 let mut joined = Joined { ssid, name, security, stage: Stage::Joining };
                 if let Err(e) = self.join(&joined, &password, hidden) {
@@ -318,7 +323,11 @@ impl Station {
                 self.state.joined = Some(joined);
             }
             Command::Leave => {
-                self.auto = false;
+                if let Some(j) = &self.state.joined
+                    && !self.left.contains(&j.ssid)
+                {
+                    self.left.push(j.ssid.clone());
+                }
                 self.unaddress();
                 if let Some(r) = &self.running
                     && let Err(e) = r.control.order("REMOVE_NETWORK all")
@@ -340,7 +349,6 @@ impl Station {
         if self.running.is_some() {
             return;
         }
-        self.auto = self.auto_on && !self.saved.is_empty();
         self.state.power = Power::Starting;
         self.tell.tell(Report::Wlan(self.state.clone()));
         match self.start() {
@@ -350,7 +358,6 @@ impl Station {
                 self.command(Command::Scan);
             }
             Err(e) => {
-                self.auto = false;
                 let _ = skyward_sys::kmsg(&format!("the WLAN did not come up: {e:#}"));
                 self.state.power = Power::Failed(format!("{e:#}"));
             }
@@ -409,7 +416,6 @@ impl Station {
     }
 
     fn off(&mut self) {
-        self.auto = false;
         self.unaddress();
         if let Some(mut r) = self.running.take() {
             end(&mut r.child, Some(&r.control));
@@ -486,45 +492,55 @@ impl Station {
     /// that sees no kept network leaves the joining for a later one.
     /// The password is never written to a log.
     fn join_saved(&mut self) {
-        if !self.auto || self.state.joined.is_some() {
+        if !self.auto_on || self.saved.is_empty() || self.state.power != Power::On {
+            return;
+        }
+        // A network joined or being joined is not replaced: a scan that
+        // finds another kept one waits until the supplicant gives the
+        // current one up.
+        if self.state.joined.as_ref().is_some_and(|j| !matches!(j.stage, Stage::Failed | Stage::NotFound)) {
             return;
         }
         let Some(r) = &self.running else { return };
         let mut best: Option<(&Saved, i32)> = None;
         for network in &self.saved {
+            if self.left.contains(&network.ssid) {
+                continue;
+            }
             if let Some(signal) = r.found.iter().filter(|b| b.ssid == network.ssid).map(|b| b.signal).max()
                 && best.is_none_or(|(_, s)| signal > s)
             {
                 best = Some((network, signal));
             }
         }
-        // A kept network that hides its name is in no scan; where no
-        // scan saw a kept one, the newest hiding one is asked for by
-        // name, once, as a scan that saw nothing leaves it for later
-        // no longer once it has been asked.
+        // A kept network that hides its name answers only a scan that
+        // names it; where no scan saw a kept one, the newest hiding one
+        // not left is asked for by name, as upstream does.
         let best = match best {
             Some((network, _)) => Some(network),
-            None => self.saved.iter().find(|network| network.hidden),
+            None => self.saved.iter().find(|network| network.hidden && !self.left.contains(&network.ssid)),
         };
         let Some(network) = best else { return };
         let network = network.clone();
         if let Err(e) = hide_sockets_folder() {
-            self.auto = false;
             let _ = skyward_sys::kmsg(&format!("no kept network joins by itself: the WLAN socket folder is not hidden: {e:#}"));
             return;
         }
-        self.auto = false;
         let _ = skyward_sys::kmsg(&format!("joining the kept network {} by itself", network.name));
         self.command(Command::Join { ssid: network.ssid, name: network.name, security: network.security, password: network.password, hidden: network.hidden });
     }
 
     fn joining(&mut self, told: &Told) {
         let Some(j) = &mut self.state.joined else { return };
+        let ssid = j.ssid.clone();
         match j.on(told) {
             Next::Show => {}
             Next::Address => self.ask_address(),
             Next::Unaddress => self.unaddress(),
             Next::Forget => {
+                if !self.left.contains(&ssid) {
+                    self.left.push(ssid);
+                }
                 if let Some(r) = &self.running
                     && let Err(e) = r.control.order("REMOVE_NETWORK all")
                 {

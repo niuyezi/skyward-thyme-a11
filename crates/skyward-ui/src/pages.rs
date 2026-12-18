@@ -2752,9 +2752,8 @@ pub fn wlan_password(cx: &Ctx) -> Frame {
     let (y, caret) = widgets::text_field(&mut c, t, f, y, &shown);
     let show = widgets::list(&mut c, t, f, y + t.m.card_gap, &[
         Row::new(l.pick(texts::wlan::SHOW_PASSWORD)).trail(Trail::Switch(s.show_password)),
-        Row::new(l.pick(texts::wlan::REMEMBER)).subtitle(l.pick(texts::wlan::REMEMBER_NOTE)).trail(Trail::Switch(s.remember_wifi)),
     ]);
-    out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword), Action::Toggle(Switch::RememberWifi)]));
+    out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword)]));
     keyboard_hits(&mut c, t, f, s, l.pick(texts::wlan::CONNECT), &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(texts::wlan::ENTER_PASSWORD), top) }
 }
@@ -2790,15 +2789,13 @@ pub fn wlan_add(cx: &Ctx) -> Frame {
         let show = widgets::list(&mut c, t, f, below + m.card_gap, &[
             Row::new(l.pick(texts::wlan::SHOW_PASSWORD)).trail(Trail::Switch(s.show_password)),
             Row::new(l.pick(texts::wlan::HIDDEN_NETWORK)).trail(Trail::Switch(a.hidden)),
-            Row::new(l.pick(texts::wlan::REMEMBER)).subtitle(l.pick(texts::wlan::REMEMBER_NOTE)).trail(Trail::Switch(s.remember_wifi)),
         ]);
-        out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword), Action::Toggle(Switch::HiddenNetwork), Action::Toggle(Switch::RememberWifi)]));
+        out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword), Action::Toggle(Switch::HiddenNetwork)]));
     } else {
         let keep = widgets::list(&mut c, t, f, security.bottom + m.card_gap, &[
             Row::new(l.pick(texts::wlan::HIDDEN_NETWORK)).trail(Trail::Switch(a.hidden)),
-            Row::new(l.pick(texts::wlan::REMEMBER)).subtitle(l.pick(texts::wlan::REMEMBER_NOTE)).trail(Trail::Switch(s.remember_wifi)),
         ]);
-        out.extend(hits(&keep.rows, &[Action::Toggle(Switch::HiddenNetwork), Action::Toggle(Switch::RememberWifi)]));
+        out.extend(hits(&keep.rows, &[Action::Toggle(Switch::HiddenNetwork)]));
     }
     keyboard_hits(&mut c, t, f, s, l.pick(texts::wlan::CONNECT), &mut out);
     if !a.choosing {

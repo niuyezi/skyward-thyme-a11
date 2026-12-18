@@ -61,6 +61,7 @@ impl App {
                 let w = self.state.wlan.as_mut().expect("the WLAN switch shows on a phone whose WLAN is brought up");
                 let on = matches!(w.power, Power::Off | Power::Failed(_));
                 *w = Wlan { power: if on { Power::Starting } else { Power::Off }, ..Wlan::default() };
+                self.state.wlan_on = on;
                 self.refresh();
                 return vec![Effect::Wlan(on)];
             }

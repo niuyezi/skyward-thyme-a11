@@ -84,6 +84,23 @@ pub fn bss_command(first: u32) -> String {
     format!("BSS RANGE={first}- MASK={BSS_FIELDS:#x}")
 }
 
+/// What starts a scan. A network that hides its name answers only a scan
+/// that names it, so each of `named` is asked for by name, in hex, after a
+/// name of no bytes, which asks every network as a scan with no names does.
+/// It comes first because the supplicant cuts a list the driver has no room
+/// for short from its end.
+pub fn scan_command(named: &[Vec<u8>]) -> String {
+    if named.is_empty() {
+        return "SCAN".into();
+    }
+    let mut command = String::from("SCAN ssid ");
+    for ssid in named {
+        command.push_str(" ssid ");
+        command.push_str(&hex::encode(ssid));
+    }
+    command
+}
+
 /// The access points in an answer to [`bss_command`], in the order of
 /// their places.
 pub fn bss_list(answer: &str) -> Result<Vec<Bss>> {

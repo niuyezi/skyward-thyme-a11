@@ -160,6 +160,9 @@ pub struct State {
     /// asked; joining a kept one at startup is on until turned off.
     pub remember_wifi: bool,
     pub auto_wifi: bool,
+    /// The WLAN switch as it was last turned, kept between starts: the
+    /// radio comes on again with the recovery where it was on.
+    pub wlan_on: bool,
     pub wifi_saved: usize,
     /// The networks kept, without their passwords, newest first.
     pub saved_wifi: Vec<SavedWifi>,
@@ -332,6 +335,7 @@ impl Default for State {
             keep_lock_asking: false,
             remember_wifi: false,
             auto_wifi: true,
+            wlan_on: true,
             wifi_saved: 0,
             saved_wifi: Vec::new(),
             modules: None,
