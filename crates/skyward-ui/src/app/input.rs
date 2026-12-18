@@ -8,10 +8,11 @@ impl App {
         // A finger on the dark panel lights nothing, as on the phone's own
         // system, where the power key lights it, unless double-tap to
         // wake is on and the touch controller still reports touches
-        // while dark. The first 600 ms dark never count, so the motion
-        // that put the panel out cannot light it again.
+        // while dark. The first 250 ms dark never count, so the finger
+        // lifting from the tap that put the panel out cannot start one
+        // that lights it again.
         if !self.display_on {
-            if !self.state.double_tap_wake || self.dark_since.is_some_and(|at| now.saturating_sub(at) < 600) {
+            if !self.state.double_tap_wake || self.dark_since.is_some_and(|at| now.saturating_sub(at) < 250) {
                 self.tap_candidate = None;
                 self.tap_down = None;
                 return Vec::new();

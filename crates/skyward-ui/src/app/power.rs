@@ -128,12 +128,15 @@ impl App {
     }
 
     /// Whether `tap` followed by a finger down at (`x`, `y`) at `now`
-    /// is a double tap: the second landing 120 to 400 ms after the
-    /// first lifted, within 24 dp of it, on the same page unscrolled.
+    /// is a double tap: the second landing 30 to 500 ms after the first
+    /// lifted, within 24 dp of it, on the same page unscrolled. Fast
+    /// taps on this glass lift and land again in about 100 ms, and a
+    /// slower second tap can land a little past 400 ms: the window has
+    /// both kinds in it.
     pub(super) fn double_tap(&self, tap: &Tap, x: f32, y: f32, now: u64, screen: Option<Screen>, scroll: f32) -> bool {
         let gap = now.saturating_sub(tap.up);
         let near = self.theme().m.dp(24.0);
-        (120..=400).contains(&gap)
+        (30..=500).contains(&gap)
             && (x - tap.x).abs() <= near
             && (y - tap.y).abs() <= near
             && tap.screen == screen
