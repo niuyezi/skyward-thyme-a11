@@ -273,7 +273,11 @@ pub fn place(library: &Path, folder: &Path) -> Result<PathBuf> {
 /// Start the program, wait until it ends and give how it ended.
 fn to_its_end(s: &Service, who: &Credentials, given: &Given) -> Result<ExitStatus> {
     let handed = given.make()?;
-    command(s, who, given, &handed).status().with_context(|| format!("run {}", s.path))
+    // What it says is not logged here, so the pipe is not made: a program
+    // run once that says enough to fill a pipe nobody reads — a script
+    // whose every command is a loader that prints a warning per library —
+    // would never end (thyme, 2026-12-19).
+    command(s, who, given, &handed).stderr(Stdio::null()).status().with_context(|| format!("run {}", s.path))
 }
 
 /// What init hands a program as it starts it besides what its line gives
