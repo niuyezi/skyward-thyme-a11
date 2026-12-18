@@ -50,6 +50,49 @@ const WAITING_CALLERS: libc::c_int = 1 << 30;
 /// from.
 const LIBRARY_PATH: &str = "LD_LIBRARY_PATH";
 
+/// The linker the installed system's own programs were built with: the
+/// runtime's, in the installed system's own runtime bundle, which the
+/// recovery opens at /apex/com.android.runtime before any program of the
+/// installed system runs.
+///
+/// A recovery built on a phone's stock boot ramdisk otherwise runs the
+/// installed system's programs under the ramdisk's linker at
+/// /system/bin/linker64. On this phone that linker is of another bionic
+/// build than the installed system's libc: its shared globals put the TLS
+/// module table at another place than the libc reads it from, so the
+/// first thread a program creates is allocated against a null table and
+/// the program ends with SIGSEGV inside `__init_static_tls`. Every
+/// service that creates a thread died that way — qseecomd, ssgtzd,
+/// keystore2, cnss-daemon, and the hardware directory as soon as it tried
+/// to start a lazy service — while the two that never did, the service
+/// directory and qrtr-ns, stayed up (thyme, 2026-12-19). The runtime
+/// linker takes the program as its first word, `linker64 PROGRAM ARGS`,
+/// and loads it with its own build's libc, as the phone's system runs it.
+const INSTALLED_LINKER: &str = "/apex/com.android.runtime/bin/linker64";
+
+/// Whether `path` names a program of the installed system's partitions
+/// rather than one the recovery's own ramdisk carries at /system.
+pub fn installed_program(path: &str) -> bool {
+    ["/mnt/system/", "/mnt/system_ext/", "/mnt/product/", "/vendor/", "/odm/"].iter().any(|part| path.starts_with(part))
+}
+
+/// A command that runs `path` with `args`: through the installed system's
+/// own linker where the program is the installed system's and that linker
+/// is there, and directly otherwise. What the program sees as its own
+/// name and arguments is the same either way.
+pub fn program(path: &str, args: &[String]) -> Command {
+    let mut cmd = match installed_program(path) && Path::new(INSTALLED_LINKER).is_file() {
+        true => {
+            let mut cmd = Command::new(INSTALLED_LINKER);
+            cmd.arg(path);
+            cmd
+        }
+        false => Command::new(path),
+    };
+    cmd.args(args);
+    cmd
+}
+
 /// Keep each program running, one thread per program: start it, and start
 /// it again whenever it exits. They are started in the order they are
 /// given, all of them before any is waited on, and the waits share one
@@ -576,8 +619,8 @@ fn run(s: &Service, who: &Credentials, given: &Given, first: bool) -> Result<Str
 /// as `who`. Where init sets it folders of libraries of its own, they are
 /// searched after those it is given here.
 fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, OwnedFd)]) -> Command {
-    let mut cmd = Command::new(&s.path);
-    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut cmd = program(&s.path, &s.args);
+    cmd.current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut libraries = s.libraries.clone();
     for (name, value) in &given.environment {
         match name == LIBRARY_PATH {
@@ -697,12 +740,24 @@ pub fn reachable() -> bool {
     }
 }
 
-/// A process already running `path`.
+/// A process already running `path`: the program itself, or the installed
+/// system's linker carrying it as `linker64 PROGRAM ...`.
 pub fn running(path: &str) -> Option<u32> {
     fs::read_dir("/proc").ok()?.flatten().find_map(|e| {
         let pid: u32 = e.file_name().to_str()?.parse().ok()?;
-        (fs::read_link(e.path().join("exe")).ok()? == Path::new(path)).then_some(pid)
+        runs(&e.path(), path).then_some(pid)
     })
+}
+
+/// Whether the process whose `/proc` entry is `entry` runs `path`.
+fn runs(entry: &Path, path: &str) -> bool {
+    if fs::read_link(entry.join("exe")).is_ok_and(|exe| exe == Path::new(path)) {
+        return true;
+    }
+    let Ok(raw) = fs::read(entry.join("cmdline")) else { return false };
+    let mut words = raw.split(|b| *b == 0);
+    // Through the installed system's own linker: `linker64 PROGRAM ...`.
+    words.next() == Some(INSTALLED_LINKER.as_bytes()) && words.next() == Some(path.as_bytes())
 }
 
 /// Wait for a process that is not our child to exit.

@@ -20,7 +20,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::RawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command as Process, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -1104,14 +1104,27 @@ fn log_platform() {
 /// found by and the CNSS daemon that speaks for it.
 const DAEMONS: [&str; 2] = ["qrtr-ns", "cnss-daemon"];
 
-/// Whether a process named `daemon` is running.
+/// Whether a process runs `daemon`: the program itself, or the installed
+/// system's linker carrying it as `linker64 PROGRAM ...`, which the
+/// program's `/proc` name alone does not show.
 fn daemon_running(daemon: &str) -> bool {
     fs::read_dir("/proc").is_ok_and(|entries| {
         entries.flatten().any(|e| {
-            e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit())
-                && fs::read_to_string(e.path().join("comm")).is_ok_and(|comm| comm.trim() == daemon)
+            e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) && named_for(&e.path(), daemon)
         })
     })
+}
+
+/// Whether the process whose `/proc` entry is `entry` is `daemon`, by its
+/// own name or by the program word after the installed system's linker.
+fn named_for(entry: &Path, daemon: &str) -> bool {
+    if fs::read_to_string(entry.join("comm")).is_ok_and(|comm| comm.trim() == daemon) {
+        return true;
+    }
+    let Ok(raw) = fs::read(entry.join("cmdline")) else { return false };
+    raw.split(|b| *b == 0)
+        .take(2)
+        .any(|word| Path::new(&*String::from_utf8_lossy(word)).file_name().and_then(|n| n.to_str()) == Some(daemon))
 }
 
 /// Wait until both WLAN daemons are running and stay running, and say
@@ -1299,16 +1312,20 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<(Child, Pa
     if let Some(dir) = libraries {
         path.push(dir.to_string_lossy().into_owned());
     }
-    let mut child = Process::new(&cfg.supplicant)
-        .args(["-i", &cfg.interface, "-D", "nl80211", "-c"])
-        .arg(&settings)
-        .env("LD_LIBRARY_PATH", path.join(":"))
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .with_context(|| format!("start {}", cfg.supplicant))?;
+    // The supplicant is the installed system's own, and is run through
+    // the linker its build came with, as every program of the installed
+    // system is (see services::program).
+    let args: Vec<String> = vec![
+        "-i".to_string(),
+        cfg.interface.clone(),
+        "-D".to_string(),
+        "nl80211".to_string(),
+        "-c".to_string(),
+        settings.to_string_lossy().into_owned(),
+    ];
+    let mut command = crate::services::program(&cfg.supplicant, &args);
+    command.env("LD_LIBRARY_PATH", path.join(":")).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = command.spawn().with_context(|| format!("start {}", cfg.supplicant))?;
     let until = Instant::now() + SOCKET_WAIT;
     while !socket.exists() {
         if let Some(status) = child.try_wait().context("look at wpa_supplicant")? {
