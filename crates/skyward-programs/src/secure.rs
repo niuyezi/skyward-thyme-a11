@@ -279,8 +279,8 @@ pub(crate) fn libraries_of(path: &str, bundle: Option<&Path>) -> Vec<String> {
     let bundle = bundle.map(|dir| dir.to_string_lossy().into_owned());
     let words = |folders: &[&str]| folders.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     match path.split('/').nth(1) {
-        Some("vendor") => bundle.into_iter().chain(words(&SHARED_LIBRARIES)).chain(words(&VENDOR_LIBRARIES)).chain(words(&RECOVERY_LIBRARIES)).collect(),
-        Some("odm") => bundle.into_iter().chain(words(&SHARED_LIBRARIES)).chain(words(&ODM_LIBRARIES)).chain(words(&RECOVERY_LIBRARIES)).collect(),
+        Some("vendor") => bundle.into_iter().chain(words(&VENDOR_LIBRARIES)).chain(words(&SHARED_LIBRARIES)).chain(words(&RECOVERY_LIBRARIES)).collect(),
+        Some("odm") => bundle.into_iter().chain(words(&ODM_LIBRARIES)).chain(words(&SHARED_LIBRARIES)).chain(words(&RECOVERY_LIBRARIES)).collect(),
         _ => words(&SYSTEM_LIBRARIES).into_iter().chain(bundle).collect(),
     }
 }
@@ -717,17 +717,17 @@ mod tests {
             libraries_of("/vendor/bin/hw/android.hardware.keymaster@4.0-service-qti", Some(bundle)),
             [
                 "/apex/com.android.vndk.v30/lib64",
-                "/mnt/system/system/lib64",
-                "/mnt/system/system/lib64/bootstrap",
                 "/vendor/lib64",
                 "/vendor/lib64/hw",
+                "/mnt/system/system/lib64",
+                "/mnt/system/system/lib64/bootstrap",
                 "/system/lib64",
             ],
-            "bundle and installed system first, the recovery's own folder last"
+            "bundle and its own partition first, the shared folders after, the recovery's own folder last"
         );
         assert_eq!(
             libraries_of("/odm/bin/which.sh", None),
-            ["/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64", "/system/lib64"]
+            ["/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64", "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/system/lib64"]
         );
     }
 

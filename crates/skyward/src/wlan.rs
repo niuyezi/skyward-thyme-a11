@@ -42,6 +42,13 @@ const WIFI: u32 = 1010;
 /// loading meanwhile.
 const INTERFACE_WAIT: Duration = Duration::from_secs(60);
 
+/// How long the WLAN daemons get to be running, and stay running, before
+/// the firmware is started. The supervisor restarts a daemon that ends
+/// after a second, so one merely seen running may be on its way out
+/// again; it has to still be there after longer than that.
+const DAEMON_WAIT: Duration = Duration::from_secs(6);
+const DAEMON_STABLE: Duration = Duration::from_secs(2);
+
 /// How long the supplicant may take to open its control socket.
 const SOCKET_WAIT: Duration = Duration::from_secs(10);
 
@@ -948,7 +955,17 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // driver's own device is what makes it create the interface once the
         // firmware answers.
         log_platform();
-        log_daemons();
+        // The firmware is not started unless the daemons it answers
+        // through are up: fs_ready starts its cold-boot calibration,
+        // and where the CNSS daemon is not running to answer it, the
+        // platform driver waits for a ready indication that never
+        // comes and then asks the subsystem restart to reset the whole
+        // SoC (thyme, 2026-12-19: cnss-daemon ended with status 0 once
+        // a second, fs_ready was written anyway, and at 105 seconds
+        // the kernel panicked on the WLAN subsystem crash). A recovery
+        // without WLAN is usable; one that reboots itself is not, so
+        // this fails closed and the writes are not made.
+        daemons_ready()?;
         write_all(&cfg.writes)?;
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
@@ -1077,19 +1094,45 @@ fn log_platform() {
     }
 }
 
-/// Say whether the daemons the WLAN platform talks through are running.
-/// Like the platform binding, this is observed for the log and does not
-/// gate: their absence is a fact to read a refusal against, not yet a
-/// reason to refuse the bring-up ourselves.
-fn log_daemons() {
-    for daemon in ["qrtr-ns", "cnss-daemon"] {
-        let running = fs::read_dir("/proc").is_ok_and(|entries| {
-            entries.flatten().any(|e| {
-                e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit())
-                    && fs::read_to_string(e.path().join("comm")).is_ok_and(|comm| comm.trim() == daemon)
-            })
-        });
-        let _ = skyward_sys::kmsg(&format!("{daemon} is {}running", if running { "" } else { "not " }));
+/// The daemons the WLAN firmware answers through: the nameserver it is
+/// found by and the CNSS daemon that speaks for it.
+const DAEMONS: [&str; 2] = ["qrtr-ns", "cnss-daemon"];
+
+/// Whether a process named `daemon` is running.
+fn daemon_running(daemon: &str) -> bool {
+    fs::read_dir("/proc").is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit())
+                && fs::read_to_string(e.path().join("comm")).is_ok_and(|comm| comm.trim() == daemon)
+        })
+    })
+}
+
+/// Wait until both WLAN daemons are running and stay running, and say
+/// in the log how each stands. An error means the firmware must not be
+/// started: see the gate in [`bring_up`].
+fn daemons_ready() -> Result<()> {
+    let until = Instant::now() + DAEMON_WAIT;
+    let mut since: Option<Instant> = None;
+    loop {
+        if DAEMONS.iter().all(|daemon| daemon_running(daemon)) {
+            let since = *since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= DAEMON_STABLE {
+                for daemon in DAEMONS {
+                    let _ = skyward_sys::kmsg(&format!("{daemon} is running"));
+                }
+                return Ok(());
+            }
+        } else {
+            since = None;
+        }
+        if Instant::now() >= until {
+            for daemon in DAEMONS {
+                let _ = skyward_sys::kmsg(&format!("{daemon} is {}running", if daemon_running(daemon) { "" } else { "not " }));
+            }
+            bail!("the WLAN daemons are not running, so the firmware is not started and the WLAN stays off");
+        }
+        thread::sleep(Duration::from_millis(100));
     }
 }
 

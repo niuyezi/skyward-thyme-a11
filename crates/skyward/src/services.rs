@@ -52,8 +52,13 @@ const LIBRARY_PATH: &str = "LD_LIBRARY_PATH";
 
 /// Keep each program running, one thread per program: start it, and start
 /// it again whenever it exits. They are started in the order they are
-/// given, and one that says what it will be ready with holds up those
-/// after it until it is. A program still running from an earlier instance
+/// given, all of them before any is waited on, and the waits share one
+/// deadline: a program that needs another up first ends and is started
+/// again by its supervisor until it registers, as under init, where
+/// waiting for each in turn held the pages dark for the sum of every
+/// timeout when several never became ready (thyme, 2026-12-19: six
+/// programs, ten seconds each, the panel at 64 seconds). A program
+/// still running from an earlier instance
 /// of the recovery service is waited on instead of started twice, unless
 /// it is one to start anew, which is ended first. A program that runs once
 /// is run to its end where it stands in that order. Each runs as the user,
@@ -65,6 +70,7 @@ const LIBRARY_PATH: &str = "LD_LIBRARY_PATH";
 pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
     sockets_folder()?;
     let known = accounts();
+    let mut waiting: Vec<Service> = Vec::new();
     for program in programs {
         let (s, who, given) = match readied(program, libraries, &known) {
             Ok(readied) => readied,
@@ -103,14 +109,18 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
         {
             skyward_sys::set_prop(property, "")?;
         }
-        let waiting = s.clone();
+        waiting.push(s.clone());
         let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
         thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread")?;
-        // A program that never becomes ready must not keep the rest, or
-        // the pages after them, from starting: what it would have served
-        // is missing, and the log says so, where stopping here left a
-        // dark panel with nothing said at all.
-        if let Err(e) = ready(&waiting) {
+    }
+    // A program that never becomes ready must not keep the rest, or
+    // the pages after them, from starting: what it would have served
+    // is missing, and the log says so, where stopping here left a
+    // dark panel with nothing said at all. All of them share the one
+    // deadline, so the wait is the timeout once, not once per program.
+    let until = Instant::now() + READY_TIMEOUT;
+    for s in &waiting {
+        if let Err(e) = ready(s, until) {
             skyward_sys::kmsg(&format!("{e:#}, and the recovery goes on without it"))?;
         }
     }
@@ -421,15 +431,15 @@ fn set_capabilities(mask: u64) -> io::Result<()> {
     }
 }
 
-/// Wait until the program has what it says it will be ready with.
-fn ready(s: &Service) -> Result<()> {
+/// Wait until the program has what it says it will be ready with, or
+/// `until` passes.
+fn ready(s: &Service, until: Instant) -> Result<()> {
     let waited_on = match (&s.ready_property, &s.ready_service, &s.ready_hardware_service) {
         (Some(p), _, _) => format!("set no {p}"),
         (_, Some(n), _) => format!("registered no {n}"),
         (_, _, Some(n)) => format!("registered no {n}"),
         _ => return Ok(()),
     };
-    let until = Instant::now() + READY_TIMEOUT;
     loop {
         if let Some(name) = &s.ready_property
             && skyward_sys::prop(name).is_some_and(|v| !v.is_empty())
@@ -479,13 +489,22 @@ fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
     let mut child = command(s, who, given, &handed).spawn().with_context(|| format!("start {}", s.path))?;
     // What a program says as it ends is the only word of why: a loader
     // that cannot find a symbol says so on stderr and nowhere else, and
-    // discarding it left a crash loop with no reason in any log.
+    // discarding it left a crash loop with no reason in any log. The
+    // pipe is drained to its end and only the first lines are logged:
+    // a reader that stopped after those closed the pipe, and a program
+    // with more to say — the hardware directory and the key store each
+    // print a loader warning per library, well past twenty — was
+    // killed by SIGPIPE on the next write, again and again, and never
+    // registered (thyme, 2026-12-19: every start ended after exactly
+    // twenty warnings).
     if let Some(stderr) = child.stderr.take() {
         let name = s.path.clone();
         thread::spawn(move || {
             use std::io::BufRead;
-            for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok).take(20) {
-                let _ = skyward_sys::kmsg(&format!("{name}: {line}"));
+            for (at, line) in std::io::BufReader::new(stderr).lines().map_while(Result::ok).enumerate() {
+                if at < 20 {
+                    let _ = skyward_sys::kmsg(&format!("{name}: {line}"));
+                }
             }
         });
     }
