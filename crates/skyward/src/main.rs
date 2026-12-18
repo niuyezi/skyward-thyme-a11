@@ -987,6 +987,18 @@ fn recovery() -> Result<()> {
             Ok(()) => skyward_sys::kmsg("selinux is permissive for this recovery start")?,
             Err(e) => skyward_sys::kmsg(&format!("selinux stays enforcing: {e}"))?,
         }
+        // A recovery keeps no debugger for the phone's programs: one that is
+        // killed by a signal leaves no word of where it died. The kernel
+        // writes the faulting address and the name of the file it lies in
+        // for an unhandled signal when this is on — the one record that tells
+        // a program that died in its own code from one that died in a
+        // library its build does not match (thyme, 2026-12-19: qseecomd and
+        // the hardware directory ending at once with nothing said but
+        // warnings from the loader). Kernels without the file are left as
+        // they are.
+        if std::fs::write("/proc/sys/debug/exception-trace", "1").is_ok() {
+            skyward_sys::kmsg("the kernel prints the place a program killed by a signal died at")?;
+        }
         // The panel is lit before anything that can wait: the phone's own
         // recovery script writes the backlight on init where it is read,
         // and a start that then waits on a partition or a service with

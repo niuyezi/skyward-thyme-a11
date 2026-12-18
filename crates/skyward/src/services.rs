@@ -466,12 +466,14 @@ fn ready(s: &Service, until: Instant) -> Result<()> {
 }
 
 fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
+    let mut starts: u32 = 0;
     loop {
         let started = Instant::now();
         let ended = match running(&s.path) {
             Some(pid) => wait_for(pid).map(|()| format!("pid {pid}, left by an earlier recovery service, exited")),
-            None => run(s, who, given),
+            None => run(s, who, given, starts == 0),
         };
+        starts = starts.saturating_add(1);
         let line = match ended {
             Ok(how) => format!("{}: {how}", s.path),
             Err(e) => format!("{}: {e:#}", s.path),
@@ -483,35 +485,87 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
     }
 }
 
-/// Start the program and wait for it to end.
-fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
+/// How many lines a program's first start says on stderr that are logged
+/// as they are written.
+const STDERR_HEAD: usize = 8;
+
+/// How many of the last lines a program says on stderr before it ends are
+/// logged once it has ended.
+const STDERR_TAIL: usize = 24;
+
+/// Start the program and wait for it to end. `first` is whether this is
+/// the program's first start under its supervisor.
+fn run(s: &Service, who: &Credentials, given: &Given, first: bool) -> Result<String> {
     let handed = given.make()?;
     let mut child = command(s, who, given, &handed).spawn().with_context(|| format!("start {}", s.path))?;
     // What a program says as it ends is the only word of why: a loader
     // that cannot find a symbol says so on stderr and nowhere else, and
     // discarding it left a crash loop with no reason in any log. The
-    // pipe is drained to its end and only the first lines are logged:
-    // a reader that stopped after those closed the pipe, and a program
-    // with more to say — the hardware directory and the key store each
-    // print a loader warning per library, well past twenty — was
-    // killed by SIGPIPE on the next write, again and again, and never
-    // registered (thyme, 2026-12-19: every start ended after exactly
-    // twenty warnings).
-    if let Some(stderr) = child.stderr.take() {
+    // pipe is drained to its end: a reader that stopped after twenty
+    // lines closed the pipe, and a program with more to say — the
+    // hardware directory and the key store each print a loader warning
+    // per library, well past twenty — was killed by SIGPIPE on the next
+    // write, again and again, and never registered (thyme, 2026-12-19:
+    // every start ended after exactly twenty warnings).
+    //
+    // The first lines of a start are those loader warnings, the same on
+    // every start of a program that died as it started; what a program
+    // says before it ends — the reason it stops, or a loader error after
+    // the warnings — is at the end. So only the first few lines of a
+    // program's first start are logged as they are written, and the last
+    // lines it says before it ends are logged once it has ended. A start
+    // after the first logs only the tail: its head was said already.
+    let reader = child.stderr.take().map(|stderr| {
         let name = s.path.clone();
-        thread::spawn(move || {
+        let head = if first { STDERR_HEAD } else { 0 };
+        thread::spawn(move || -> Vec<String> {
             use std::io::BufRead;
-            for (at, line) in std::io::BufReader::new(stderr).lines().map_while(Result::ok).enumerate() {
-                if at < 20 {
+            let mut last: std::collections::VecDeque<(usize, String)> = std::collections::VecDeque::with_capacity(STDERR_TAIL + 1);
+            let mut seen: usize = 0;
+            let mut pipe = std::io::BufReader::new(stderr);
+            let mut raw = Vec::new();
+            // Read to the end whatever the program writes, bytes that are
+            // not text included: a line let through as an error would stop
+            // the reading and close the pipe on the next write.
+            while pipe.read_until(b'\n', &mut raw).is_ok_and(|n| n > 0) {
+                let line = String::from_utf8_lossy(&raw);
+                let line = line.trim_end_matches(['\r', '\n']).to_string();
+                raw.clear();
+                if seen < head {
                     let _ = skyward_sys::kmsg(&format!("{name}: {line}"));
+                } else {
+                    if last.len() == STDERR_TAIL {
+                        last.pop_front();
+                    }
+                    last.push_back((seen, line));
                 }
+                seen += 1;
             }
-        });
-    }
+            let end = seen;
+            let tail: Vec<(usize, String)> = last.into_iter().filter(|(at, _)| *at >= head).collect();
+            let Some(first_kept) = tail.first().map(|(at, _)| *at) else { return Vec::new() };
+            let mut out = Vec::new();
+            if first_kept > head && end > head {
+                out.push(format!("{name}: {} lines between are not logged; the last {} it said follow", first_kept - head, tail.len()));
+            }
+            out.extend(tail.into_iter().map(|(_, line)| format!("{name}: {line}")));
+            out
+        })
+    });
     // The program has its sockets now, and as init does, the recovery
     // keeps none of them open itself.
     drop(handed);
     let status = child.wait().context("wait for it")?;
+    // The child has ended, so its end of the pipe is closed and the
+    // reader finishes; what the program said last is in the log before
+    // the line that says it ended.
+    if let Some(reader) = reader
+        && let Ok(lines) = reader.join()
+    {
+        for line in lines {
+            let _ = skyward_sys::kmsg(&line);
+        }
+    }
     Ok(format!("pid {} ended: {status}", child.id()))
 }
 

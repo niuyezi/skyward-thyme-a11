@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use skyward_config::Service;
 use skyward_programs::naming::{self, Does};
 use skyward_programs::phone::{self, Partition, Phone, PARTITIONS};
-use skyward_programs::secure::{self, Driver, Step};
+use skyward_programs::secure::{self, Driver, Started, Step};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -153,13 +153,25 @@ fn open_listener_nodes() -> Result<()> {
     Ok(())
 }
 
-/// Do `steps` in order: start each program and wait until it is ready,
-/// load the driver of the chip a secure element is in where one stands
-/// among them, from the `modules` folders, and serve the secure element
-/// service where it stands among them, which is after the secure elements'
-/// own services have registered and before the weaver that reaches its
-/// secure element through it starts. Each program names every folder its
-/// libraries are looked for in.
+/// Do `steps` in order: start each program, load the driver of the chip a
+/// secure element is in where one stands among them, from the `modules`
+/// folders, and serve the secure element service where it stands among
+/// them, which is after the secure elements' own services have registered
+/// and before the weaver that reaches its secure element through it
+/// starts. Each program names every folder its libraries are looked for
+/// in.
+///
+/// Programs are started in one batch — every one of them supervised
+/// before any is waited on — so the waits for them being ready share one
+/// deadline, as they do for the configuration's programs: waiting for
+/// each in turn held the pages dark for ten seconds apiece, and six
+/// programs that never became ready kept the panel shut for a minute
+/// (thyme, 2026-12-19: qseecomd at 14s, keymaster at 24s, keystore2 at
+/// 34s, gatekeeper at 44s, the panel at 54s). A program that depends on
+/// another is started again by its supervisor whenever it ends before
+/// that one registers, as under init. A driver or a served secure element
+/// stands between programs: the batch before it is started and waited on
+/// before it is done.
 pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
     // Which key store the steps start, said before any of them is done:
     // the installed system's own, the base image's as a fallback, or
@@ -172,6 +184,14 @@ pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
         Some(path) => format!("keystore2 source: {} ({path}), started after the key service it is built on", source.said()),
         None => "keystore2 source: none; no keystore2 compat is started".to_string(),
     });
+    let mut batch: Vec<Started> = Vec::new();
+    fn flush(batch: &mut Vec<Started>) -> Result<()> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let group = std::mem::take(batch);
+        crate::services::start(&group, None)
+    }
     for step in steps {
         match step {
             Step::Start(program) => {
@@ -182,16 +202,20 @@ pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
                 if program.service.path.ends_with("qseecomd") {
                     open_listener_nodes()?;
                 }
-                crate::services::start(std::slice::from_ref(program.as_ref()), None)?
+                batch.push((**program).clone());
             }
-            Step::Drive(driver) => drive(driver, modules)?,
+            Step::Drive(driver) => {
+                flush(&mut batch)?;
+                drive(driver, modules)?;
+            }
             Step::ServeElements => {
+                flush(&mut batch)?;
                 let readers = skyward_omapi::start()?;
                 skyward_sys::kmsg(&format!("{} is served, with a reader for each of {} secure elements: {}", skyward_omapi::SERVICE, readers.len(), readers.join(", ")))?;
             }
         }
     }
-    Ok(())
+    flush(&mut batch)
 }
 
 /// What `steps` are, a line each, as the `keys` command prints them.

@@ -918,6 +918,20 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // WLAN module takes the kernel down rather than failing to load, so
         // it is not loaded at all.
         ensure!(platform_ready(), "the phone has no WLAN platform device, so its module is not loaded");
+        // The firmware is not started unless the daemons it answers
+        // through are up, and that is settled before the module is loaded:
+        // the driver's own probe starts the firmware and its wait for the
+        // ready indication, and where the CNSS daemon is not running to
+        // answer it, the platform driver then asks the subsystem restart
+        // to reset the whole SoC (thyme, 2026-12-19: cnss-daemon ended
+        // with status 0 once a second, the module was loaded anyway, and
+        // at 97 seconds — forty-one seconds after the load, fs_ready
+        // never written — the kernel panicked on the WLAN subsystem
+        // crash). Refusing after the load was too late: the timer was
+        // already running in the kernel. A recovery without WLAN is
+        // usable; one that reboots itself is not, so this fails closed
+        // and the module is never loaded.
+        daemons_ready()?;
         // The partition the firmware files are read from is mounted once for
         // the whole list rather than once for each file in it: mounting asks
         // the table for the partition and then the kernel for every mount, so
@@ -953,19 +967,11 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // What the phone's own start sets for the driver, in its order: the
         // firmware's cold-boot calibration starts on fs_ready, and ON to the
         // driver's own device is what makes it create the interface once the
-        // firmware answers.
+        // firmware answers. The daemons the firmware answers through were
+        // waited for before the module was loaded; this writes what the
+        // phone's own start writes, and nothing here starts a firmware
+        // whose daemons are not up.
         log_platform();
-        // The firmware is not started unless the daemons it answers
-        // through are up: fs_ready starts its cold-boot calibration,
-        // and where the CNSS daemon is not running to answer it, the
-        // platform driver waits for a ready indication that never
-        // comes and then asks the subsystem restart to reset the whole
-        // SoC (thyme, 2026-12-19: cnss-daemon ended with status 0 once
-        // a second, fs_ready was written anyway, and at 105 seconds
-        // the kernel panicked on the WLAN subsystem crash). A recovery
-        // without WLAN is usable; one that reboots itself is not, so
-        // this fails closed and the writes are not made.
-        daemons_ready()?;
         write_all(&cfg.writes)?;
         let until = Instant::now() + INTERFACE_WAIT;
         while !net.exists() {
