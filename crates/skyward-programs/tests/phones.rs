@@ -60,9 +60,9 @@ fn strings(words: &[&str]) -> Vec<String> {
 
 /// The folders a program finds its libraries in, by the partition it is
 /// on.
-const ON_VENDOR: [&str; 5] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap"];
-const ON_ODM: [&str; 6] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64", "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap"];
-const ON_SYSTEM: [&str; 3] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
+const ON_VENDOR: [&str; 5] = ["/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/vendor/lib64", "/vendor/lib64/hw", "/system/lib64"];
+const ON_ODM: [&str; 6] = ["/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64", "/system/lib64"];
+const ON_SYSTEM: [&str; 4] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64", "/apex/com.android.i18n/lib64"];
 
 /// A program kept running as `user` in `groups`, with nothing else said
 /// of it.
@@ -318,9 +318,9 @@ fn socrates_s_programs_are_the_13_ultra_s() {
 
 /// A phone that carries the libraries its partitions were built against
 /// as a bundle of their own. A program on the vendor partition looks in
-/// the bundle after its partition's folders and before the installed
-/// system's, which has libraries under the same names built for its own
-/// programs; the installed system's own program looks in the bundle last.
+/// the bundle first, then the installed system's shared folders, then
+/// its own partition's, and the recovery's own last; the installed
+/// system's own program looks in the bundle last.
 #[test]
 fn ishtar_s_programs_look_in_its_bundle_before_the_installed_system_s_folders() {
     let properties = [("ro.boot.hardware", "qcom"), ("ro.boot.product.vendor.sku", "kalama"), ("ro.boot.product.hardware.sku", "ishtar")];
@@ -330,9 +330,9 @@ fn ishtar_s_programs_look_in_its_bundle_before_the_installed_system_s_folders() 
     let libraries = |path: &str| &found.iter().find(|s| s.service.path == path).unwrap_or_else(|| panic!("{path} is started")).service.libraries;
     assert_eq!(
         *libraries("/vendor/bin/hw/android.hardware.security.keymint-service-qti"),
-        ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", bundle, "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap"]
+        [bundle, "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/vendor/lib64", "/vendor/lib64/hw", "/system/lib64"]
     );
-    assert_eq!(*libraries("/mnt/system_ext/bin/hwservicemanager"), ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64", bundle]);
+    assert_eq!(*libraries("/mnt/system_ext/bin/hwservicemanager"), ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64", "/apex/com.android.i18n/lib64", bundle]);
 }
 
 /// A phone whose weaver's secure element is behind a service of its own,

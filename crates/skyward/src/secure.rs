@@ -35,6 +35,36 @@ const PHONE_DESCRIPTION: &str = "phone.xml";
 const DIRECTORY_SERVICE: &str = "servicemanager";
 const DIRECTORY_PROGRAM: &str = "/system/bin/servicemanager";
 
+/// The same directory as the installed system carries it, taken before
+/// the recovery's own where it is there, for the reason
+/// [`directory_program`] gives.
+const INSTALLED_DIRECTORY_PROGRAM: &str = "/mnt/system/system/bin/servicemanager";
+
+/// The folders the directory finds its libraries in: the installed
+/// system's, whose build the directory taken from there was made with.
+const DIRECTORY_LIBRARIES: [&str; 3] = [
+    "/mnt/system/system/lib64/bootstrap",
+    "/mnt/system/system/lib64",
+    "/mnt/system_ext/lib64",
+];
+
+/// Which service directory to start, from whether the installed
+/// system's own is there. A directory and the libraries it loads are
+/// one build's: thyme's stock Android 13 ramdisk carries a directory
+/// that asks the installed system's libvintf for a symbol that build
+/// does not carry, so it ended at once, again and again, and nothing
+/// could register (2026-12-18). The installed system's own directory
+/// on its own libraries is the matched pair; the recovery's is only
+/// for a phone whose installed system carries none where it is mounted.
+fn directory_program(installed: bool) -> &'static str {
+    if installed { INSTALLED_DIRECTORY_PROGRAM } else { DIRECTORY_PROGRAM }
+}
+
+/// The directory already running, whichever of the two it is.
+fn running_directory() -> Option<u32> {
+    crate::services::running(INSTALLED_DIRECTORY_PROGRAM).or_else(|| crate::services::running(DIRECTORY_PROGRAM))
+}
+
 /// Where init says which process each of its services runs as, one
 /// property per service, the service's name following this.
 const SERVICE_PIDS: &str = "init.svc_debug_pid.";
@@ -50,6 +80,9 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 /// bundle that carries the rest of its own runtime.
 const EARLY_LOADER: &str = "/system/bin/bootstrap/linker64";
 const RUNTIME_BUNDLE: &str = "com.android.runtime";
+
+/// The bundle that carries the installed system's text libraries.
+const TEXT_BUNDLE: &str = "com.android.i18n";
 const BUNDLE_LOADER: &str = "bin/linker64";
 
 /// Which programs may register which hardware services, and where the
@@ -171,6 +204,14 @@ pub fn libraries() -> Result<Option<PathBuf>> {
         names.push(format!("com.android.vndk.v{version}"));
     }
     names.push("com.android.vndk.current".to_string());
+    // The bundle of text libraries is opened beside it: a program of
+    // the installed system may ask for one of them through another of
+    // its libraries, as the key store's database library does, and
+    // where the bundle is not open that program does not start at all
+    // (thyme, 2026-12-18). A phone that carries none is left as it is.
+    if let Err(e) = bundle(TEXT_BUNDLE) {
+        skyward_sys::kmsg(&format!("the {TEXT_BUNDLE} bundle is not opened: {e:#}"))?;
+    }
     for name in names {
         if let Some(at) = bundle(&name)? {
             return Ok(Some(at.join(BUNDLE_LIBS)));
@@ -236,49 +277,33 @@ fn image(file: &Path) -> Result<(u64, u64)> {
 }
 
 /// What the service directory needs before it will run inside a recovery:
-/// the libraries it asks its loader for, copied beside the recovery's own
-/// where its loader finds them; and the directory itself, running, started
-/// by the recovery and kept running as init keeps it, for the phone's own
-/// programs to register with. Init is not asked to start it: the stock
-/// script names it `critical`, so a directory that ends at once is started
-/// again and again by init until init reboots the phone to the bootloader
-/// (thyme, 2026-12-15: four ends in twenty seconds, no screen ever shown),
-/// and the wait for it to answer held the pages back the whole time. A
-/// directory already running, as one an earlier run of the recovery
-/// service started, is left as it is.
+/// the directory itself, running, started by the recovery and kept
+/// running as init keeps it, for the phone's own programs to register
+/// with. Init is not asked to start it: the stock script names it
+/// `critical`, so a directory that ends at once is started again and
+/// again by init until init reboots the phone to the bootloader
+/// (thyme, 2026-12-15: four ends in twenty seconds, no screen ever
+/// shown), and the wait for it to answer held the pages back the whole
+/// time. A directory already running, as one an earlier run of the
+/// recovery service started, is left as it is.
+///
+/// The directory is the installed system's own where it is there, on
+/// its own libraries named to its loader, and nothing is copied into
+/// the recovery's own folder: copying the installed closure in beside
+/// the recovery's libraries put two builds' libraries in one folder,
+/// and every other program that looked there first — the phone's
+/// hardware services among them — loaded the mixture and ended on the
+/// symbols the two builds do not share (thyme, 2026-12-18).
 pub fn start_service_directory() -> Result<()> {
-    if crate::services::running(DIRECTORY_PROGRAM).is_some() {
+    if running_directory().is_some() {
         return Ok(());
     }
-    let program = Path::new(DIRECTORY_PROGRAM);
-    ensure!(program.is_file(), "{DIRECTORY_PROGRAM} is missing; is its partition mounted?");
-    // The whole closure the directory loads is taken from the installed
-    // system's own folder, not only the names the recovery's folders lack:
-    // the two that were missing (libbinder, libvintf) were copied in beside
-    // the recovery's older libutils and libbase, and the installed
-    // libbinder asks those for symbols they do not carry, so the directory
-    // ended at once with nothing but its loader's word for it. A matched
-    // set from one build is what a recovery that carries its own directory
-    // ships. What the installed folder does not have stays the recovery's.
-    let own = PathBuf::from(skyward_programs::loaded::OWN_FOLDERS[0]);
-    let installed = Path::new("/mnt/system/system/lib64");
-    let closure = skyward_programs::loaded::beyond(program, &[], &[installed.to_path_buf()], &own)?;
-    for library in &closure.elsewhere {
-        // The lowest libraries are the loader's own generation and every
-        // program of the recovery runs on them; they are not replaced.
-        if matches!(library.file_name().and_then(|n| n.to_str()), Some("libc.so" | "libm.so" | "libdl.so" | "ld-android.so")) {
-            continue;
-        }
-        crate::services::place(library, &own)?;
-        skyward_sys::kmsg(&format!("{} is at {} for the service directory", library.display(), own.display()))?;
-    }
-    for name in &closure.nowhere {
-        skyward_sys::kmsg(&format!("the service directory asks for {name}, which the installed system does not carry"))?;
-    }
-    let mut service = skyward_config::Service { path: DIRECTORY_PROGRAM.to_string(), ..Default::default() };
-    service.libraries.push(installed.to_string_lossy().into_owned());
+    let program = directory_program(Path::new(INSTALLED_DIRECTORY_PROGRAM).exists());
+    ensure!(Path::new(program).is_file(), "{program} is missing; is its partition mounted?");
+    let mut service = skyward_config::Service { path: program.to_string(), ..Default::default() };
+    service.libraries = DIRECTORY_LIBRARIES.iter().map(|l| l.to_string()).collect();
     crate::services::start(&[skyward_programs::secure::Started::from(service)], None)?;
-    skyward_sys::kmsg("the service directory runs, started by the recovery")
+    skyward_sys::kmsg(&format!("the service directory runs from {program}, started by the recovery"))
 }
 
 /// Tell the phone's service directory of the services in `wanted`, which
@@ -320,7 +345,7 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
     // nothing to ask and nothing to start again. Asking init to restart
     // one that is not running starts its `critical` service instead,
     // whose ends reboot the phone to the bootloader.
-    if crate::services::running(DIRECTORY_PROGRAM).is_none() {
+    if running_directory().is_none() {
         return Ok(());
     }
     // The directory reads the descriptions once and keeps to them, so one
@@ -342,13 +367,21 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
             }
         }
     }
-    if unknown || rewritten > 0 {
+    if (unknown || rewritten > 0) && crate::services::running(DIRECTORY_PROGRAM).is_none() {
+        // The directory running is the one the recovery itself started
+        // from the installed system, which init does not run: asking
+        // init to restart the name would start its own `critical`
+        // directory beside it. The descriptions written above are read
+        // by the next start of the recovery's directory; this run goes
+        // on with the ones it has.
+        skyward_sys::kmsg("the service directory the recovery started keeps the descriptions it read; init is not asked to restart it")?;
+    } else if unknown || rewritten > 0 {
         // It comes back knowing nothing of what had registered with it,
         // and nothing registers again by itself, so init starts each of
         // those services again, as the installed system's init does
         // whenever its directory restarts.
         let registered = registered()?;
-        let was = crate::services::running(DIRECTORY_PROGRAM);
+        let was = running_directory();
         skyward_sys::set_prop("ctl.restart", DIRECTORY_SERVICE).context("have the service directory start again")?;
         answering_again(was)?;
         register_again(&registered)?;
@@ -359,7 +392,7 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
 /// What has registered with the service directory, each with the init
 /// service whose process serves it; the directory's own entry is left out.
 fn registered() -> Result<Vec<(String, String)>> {
-    let Some(directory) = crate::services::running(DIRECTORY_PROGRAM) else { return Ok(Vec::new()) };
+    let Some(directory) = running_directory() else { return Ok(Vec::new()) };
     let binder = skyward_binder::driver::Binder::open()?;
     let started = skyward_sys::props(SERVICE_PIDS);
     let mut out = Vec::new();
@@ -437,7 +470,7 @@ fn say_framework(dir: &Path) -> Result<usize> {
 fn answering_again(was: Option<u32>) -> Result<()> {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let now = crate::services::running(DIRECTORY_PROGRAM);
+        let now = running_directory();
         // Looking the directory up in itself answers nothing, and that it
         // answers at all is the whole question.
         if now.is_some() && now != was && crate::services::reachable() {
@@ -447,5 +480,16 @@ fn answering_again(was: Option<u32>) -> Result<()> {
             anyhow::bail!("the service directory did not come back");
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_installed_systems_directory_is_taken_before_the_recoverys() {
+        assert_eq!(directory_program(true), "/mnt/system/system/bin/servicemanager");
+        assert_eq!(directory_program(false), "/system/bin/servicemanager");
     }
 }

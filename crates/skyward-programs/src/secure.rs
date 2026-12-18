@@ -93,6 +93,21 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 /// the recovery carries itself and starts from here.
 const SYSTEM_DIRECTORY_PROGRAM: &str = "/system/bin/hwservicemanager";
 
+/// The same directory as the installed system carries it. It is taken
+/// before the recovery's own where it is there: the two are built with
+/// the libraries of their own builds, and a recovery built on a stock
+/// ramdisk may carry a directory whose libraries the installed system
+/// does not match (thyme's stock Android 13 ramdisk, 2026-12-18: its
+/// directory ended again and again on the installed system's libraries,
+/// and its own folder does not even hold some of them).
+const INSTALLED_DIRECTORY_PROGRAM: &str = "/mnt/system/system/bin/hwservicemanager";
+
+/// Which hardware directory to start, from whether the installed
+/// system's own is there.
+fn hardware_directory_program(installed: bool) -> &'static str {
+    if installed { INSTALLED_DIRECTORY_PROGRAM } else { SYSTEM_DIRECTORY_PROGRAM }
+}
+
 /// The key store of the installed system, where Android 12 and later keep
 /// it: the system partition is mounted at `/mnt/system` and keeps its own
 /// files under `system/` there, as the folders of its libraries below say.
@@ -212,39 +227,62 @@ const KEY_STORE_SERVICE: &str = "android.system.keystore2.IKeystoreService/defau
 /// registers.
 const KEY_STORE_COMPAT: &str = "android.security.compat.IKeystoreCompatService/default";
 
-/// The folders a program's libraries are looked for in, by the partition
-/// the program is on: the recovery's own come before the vendor
-/// partition's, which carries its own copies of the lowest of them, and a
-/// program loading those would not be understood by the recovery's service
-/// directory; with the vendor partition's comes its folder of hardware
+/// The folders a vendor or odm program's own partition carries its
+/// libraries in, with the vendor partition's folder of hardware
 /// libraries, where Android has a program on either partition look too.
-/// The directory for hardware services is the installed system's own
-/// program and runs on its libraries alone.
-const VENDOR_LIBRARIES: [&str; 3] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
-const ODM_LIBRARIES: [&str; 4] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64"];
-const SYSTEM_LIBRARIES: [&str; 3] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
+const VENDOR_LIBRARIES: [&str; 2] = ["/vendor/lib64", "/vendor/lib64/hw"];
+const ODM_LIBRARIES: [&str; 3] = ["/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64"];
+
+/// The installed system's own folders, for a program of its partition:
+/// the bootstrap folder its early programs run on, its own, system_ext's,
+/// and the bundle that carries the text libraries some of its programs
+/// ask for through others — the key store's database library asks for
+/// one of those, and without the bundle opened and named here it does
+/// not start at all (thyme, 2026-12-18). A folder that is not there is
+/// passed over by the loader, so naming it costs a phone without the
+/// bundle nothing.
+const SYSTEM_LIBRARIES: [&str; 4] = [
+    "/mnt/system/system/lib64/bootstrap",
+    "/mnt/system/system/lib64",
+    "/mnt/system_ext/lib64",
+    "/apex/com.android.i18n/lib64",
+];
 
 /// The installed system's folders, where a program on the vendor or the
-/// odm partition finds the few libraries it asks for that none of its own
-/// folders has: the ones Android lets such a program share with the
-/// system, which a recovery may not carry.
+/// odm partition finds the libraries it shares with the system: the ones
+/// Android lets such a program share, which a recovery may not carry.
 const SHARED_LIBRARIES: [&str; 2] = ["/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap"];
 
+/// The recovery's own folder, where a vendor or odm program looks last.
+/// It used to come first, on the thought that the vendor partition's own
+/// copies of the lowest libraries would not be understood by the
+/// recovery's service directory; but a recovery built on a stock ramdisk
+/// carries only some of those libraries, of a build the installed system
+/// does not match — thyme's stock Android 13 ramdisk holds a
+/// libhidlbase that asks its libc for a symbol that libc does not carry,
+/// so every hardware service that loaded it ended at once (2026-12-18).
+/// The bundle the partitions were built against and the installed
+/// system's own folders are the matched set those programs run on when
+/// the phone itself starts them, so they come first now, the partition's
+/// own next, and the recovery's only for what none of those has.
+const RECOVERY_LIBRARIES: [&str; 1] = ["/system/lib64"];
+
 /// The folders the program a script names `path` finds its libraries in,
-/// in the order they are looked in: those of its partition, then `bundle`,
-/// where a recovery has opened the libraries the phone's partitions were
-/// built against, then, for a program on the vendor or the odm partition,
-/// the installed system's. The bundle comes before those: the installed
-/// system carries libraries under the names of the bundle's, built for its
-/// own programs.
+/// in the order they are looked in. A program of the system partition
+/// looks in the installed system's folders, then `bundle`, where a
+/// recovery has opened the libraries the phone's partitions were built
+/// against. A program of the vendor or odm partition looks in the bundle
+/// first — it is the set its partition was built against — then the
+/// installed system's shared folders, then its own partition's, and the
+/// recovery's own last, for the reason [`RECOVERY_LIBRARIES`] gives.
 pub(crate) fn libraries_of(path: &str, bundle: Option<&Path>) -> Vec<String> {
-    let (own, shared): (&[&str], &[&str]) = match path.split('/').nth(1) {
-        Some("vendor") => (&VENDOR_LIBRARIES, &SHARED_LIBRARIES),
-        Some("odm") => (&ODM_LIBRARIES, &SHARED_LIBRARIES),
-        _ => (&SYSTEM_LIBRARIES, &[]),
-    };
     let bundle = bundle.map(|dir| dir.to_string_lossy().into_owned());
-    own.iter().map(|l| l.to_string()).chain(bundle).chain(shared.iter().map(|l| l.to_string())).collect()
+    let words = |folders: &[&str]| folders.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+    match path.split('/').nth(1) {
+        Some("vendor") => bundle.into_iter().chain(words(&SHARED_LIBRARIES)).chain(words(&VENDOR_LIBRARIES)).chain(words(&RECOVERY_LIBRARIES)).collect(),
+        Some("odm") => bundle.into_iter().chain(words(&SHARED_LIBRARIES)).chain(words(&ODM_LIBRARIES)).chain(words(&RECOVERY_LIBRARIES)).collect(),
+        _ => words(&SYSTEM_LIBRARIES).into_iter().chain(bundle).collect(),
+    }
 }
 
 /// A program to start, with what init gives it that a recovery has to
@@ -330,9 +368,10 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
             // it, with the libraries a program of the system partition
             // finds its own in.
             None => {
+                let program = hardware_directory_program(Path::new(INSTALLED_DIRECTORY_PROGRAM).exists());
                 let service = Service {
-                    path: SYSTEM_DIRECTORY_PROGRAM.to_string(),
-                    libraries: libraries_of(SYSTEM_DIRECTORY_PROGRAM, phone.bundle.as_deref()),
+                    path: program.to_string(),
+                    libraries: libraries_of(program, phone.bundle.as_deref()),
                     ready_property: Some(HARDWARE_DIRECTORY_READY.to_string()),
                     ..Default::default()
                 };
@@ -663,12 +702,39 @@ mod tests {
         let bundle = Path::new("/apex/com.android.vndk.v30/lib64");
         assert_eq!(
             KeyStoreSource::Installed.libraries(Some(bundle)),
-            ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64", "/apex/com.android.vndk.v30/lib64"],
+            ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64", "/apex/com.android.i18n/lib64", "/apex/com.android.vndk.v30/lib64"],
             "the installed system's store on the installed system's libraries, bundle after them"
         );
         assert_eq!(KeyStoreSource::Installed.libraries(None), SYSTEM_LIBRARIES);
         assert_eq!(KeyStoreSource::Base.libraries(Some(bundle)), BASE_LIBRARIES, "the base's store on the base's own folders, not the installed system's");
         assert!(KeyStoreSource::None.libraries(Some(bundle)).is_empty());
+    }
+
+    #[test]
+    fn a_vendor_program_runs_on_the_matched_set_before_the_recoverys_own() {
+        let bundle = Path::new("/apex/com.android.vndk.v30/lib64");
+        assert_eq!(
+            libraries_of("/vendor/bin/hw/android.hardware.keymaster@4.0-service-qti", Some(bundle)),
+            [
+                "/apex/com.android.vndk.v30/lib64",
+                "/mnt/system/system/lib64",
+                "/mnt/system/system/lib64/bootstrap",
+                "/vendor/lib64",
+                "/vendor/lib64/hw",
+                "/system/lib64",
+            ],
+            "bundle and installed system first, the recovery's own folder last"
+        );
+        assert_eq!(
+            libraries_of("/odm/bin/which.sh", None),
+            ["/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64", "/system/lib64"]
+        );
+    }
+
+    #[test]
+    fn the_installed_systems_hardware_directory_is_taken_before_the_recoverys() {
+        assert_eq!(hardware_directory_program(true), "/mnt/system/system/bin/hwservicemanager");
+        assert_eq!(hardware_directory_program(false), "/system/bin/hwservicemanager");
     }
 
     #[test]
