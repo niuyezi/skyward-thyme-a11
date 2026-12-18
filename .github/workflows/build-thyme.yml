@@ -1,32 +1,36 @@
 name: Build thyme (Xiaomi 10S, Android 13)
 
-# One build, one artifact: the stock-a13 temporary image, for
-# verifying on an installed Android 13 (HyperOS 1, OS1.0.4) system.
-# thyme's recovery runs from its boot partition's ramdisk (no
-# recovery partition), and the vendor modules it loads (WLAN, exfat)
-# are built for one kernel and refused by another — proven on the
-# phone 2026-12-12 — so the base is the A13 stock boot
-# (V816.0.4.0.TGACNXM, kernel 4.19.157-perf-g92c089fc2d37, verified
-# from the image itself), kept as the `stock-boot-a13` prerelease
-# asset `boot.img` rather than committed, its SHA-256 pinned below
-# and hard-checked before packing.
+# One build, one artifact: the stock-a13 image, for verifying on an
+# installed Android 13 (HyperOS 1, OS1.0.4) system. thyme's recovery runs
+# from its boot partition's ramdisk (no recovery partition), and the vendor
+# modules it loads (WLAN, exfat) are built for one kernel and refused by
+# another — proven on the phone 2026-12-12 — so the base is the A13 stock
+# boot (V816.0.4.0.TGACNXM, kernel 4.19.157-perf-g92c089fc2d37, verified
+# from the image itself), kept as the `stock-boot-a13` prerelease asset
+# `boot.img` rather than committed, its SHA-256 pinned below and hard-checked
+# before packing.
 #
-# Packed `--as-boot --as-recovery --tight` with the init shim: a
-# temporary image for `fastboot boot` only. The shim stands at
-# `init`, reads the `skyward.tempboot=1` header mark, and hands the
-# start past the first stage into the recovery — dropping the first
-# stage alone still boots the system on thyme, because Xiaomi's
-# bootloader adds `force_normal_boot=1` to every start (proven
-# 2026-12-12). It carries no permanent install. Other generations (A11, later groups) get their own
-# build only when needed again; the code is one set, the base is
-# per generation.
+# Packed `--as-boot --init-shim --embed stock/boot.img` with the init shim:
+# the permanent form that can also be started from memory by `fastboot boot`.
+# The shim stands at `init`; the temporary start's header mark
+# `skyward.tempboot=1` (added by the command line below) makes it hand the
+# start past the first stage into the recovery, while a flashed start passes
+# stock init untouched (system) or at selinux_setup when misc asks for the
+# recovery. `--embed` carries the difference between this recovery's ramdisk
+# and the stock one as `/skyward/env-ramdisk.cpio.gz`, which the install
+# page's "install Skyward into boot" (permanent install) reads to rebuild
+# the phone's own boot image around this recovery and write it back — so a
+# temporary start can make itself permanent without a computer.
+#
+# Other generations (A11, A12, later groups) get their own build only when
+# needed again; the code is one set, the base is per generation.
 #
 # Run by hand: Actions > Build thyme > Run workflow.
 on:
   workflow_dispatch:
     inputs:
       cmdline:
-        description: Extra command-line words for the image header (the skyward.tempboot=1 mark is added by the packer)
+        description: Extra command-line words for the image header (skyward.tempboot=1 is always appended for the temporary start)
         required: false
         default: ""
   push:
@@ -119,7 +123,7 @@ jobs:
           }
           version="${GITHUB_SHA::7}"
           mkdir -p out
-          image="skyward-$version-thyme-stock-a13-tempboot"
+          image="skyward-$version-thyme-stock-a13"
           args=(
             --stock stock/boot.img
             --binary tools/skyward
@@ -131,11 +135,13 @@ jobs:
             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip
             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg
             --partition boot
-            --as-boot --as-recovery --tight --init-shim tools/init-shim
+            --as-boot --init-shim tools/init-shim --embed stock/boot.img
             --out "out/$image.img"
           )
           if [ -n "$CMDLINE" ]; then
-            args+=(--cmdline "$CMDLINE")
+            args+=(--cmdline "$CMDLINE skyward.tempboot=1")
+          else
+            args+=(--cmdline skyward.tempboot=1)
           fi
           say tools/skyward-pack recovery "${args[@]}"
           echo "image=$image" >> "$GITHUB_OUTPUT"
@@ -150,17 +156,18 @@ jobs:
           tail -c 64 "out/$IMAGE.img" | head -c 4; echo
           echo "--- Skyward replaced the recovery program ---"
           tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml'
-          # The stock temporary image: marked as a start from memory
-          # in Skyward's own word, the shim at `init` to read the mark
-          # and hand the start past the first stage (kept, for the
-          # system start of the permanent form), no permanent install
-          # carried, and the recovery's own properties in the one
-          # file only a recovery start reads.
+          # The stock permanent-capable image: marked as a start from
+          # memory in Skyward's own word, the shim at `init` to read the
+          # mark and hand the start past the first stage (kept, for the
+          # system start of a flashed start), the recovery environment
+          # carried so the install page can make itself permanent, and the
+          # recovery's own properties in the one file only a recovery
+          # start reads.
           grep -a -q 'skyward\.tempboot=1' "out/$IMAGE.img"
           tools/skyward-pack list "out/$IMAGE.img" | grep -E '^100755 .* init$'
           tools/skyward-pack list "out/$IMAGE.img" | grep -q 'first_stage_ramdisk'
-          if tools/skyward-pack list "out/$IMAGE.img" | grep -q env-ramdisk.cpio.gz; then
-            echo "::error::the stock temporary image carries a permanent install"
+          if ! tools/skyward-pack list "out/$IMAGE.img" | grep -q 'skyward/env-ramdisk.cpio.gz'; then
+            echo "::error::the image does not carry the recovery environment a permanent install is made from"
             exit 1
           fi
           tools/skyward-pack cat "out/$IMAGE.img" prop.default | grep -qx 'ro.secure=0'
