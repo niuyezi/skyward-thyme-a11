@@ -263,6 +263,9 @@ fn main() -> Result<()> {
             // kernel reads it: gzip on a 4.19 kernel that has no LZ4.
             let compression = Compression::of(&img.ramdisk);
             let mut rd = Ramdisk::decode(&img.ramdisk)?;
+            if twrp_base.is_none() {
+                pad_stock_sepolicy(&mut rd)?;
+            }
             // A stock recovery ramdisk has no third-party tree; refuse to build
             // on top of another custom recovery, unless that tree is the very
             // base this build replaces the recovery of.
@@ -516,6 +519,31 @@ fn main() -> Result<()> {
             described::take(&stock.package, &partitions, &out)
         }
     }
+}
+
+/// The slack appended to the stock ramdisk's SELinux policy.
+///
+/// A KernelPatch build predating its < 5.10 policydb overflow guard hooks
+/// `security_load_policy()` and then calls `security_read_policy()` to keep a
+/// clean copy. On legacy kernels that read allocates using `policydb.len`,
+/// which is the policy input length, while `policydb_write()` adds missing
+/// type self-bits and can write past that allocation. `policydb_read()` stops
+/// after the structures and ignores trailing bytes, and
+/// `security_load_policy()` records the whole input length, so trailing
+/// zeros give that readback enough room without changing the policy. The
+/// slack compresses away in the gzipped ramdisk.
+const SEPOLICY_SLACK: usize = 1 << 20;
+
+/// Give a stock boot ramdisk's monolithic SELinux policy room for an old
+/// KernelPatch's `security_read_policy()` readback. The legacy third-party
+/// base is left alone, as its recovery init may load its own policy.
+fn pad_stock_sepolicy(rd: &mut Ramdisk) -> Result<()> {
+    let Some(e) = rd.entries.iter_mut().find(|e| e.name == paths::SEPOLICY) else {
+        return Ok(());
+    };
+    ensure!(e.is_file(), "{} is not a regular file in the stock ramdisk", paths::SEPOLICY);
+    e.data.resize(e.data.len() + SEPOLICY_SLACK, 0);
+    Ok(())
 }
 
 /// Take the partition the configuration names out of the stock build's
@@ -1053,5 +1081,34 @@ ro.vendor.build.security_patch=2026-10-01\nro.vendor.build.security_patch_level=
         assert_eq!(out, b"a=1\n");
         let kept = without(b"a=1\nb=2", &BUILD_VERSION);
         assert_eq!(kept, b"a=1\nb=2");
+    }
+
+    #[test]
+    fn the_stock_policy_carries_slack_for_an_old_kernelpatch_readback() {
+        let file = |name: &str, data: Vec<u8>| skyward_bootimg::Entry {
+            name: name.into(),
+            mode: 0o100644,
+            uid: 0,
+            gid: 0,
+            mtime: 0,
+            nlink: 1,
+            dev: (0, 0),
+            rdev: (0, 0),
+            data,
+        };
+        let policy = vec![0x8c, 0xff, 0x7c, 0xf9, 1, 2, 3, 4];
+        let mut rd = Ramdisk {
+            entries: vec![file(paths::SEPOLICY, policy.clone()), file("prop.default", b"ro.secure=1".to_vec())],
+        };
+        pad_stock_sepolicy(&mut rd).unwrap();
+        let padded = rd.find(paths::SEPOLICY).unwrap();
+        assert_eq!(&padded.data[..policy.len()], policy.as_slice());
+        assert_eq!(padded.data.len(), policy.len() + SEPOLICY_SLACK);
+        assert!(padded.data[policy.len()..].iter().all(|&b| b == 0));
+        assert_eq!(rd.find("prop.default").unwrap().data, b"ro.secure=1", "only the policy grows");
+        // A base without a policy is left as it is.
+        let mut base = Ramdisk { entries: vec![file("prop.default", b"ro.secure=0".to_vec())] };
+        pad_stock_sepolicy(&mut base).unwrap();
+        assert!(base.find(paths::SEPOLICY).is_none());
     }
 }

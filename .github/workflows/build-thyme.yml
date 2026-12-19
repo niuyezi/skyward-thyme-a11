@@ -170,6 +170,12 @@ jobs:
             echo "::error::the image does not carry the recovery environment a permanent install is made from"
             exit 1
           fi
+          policy_bytes=$(tools/skyward-pack cat "out/$IMAGE.img" sepolicy | wc -c)
+          echo "sepolicy bytes: $policy_bytes (includes slack for legacy KernelPatch readback)"
+          if [ "$policy_bytes" -lt 2000000 ]; then
+            echo "::error::the ramdisk's sepolicy has no slack for an old KernelPatch security_read_policy readback"
+            exit 1
+          fi
           tools/skyward-pack cat "out/$IMAGE.img" prop.default | grep -qx 'ro.secure=0'
           ls -l "out/$IMAGE.img"
 

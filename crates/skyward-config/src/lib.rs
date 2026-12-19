@@ -72,6 +72,9 @@ pub mod ramdisk {
     /// in its place reads the start for itself and hands over to that
     /// init either way.
     pub const INIT: &str = "init";
+    /// The SELinux policy the stock recovery's first init stage loads from
+    /// the ramdisk root.
+    pub const SEPOLICY: &str = "sepolicy";
     /// The stock init a shim hands over to, kept where the stock ramdisk
     /// holds it so a system start runs it exactly as the phone's own
     /// image does.
