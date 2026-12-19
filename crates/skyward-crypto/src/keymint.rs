@@ -156,7 +156,9 @@ fn vouched(p: &mut Parcel, note: &Token) {
     p.i64(note.user);
     p.i64(note.authenticator);
     p.i32(note.kind);
-    // The time it was written is a structure of its own.
+    // The time it was written is a non-null parcelable of its own: the
+    // presence word comes first, then the structure's length and its field.
+    p.i32(1);
     let when = p.here();
     p.i32(0);
     p.i64(note.when);
@@ -588,6 +590,27 @@ mod tests {
             assert!(!tags(&list).contains(&TAG_NONCE), "a renewal with a nonce is refused");
             assert!(!tags(&list).contains(&TAG_PURPOSE));
         }
+    }
+
+    #[test]
+    fn a_note_is_written_with_its_presence_word_and_nested_time_structure() {
+        let note = Token { challenge: 7, user: 9, authenticator: 11, kind: 1, when: 1_700_000_000_000, mac: vec![0xAB; 32] };
+        let mut call = Parcel::default();
+        vouched(&mut call, &note);
+        let mut r = skyward_binder::parcel::Reader::new(call.bytes());
+        assert_eq!(r.i32().unwrap(), 1, "the nullable token is present");
+        let end = r.structure().unwrap();
+        assert_eq!(r.i64().unwrap(), 7);
+        assert_eq!(r.i64().unwrap(), 9);
+        assert_eq!(r.i64().unwrap(), 11);
+        assert_eq!(r.i32().unwrap(), 1);
+        let time_end = r.structure().unwrap();
+        assert_eq!(time_end - r.here(), 8, "the non-null timestamp carries its presence word before its length");
+        assert_eq!(r.i64().unwrap(), 1_700_000_000_000);
+        r.go(time_end).unwrap();
+        assert_eq!(r.blob().unwrap(), vec![0xAB; 32]);
+        assert_eq!(r.here(), end);
+        assert_eq!(r.here(), call.bytes().len());
     }
 
     #[test]
