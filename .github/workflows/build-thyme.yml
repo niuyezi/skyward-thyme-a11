@@ -1,14 +1,18 @@
-name: Build thyme (Xiaomi 10S, Android 13)
+name: Build thyme (Xiaomi 10S, Android 13 / Android 11)
 
-# One build, one artifact: the stock-a13 image, for verifying on an
-# installed Android 13 (HyperOS 1, OS1.0.4) system. thyme's recovery runs
-# from its boot partition's ramdisk (no recovery partition), and the vendor
-# modules it loads (WLAN, exfat) are built for one kernel and refused by
-# another — proven on the phone 2026-12-12 — so the base is the A13 stock
-# boot (V816.0.4.0.TGACNXM, kernel 4.19.157-perf-g92c089fc2d37, verified
-# from the image itself), kept as the `stock-boot-a13` prerelease asset
-# `boot.img` rather than committed, its SHA-256 pinned below and hard-checked
-# before packing.
+# One build per generation, one artifact each: stock-a13 for an installed
+# Android 13 (HyperOS 1, OS1.0.4) system, stock-a11 for an installed
+# Android 11 (MIUI 12.5) system. thyme's recovery runs from its boot
+# partition's ramdisk (no recovery partition), and the vendor modules it
+# loads (WLAN, exfat) are built for one kernel and refused by another —
+# proven on the phone 2026-12-12 — so each image is packed on the stock
+# boot of the generation it serves (A13: V816.0.4.0.TGACNXM, kernel
+# 4.19.157-perf-g92c089fc2d37; A11: V12.5.3, kernel 4.19.113), kept as the
+# `stock-boot-a13` / `stock-boot` prerelease assets `boot.img` rather than
+# committed, their SHA-256 pinned in the matrix below and hard-checked
+# before packing. A start from memory runs the image's own kernel, so a
+# temporary start can only load the modules of its own generation: the
+# per-generation base is what makes WLAN work without a permanent install.
 #
 # Packed `--as-boot --init-shim --embed stock/boot.img` with the init shim:
 # the permanent form that can also be started from memory by `fastboot boot`.
@@ -22,7 +26,7 @@ name: Build thyme (Xiaomi 10S, Android 13)
 # the phone's own boot image around this recovery and write it back — so a
 # temporary start can make itself permanent without a computer.
 #
-# Other generations (A11, A12, later groups) get their own build only when
+# Other generations (A12, later groups) get their own build only when
 # needed again; the code is one set, the base is per generation.
 #
 # Run by hand: Actions > Build thyme > Run workflow.
@@ -46,16 +50,25 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # The A13 (HyperOS 1 OS1.0.4) stock boot this build is pinned to,
-  # verified 2026-12-12; see docs/BASELINE-thyme.md. An empty or
-  # malformed value fails the build rather than packing an
-  # unchecked image.
-  BOOT_A13_SHA256: c96d171afc58e81ceba3a2fb79916b5e785ce875c3e497d5772f2e22b5b506eb
 
 jobs:
   build:
-    name: Build and pack the stock-a13 image
+    name: Build and pack the ${{ matrix.leg }} image
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A13 (HyperOS 1 OS1.0.4) stock boot, verified 2026-12-12; see
+          # docs/BASELINE-thyme.md.
+          - leg: stock-a13
+            stock_tag: stock-boot-a13
+            stock_sha256: c96d171afc58e81ceba3a2fb79916b5e785ce875c3e497d5772f2e22b5b506eb
+          # A11 (MIUI 12.5) stock boot, verified 2026-12-20 from the
+          # `stock-boot` prerelease asset.
+          - leg: stock-a11
+            stock_tag: stock-boot
+            stock_sha256: bfddf26ca3552eacaeeeb4c73f2cf9042443f578eaeb90d2a043a422f08b283a
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -74,23 +87,25 @@ jobs:
           cp target/init-shim/aarch64-linux-android/release/init-shim tools/
           chmod +x tools/skyward tools/skyward-pack tools/init-shim
 
-      - name: Fetch the A13 stock boot image
+      - name: Fetch the stock boot image (${{ matrix.leg }})
         run: |
           mkdir -p stock
           curl -fL --retry 3 --retry-delay 5 -o stock/boot.img \
-            https://github.com/niuyezi/skyward-thyme-a11/releases/download/stock-boot-a13/boot.img
+            https://github.com/niuyezi/skyward-thyme-a11/releases/download/${{ matrix.stock_tag }}/boot.img
           ls -l stock/boot.img
 
       - name: Check the stock image's SHA-256
+        env:
+          STOCK_SHA256: ${{ matrix.stock_sha256 }}
         run: |
           got=$(sha256sum stock/boot.img | cut -d' ' -f1)
           echo "sha256 = $got"
-          if ! printf '%s' "$BOOT_A13_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
-            echo "::error::no usable SHA-256 pinned for the A13 stock boot image (got '$BOOT_A13_SHA256'); record the verified value in BOOT_A13_SHA256 and docs/BASELINE-thyme.md. The image is not packed unchecked."
+          if ! printf '%s' "$STOCK_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::no usable SHA-256 pinned for the ${{ matrix.leg }} stock boot image (got '$STOCK_SHA256'); record the verified value in the workflow matrix. The image is not packed unchecked."
             exit 1
           fi
-          echo "$BOOT_A13_SHA256  stock/boot.img" | sha256sum --check --status \
-            || { echo "::error::the image's SHA-256 is $got, not $BOOT_A13_SHA256"; exit 1; }
+          echo "$STOCK_SHA256  stock/boot.img" | sha256sum --check --status \
+            || { echo "::error::the image's SHA-256 is $got, not $STOCK_SHA256"; exit 1; }
           echo "the SHA-256 is the one pinned"
 
       - name: Say what the stock image holds
@@ -103,10 +118,11 @@ jobs:
           echo "---"
           tools/skyward-pack cat stock/boot.img prop.default | grep -E '^ro\.(build|system|vendor)\.' | head -20 || true
 
-      - name: Pack the stock-a13 image
+      - name: Pack the ${{ matrix.leg }} image
         id: pack
         env:
           CMDLINE: ${{ inputs.cmdline }}
+          LEG: ${{ matrix.leg }}
         run: |
           set -o pipefail
           # The pack is run through `say`, which keeps what it printed
@@ -123,7 +139,7 @@ jobs:
           }
           version="${GITHUB_SHA::7}"
           mkdir -p out
-          image="skyward-$version-thyme-stock-a13"
+          image="skyward-$version-thyme-$LEG"
           args=(
             --stock stock/boot.img
             --binary tools/skyward
@@ -186,7 +202,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: skyward-thyme-stock-a13
+          name: skyward-thyme-${{ matrix.leg }}
           path: |
             out/*.img
             out/SHA256SUMS

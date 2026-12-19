@@ -79,6 +79,14 @@ pub mod ramdisk {
     /// holds it so a system start runs it exactly as the phone's own
     /// image does.
     pub const STOCK_INIT: &str = "system/bin/init";
+    /// Where the stock init is kept when Magisk's own init stays at `/init`
+    /// and the shim stands at [`STOCK_INIT`]: Magisk's init hands a system
+    /// start over to the shim, and the shim hands it on to this one.
+    pub const STOCK_INIT_REAL: &str = "system/bin/init.real";
+    /// Marks a ramdisk where Magisk's init is kept at `/init` and the shim
+    /// stands at [`STOCK_INIT`]: the shim reads it to leave Magisk's mounts
+    /// standing for a system start and to hand over to [`STOCK_INIT_REAL`].
+    pub const MAGISK_CHAIN: &str = "skyward/magisk-chain";
     /// The folder whose presence tells stock init the ramdisk is the
     /// installed system's first stage. A temporary image drops it so
     /// init reads the ramdisk as the recovery's own; a permanent image

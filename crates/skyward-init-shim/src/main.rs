@@ -122,6 +122,13 @@ fn hand_over(start: Start) -> Option<&'static str> {
     }
 }
 
+/// The stock init a start hands over to: the one the stock ramdisk holds,
+/// or the one moved aside when Magisk keeps its own init at `/init` and
+/// this shim stands where that init hands over (`/system/bin/init`).
+fn stock_init(chain: bool) -> &'static str {
+    if chain { ramdisk::STOCK_INIT_REAL } else { ramdisk::STOCK_INIT }
+}
+
 #[cfg(not(target_os = "android"))]
 fn main() {
     eprintln!("init-shim runs only on the phone, as the ramdisk's first program");
@@ -141,8 +148,7 @@ unsafe extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_char) -
 
 #[cfg(target_os = "android")]
 mod sys {
-    use super::{bcb_command, decide, hand_over};
-    use skyward_config::ramdisk;
+    use super::{bcb_command, decide, hand_over, stock_init};
     use std::ffi::CString;
     use std::fs;
     use std::io::{Read, Write};
@@ -346,7 +352,14 @@ mod sys {
         let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
         let bootconfig = fs::read_to_string("/proc/bootconfig").unwrap_or_default();
         let start = decide(&cmdline, &bootconfig, &bcb());
-        kmsg(&format!("start read as {start:?}"));
+        // A ramdisk rebuilt from a Magisk-patched boot keeps Magisk's init
+        // at /init and stands this shim at /system/bin/init, with the stock
+        // init moved to /system/bin/init.real. Magisk's init has made its
+        // mounts for a system start already, so they are left standing;
+        // for a recovery start Magisk's init has stepped aside and the
+        // first stage is set up here as before.
+        let chain = fs::metadata("/skyward/magisk-chain").is_ok();
+        kmsg(&format!("start read as {start:?}, magisk chain {chain}"));
         let over = hand_over(start);
         match over {
             // Past the first stage: set up what it would have, and
@@ -356,14 +369,17 @@ mod sys {
                 load_modules();
                 stdio_to_kmsg();
             }
-            // Leave the mounts to the stock init, which makes its own.
+            // Leave the mounts to the stock init, which makes its own —
+            // unless Magisk's init made them already.
             None => {
-                unmount("/dev");
-                unmount("/sys");
-                unmount("/proc");
+                if !chain {
+                    unmount("/dev");
+                    unmount("/sys");
+                    unmount("/proc");
+                }
             }
         }
-        let init = c(&format!("/{}", ramdisk::STOCK_INIT));
+        let init = c(&format!("/{}", stock_init(chain)));
         let mut argv: Vec<CString> = vec![c("/system/bin/init")];
         if let Some(word) = over {
             argv.push(c(word));
@@ -397,6 +413,12 @@ mod tests {
     fn a_recovery_start_is_handed_past_the_first_stage() {
         assert_eq!(hand_over(Start::Recovery("skyward.tempboot=1")), Some("selinux_setup"));
         assert_eq!(hand_over(Start::System), None);
+    }
+
+    #[test]
+    fn a_magisk_chain_hands_over_to_the_stock_init_behind_the_shim() {
+        assert_eq!(stock_init(false), "system/bin/init");
+        assert_eq!(stock_init(true), "system/bin/init.real");
     }
 
     #[test]
