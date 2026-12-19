@@ -3,6 +3,12 @@
 //! the part that holds the keys accepts it, both inside the secure world, so
 //! what it says is fixed between them and cannot be forged outside: it
 //! carries a signature only they can make.
+//!
+//! The note is the `hw_auth_token_t` layout the secure world has long
+//! written: the three identifiers are in machine order (little-endian on
+//! these phones), while the kind and the time are in network order
+//! (big-endian), the odd mix both ends agree on whatever they are built
+//! for.
 
 use anyhow::{bail, Result};
 
@@ -42,10 +48,10 @@ pub struct Token {
 }
 
 impl Token {
-    /// Read a note the secure world wrote. It chose this machine's own
-    /// order for the numbers that are only passed along, and the order the
-    /// network uses for the two it compares, which is how both ends of a
-    /// phone agree on them whatever they are built for.
+    /// Read a note the secure world wrote. The three identifiers are in
+    /// machine order, as the token's structure holds them, while the kind
+    /// and the time are in network order, which is the odd mix both ends
+    /// of a phone agree on whatever they are built for.
     pub fn of(raw: &[u8]) -> Result<Token> {
         if raw.len() != BYTES {
             bail!("the secure world's note is {} bytes, and {BYTES} is the length of one", raw.len());
@@ -53,9 +59,7 @@ impl Token {
         if raw[0] != LATEST {
             bail!("the secure world's note is written in layout {}, and Skyward reads layout {LATEST}", raw[0]);
         }
-        // Every field of a note is written in the order the network uses,
-        // which is the order both parts of the secure world agree on.
-        let own = |at: usize| i64::from_be_bytes(raw[at..at + 8].try_into().expect("eight bytes"));
+        let own = |at: usize| i64::from_le_bytes(raw[at..at + 8].try_into().expect("eight bytes"));
         Ok(Token {
             challenge: own(CHALLENGE),
             user: own(USER),
@@ -73,9 +77,9 @@ mod tests {
 
     fn note() -> Vec<u8> {
         let mut raw = vec![LATEST];
-        raw.extend_from_slice(&7i64.to_be_bytes());
-        raw.extend_from_slice(&0x253c_22c3_acbb_a741u64.to_be_bytes());
-        raw.extend_from_slice(&9i64.to_be_bytes());
+        raw.extend_from_slice(&7i64.to_le_bytes());
+        raw.extend_from_slice(&0x253c_22c3_acbb_a741u64.to_le_bytes());
+        raw.extend_from_slice(&9i64.to_le_bytes());
         raw.extend_from_slice(&1i32.to_be_bytes());
         raw.extend_from_slice(&1_700_000_000i64.to_be_bytes());
         raw.extend_from_slice(&[0xAB; MAC_BYTES]);
