@@ -3041,10 +3041,13 @@ fn boot_patch_family() -> Result<Option<PatchFamily>> {
     // A Magisk-patched ramdisk carries its backup and overlay folders; a
     // lone `magiskinit` file can be left behind after Magisk's own uninstall
     // puts `/init` back to the stock init, and must not keep another
-    // manager's patch from running.
-    let magisk = ramdisk.entries.iter().any(|e| {
-        e.name == "overlay.d" || e.name == ".backup" || e.name.starts_with("magisk/")
-    });
+    // manager's patch from running. A folder counts whether the archive
+    // holds its own entry or only what is under it.
+    let held = |name: &str| {
+        let under = format!("{name}/");
+        ramdisk.entries.iter().any(|e| e.name == name || e.name.starts_with(&under))
+    };
+    let magisk = held("overlay.d") || held(".backup") || held("magisk");
     if magisk {
         return Ok(Some(PatchFamily::Magisk));
     }
