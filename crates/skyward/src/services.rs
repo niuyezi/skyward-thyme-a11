@@ -659,6 +659,63 @@ fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, Own
     cmd
 }
 
+/// Stop the programs among `services` that hold files on any of `points`,
+/// handing back those ended, so that the partitions they are on can come
+/// off whole.
+///
+/// A package whose script remakes the slot's dynamic partitions asks for
+/// their device-mapper devices by name, and a device one of the phone's
+/// programs still holds open cannot be removed: the mount comes off lazily,
+/// the device stays open, and the package stops partway with the system
+/// half written — `system_a busy`, in the updater's words. Keeping the files
+/// in memory, as [`pin`] does, keeps the program but not the device's
+/// freedom, so these programs end instead.
+pub fn stop_holding(services: &[Service], points: &[PathBuf]) -> Result<Vec<String>> {
+    let mut ended = Vec::new();
+    // A program run once has ended already, and one between restarts holds
+    // nothing.
+    for s in services.iter().filter(|s| !s.oneshot) {
+        let Some(pid) = running(&s.path) else { continue };
+        if !holds(pid, points).with_context(|| format!("read what {} holds", s.path))? {
+            continue;
+        }
+        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) } != 0 {
+            let e = io::Error::last_os_error();
+            // It ended between being found and being told to.
+            if e.raw_os_error() != Some(libc::ESRCH) {
+                return Err(e).with_context(|| format!("end {}, pid {pid}", s.path));
+            }
+        }
+        wait_for(pid)?;
+        let _ = skyward_sys::kmsg(&format!("{}: pid {pid} ended so the slot's partitions can come off", s.path));
+        ended.push(s.path.clone());
+    }
+    Ok(ended)
+}
+
+/// Whether the process `pid` has a file mapped or open on any of `points`.
+fn holds(pid: u32, points: &[PathBuf]) -> Result<bool> {
+    // A program between restarts has ended, and one that ends between being
+    // found and being read holds nothing.
+    let Ok(process) = Process::new(pid as i32) else { return Ok(false) };
+    let on = |path: &Path| points.iter().any(|point| path.starts_with(point));
+    for map in process.maps().with_context(|| format!("read the mappings of process {pid}"))? {
+        if let MMapPath::Path(p) = map.pathname {
+            if on(&p) {
+                return Ok(true);
+            }
+        }
+    }
+    for fd in process.fd().with_context(|| format!("read the files process {pid} has open"))? {
+        if let FDTarget::Path(p) = fd.with_context(|| format!("read a file process {pid} has open"))?.target {
+            if on(&p) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// Lock in memory every file the running programs have mapped or open on
 /// the `mounted` partitions, so they keep working once those partitions
 /// are written over, and give the mount points the files are on. The

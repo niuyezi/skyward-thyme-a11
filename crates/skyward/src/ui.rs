@@ -1102,7 +1102,40 @@ fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
 /// What has to happen before an update writes over the installed system's
 /// partitions: the files the phone's own programs run from stay in memory,
 /// and the booted slot's partitions come off.
+/// What an install runs before it writes the slot's partitions: the phone's
+/// programs that hold them end, and the partitions come off whole.
+///
+/// A package's script may remake the slot's dynamic partitions, which asks
+/// for their device-mapper devices by name; a device that one of the phone's
+/// programs still holds open cannot be removed, and the package then stops
+/// partway with the system half written (thyme, 2026-12-21: `system_a busy`,
+/// the updater's `update_dynamic_partitions` failing over it). So these end
+/// rather than being kept, and what is left on a mount point afterwards is
+/// said in the kernel log.
 fn detach(services: Vec<Service>) -> Detach {
+    Box::new(move || {
+        let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+        let mounted = skyward_vab::mounted_partitions(slot)?;
+        let points: Vec<PathBuf> = mounted.iter().map(|m| m.mount_point.clone()).collect();
+        let ended = services::stop_holding(&services, &points)?;
+        if !ended.is_empty() {
+            let _ = skyward_sys::kmsg(&format!("install: ended {} so the slot's partitions can come off", ended.join(", ")));
+        }
+        skyward_vab::release_partitions(slot, &[])?;
+        let left = skyward_vab::mounted_partitions(slot)?;
+        if !left.is_empty() {
+            let names: Vec<&str> = left.iter().map(|m| m.partition.as_str()).collect();
+            let _ = skyward_sys::kmsg(&format!("install: {} still on their mount points after the detach", names.join(", ")));
+        }
+        Ok(())
+    })
+}
+
+/// What a restore runs before it writes: the files of the programs that
+/// hold the slot's partitions are kept in memory and those mount points
+/// detached, so the programs keep running while the mounts go. A restore
+/// writes none of the slot's partitions, so none of them has to be freed.
+fn detach_keeping(services: Vec<Service>) -> Detach {
     Box::new(move || {
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
         let mounted = skyward_vab::mounted_partitions(slot)?;
@@ -3819,7 +3852,7 @@ impl Pages<'_> {
             device: self.cfg.device.codename.clone(),
             android: self.info.android.clone(),
             skipped: self.cfg.backup.data_skipped.clone(),
-            detach: detach(self.programs.to_vec()),
+            detach: detach_keeping(self.programs.to_vec()),
         };
         self.backuper = Some(backup::Worker::start(backup::Task::Restore(task))?);
         self.app.backup_started(true, place, true);
