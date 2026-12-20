@@ -190,8 +190,8 @@ pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Ve
     if carried.find("res/images").is_some() {
         carried.remove_tree("res/images")?;
     }
-    let environment = Ramdisk::decode(&std::fs::read(root.join(wants.environment)).with_context(|| format!("read /{}", wants.environment))?)
-        .with_context(|| format!("unpack /{}", wants.environment))?;
+    let environment_file = std::fs::read(root.join(wants.environment)).with_context(|| format!("read /{}", wants.environment))?;
+    let environment = Ramdisk::decode(&environment_file).with_context(|| format!("unpack /{}", wants.environment))?;
     // A Magisk-patched donor keeps its own init at `/init`: writing the
     // shim over it without keeping it would cut Magisk's chain and leave
     // the installed system without root. Keep Magisk's init under
@@ -254,6 +254,14 @@ pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Ve
     for entry in environment.entries.iter().filter(|e| !e.is_dir()) {
         put(carried, &entry.name, entry.mode, entry.data.clone())?;
     }
+    // The environment goes in as the difference it is, and the file holding
+    // it goes in beside, for a start from the boot partition has no other
+    // copy: the install page reads this to offer a rebuild, and the rebuild
+    // that puts this recovery back after a package wrote a system over the
+    // boot partition reads it to know what the difference was. Without it a
+    // permanent start can neither be made permanent again nor kept through
+    // an install, and the page loses both rows as soon as it is made one.
+    put(carried, wants.environment, 0o644, environment_file)?;
     if magisk {
         put(carried, MAGISK_CHAIN, 0o644, Vec::new())?;
     }
@@ -340,10 +348,22 @@ mod tests {
         // The installers go in from the running recovery's files.
         assert_eq!(donor.find("skyward/magisk/Magisk.apk").unwrap().data, b"magisk");
         assert_eq!(donor.find("skyward/kpatch/kptools").unwrap().data, b"kptools");
+        // The file the environment was read from goes in as well: a start
+        // from the boot partition has no other copy of it, and the page and
+        // the rebuild that keeps this recovery through an install both read
+        // it from the ramdisk they are in.
+        let carried = donor.find("skyward/env-ramdisk.cpio.gz").expect("the environment file goes into the rebuilt ramdisk");
+        assert!(carried.is_file());
+        assert_eq!(Ramdisk::decode(&carried.data).unwrap().entries.len(), environment.entries.len());
         // What is not in the environment is the donor's own still: the
         // system's first stage and the stock properties stay as they were.
         assert_eq!(donor.find("first_stage_ramdisk/system/bin/e2fsck").unwrap().data, b"system");
         assert_eq!(donor.find("prop.default").unwrap().data, b"stock");
+        // A second rebuild of the image reads it back from there, so the
+        // difference is applied again and nothing of it is lost.
+        merge(&mut donor, root.path(), &wants).unwrap();
+        assert_eq!(donor.find("system/bin/init").unwrap().data, b"recovery-init");
+        assert!(donor.find("skyward/env-ramdisk.cpio.gz").is_some());
     }
 
     #[test]

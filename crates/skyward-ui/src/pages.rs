@@ -883,9 +883,12 @@ pub fn install(cx: &Ctx) -> Frame {
     let sideload = l.pick(texts::install::SIDELOAD);
     rows.push(Row::new(install_title(l, Source::Computer)).icon(GREEN, Icon::Usb).subtitle(sideload));
     // A start from memory can write itself into the boot partition from
-    // the copy of its image the ramdisk carries.
+    // the copy of its image the ramdisk carries. A start from that
+    // partition is permanent already, and the row would only offer to
+    // write what is there: it is left out.
     let self_image = cx.state.self_image;
-    if self_image {
+    let from_memory = self_image && !cx.state.permanent;
+    if from_memory {
         rows.push(Row::new(install_title(l, Source::SelfImage)).icon(ORANGE, Icon::Install).subtitle(l.pick(texts::install::SELF_NOTE)));
     }
     let methods = widgets::list(&mut c, t, f, y, &rows);
@@ -894,7 +897,7 @@ pub fn install(cx: &Ctx) -> Frame {
     // are: one for each way to install, the image this recovery carries of
     // itself last.
     let mut actions = vec![from_storage, from_usb, Action::Sideload];
-    if self_image {
+    if from_memory {
         actions.push(Action::InstallSelf);
     }
     let mut out = hits(&methods.rows[methods.rows.len() - actions.len()..], &actions);
@@ -914,8 +917,11 @@ pub fn install(cx: &Ctx) -> Frame {
     // A phone whose recovery lives in the boot partition has no recovery
     // partition for the row above, and a package writes its own boot image
     // over the one this recovery was in: without this the phone is left
-    // with no recovery to reach at all.
-    if cx.state.self_image {
+    // with no recovery to reach at all. The row is offered by a start from
+    // the boot partition as well as by one from memory: the permanent start
+    // is the one a package can leave without a recovery, and the image it
+    // was in carries the environment file the rebuild reads.
+    if self_image {
         let row = Row::new(l.pick(texts::install::FLASH_SKYWARD_BOOT)).trail(Trail::Switch(cx.state.keep_boot));
         let options = widgets::list(&mut c, t, f, y + t.m.card_gap, &[row]);
         out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepBoot)]));
