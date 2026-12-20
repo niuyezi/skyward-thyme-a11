@@ -38,6 +38,11 @@ on:
         required: false
         default: ""
   push:
+    # Only the port's own branch: the images are packed for this phone, and
+    # a branch that carries work for somewhere else — a branch kept for a
+    # pull request to another repository, say — would pack them around code
+    # of its own. This repository's work lives on `main`.
+    branches: [main]
     paths:
       - ".github/workflows/build-thyme.yml"
       - "devices/thyme.toml"
