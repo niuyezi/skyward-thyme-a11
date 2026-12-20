@@ -821,7 +821,7 @@ fn install_asked(programs: &[Service], app: &App, pending: Pending) -> Result<In
             mount::mount_ro(Path::new(&fstab::device(&cache)?), at)?;
         }
     }
-    Installer::asked(pending.package, pending.retry, detach(programs.to_vec()), install_options(app))
+    Installer::asked(pending.package, pending.retry, detach(), install_options(app))
 }
 
 /// Where a reboot rescue asked for goes: the target, and whether it is
@@ -1112,12 +1112,12 @@ fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
 /// the updater's `update_dynamic_partitions` failing over it). So these end
 /// rather than being kept, and what is left on a mount point afterwards is
 /// said in the kernel log.
-fn detach(services: Vec<Service>) -> Detach {
+fn detach() -> Detach {
     Box::new(move || {
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
         let mounted = skyward_vab::mounted_partitions(slot)?;
         let points: Vec<PathBuf> = mounted.iter().map(|m| m.mount_point.clone()).collect();
-        let ended = services::stop_holding(&services, &points)?;
+        let ended = services::stop_holding(&points)?;
         if !ended.is_empty() {
             let _ = skyward_sys::kmsg(&format!("install: ended {} so the slot's partitions can come off", ended.join(", ")));
         }
@@ -1742,12 +1742,12 @@ impl<'a> Pages<'a> {
             }
             Work::Sideload { .. } => {
                 self.app.start_sideload();
-                self.installer = Some(Installer::start(detach(self.programs.to_vec()), install_options(&self.app))?);
+                self.installer = Some(Installer::start(detach(), install_options(&self.app))?);
                 self.sideloading = true;
             }
             Work::Rescue => {
                 self.app.start_rescue();
-                self.installer = Some(Installer::rescue(detach(self.programs.to_vec()), install_options(&self.app))?);
+                self.installer = Some(Installer::rescue(detach(), install_options(&self.app))?);
                 self.sideloading = true;
             }
             Work::Update(update) => {
@@ -2652,7 +2652,7 @@ impl Pages<'_> {
         }
         if built {
             self.refitter = None;
-            self.installer = Some(Installer::open(PathBuf::from(SELF_IMG), detach(self.programs.to_vec()), install_options(&self.app))?);
+            self.installer = Some(Installer::open(PathBuf::from(SELF_IMG), detach(), install_options(&self.app))?);
         }
         Ok(())
     }
@@ -3195,18 +3195,18 @@ impl Pages<'_> {
             }
             Effect::Sideload => {
                 if self.may_install(now)? {
-                    self.installer = Some(Installer::start(detach(self.programs.to_vec()), install_options(&self.app))?);
+                    self.installer = Some(Installer::start(detach(), install_options(&self.app))?);
                     self.sideloading = true;
                 }
             }
             Effect::InstallFile(place, path) => {
                 if self.may_install(now)? {
-                    self.installer = Some(Installer::open(in_place(place, &path), detach(self.programs.to_vec()), install_options(&self.app))?);
+                    self.installer = Some(Installer::open(in_place(place, &path), detach(), install_options(&self.app))?);
                 }
             }
             Effect::InstallPath(path) => {
                 if self.may_install(now)? {
-                    self.installer = Some(Installer::open(PathBuf::from(path), detach(self.programs.to_vec()), install_options(&self.app))?);
+                    self.installer = Some(Installer::open(PathBuf::from(path), detach(), install_options(&self.app))?);
                 }
             }
             Effect::InstallSelf => {
@@ -3601,7 +3601,7 @@ impl Pages<'_> {
         // it: the branch is one the ramdisk carries, packed in with this
         // recovery.
         let options = Options { agreed, signed: false, ..install_options(&self.app) };
-        self.installer = Some(Installer::open(package, detach(self.programs.to_vec()), options)?);
+        self.installer = Some(Installer::open(package, detach(), options)?);
         // The page follows the patch as it follows any install.
         self.app.begin_patch(branch, now);
         Ok(())

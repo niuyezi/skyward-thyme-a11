@@ -659,36 +659,44 @@ fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, Own
     cmd
 }
 
-/// Stop the programs among `services` that hold files on any of `points`,
-/// handing back those ended, so that the partitions they are on can come
-/// off whole.
+/// Stop every process that holds a file on any of `points`, handing back
+/// what was ended, so that the partitions they are on can come off whole.
 ///
 /// A package whose script remakes the slot's dynamic partitions asks for
-/// their device-mapper devices by name, and a device one of the phone's
-/// programs still holds open cannot be removed: the mount comes off lazily,
-/// the device stays open, and the package stops partway with the system
-/// half written — `system_a busy`, in the updater's words. Keeping the files
-/// in memory, as [`pin`] does, keeps the program but not the device's
-/// freedom, so these programs end instead.
-pub fn stop_holding(services: &[Service], points: &[PathBuf]) -> Result<Vec<String>> {
+/// their device-mapper devices by name, and a device that any process still
+/// holds open cannot be removed: the mount comes off lazily, the device
+/// stays open, and the package stops partway with the system half written —
+/// `system_a busy`, in the updater's words.
+///
+/// Every process is looked at, not only the programs this recovery starts
+/// as services: the service directory's own program, `servicemanager`, runs
+/// from the installed system as well and holds it just as well (thyme,
+/// 2026-12-21: the first try ended the services and left that one holding
+/// `system_a`).
+pub fn stop_holding(points: &[PathBuf]) -> Result<Vec<String>> {
+    let me = std::process::id();
     let mut ended = Vec::new();
-    // A program run once has ended already, and one between restarts holds
-    // nothing.
-    for s in services.iter().filter(|s| !s.oneshot) {
-        let Some(pid) = running(&s.path) else { continue };
-        if !holds(pid, points).with_context(|| format!("read what {} holds", s.path))? {
+    for entry in fs::read_dir("/proc").context("read /proc")?.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+        // init, and this recovery itself, which runs from the ramdisk and
+        // holds none of the slot's partitions.
+        if pid <= 1 || pid == me {
             continue;
         }
+        if !holds(pid, points)? {
+            continue;
+        }
+        let what = fs::read_link(entry.path().join("exe")).map(|p| p.display().to_string()).unwrap_or_else(|_| format!("pid {pid}"));
         if unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) } != 0 {
             let e = io::Error::last_os_error();
             // It ended between being found and being told to.
             if e.raw_os_error() != Some(libc::ESRCH) {
-                return Err(e).with_context(|| format!("end {}, pid {pid}", s.path));
+                return Err(e).with_context(|| format!("end {what}, pid {pid}"));
             }
         }
         wait_for(pid)?;
-        let _ = skyward_sys::kmsg(&format!("{}: pid {pid} ended so the slot's partitions can come off", s.path));
-        ended.push(s.path.clone());
+        let _ = skyward_sys::kmsg(&format!("{what}: pid {pid} ended so the slot's partitions can come off"));
+        ended.push(what);
     }
     Ok(ended)
 }
