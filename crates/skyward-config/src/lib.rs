@@ -83,8 +83,10 @@ pub mod ramdisk {
     /// made permanent: the shim stands at [`INIT`] to read the start first,
     /// and hands the ramdisk root back to this init for a system start,
     /// which restores the stock init from `.backup/init` and runs Magisk's
-    /// own chain.
-    pub const MAGISK_INIT: &str = "magiskinit";
+    /// own chain. It sits under `skyward/` so a boot restored by Magisk's
+    /// own uninstall leaves no `magiskinit` at the root for the patch
+    /// detector to mistake for a Magisk-patched image.
+    pub const MAGISK_INIT: &str = "skyward/magiskinit";
     /// Marks a ramdisk rebuilt from a Magisk-patched boot: the shim reads it
     /// to hand a system start back to [`MAGISK_INIT`] instead of the stock
     /// init.

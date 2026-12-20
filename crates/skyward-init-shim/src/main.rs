@@ -347,13 +347,14 @@ mod sys {
         let bootconfig = fs::read_to_string("/proc/bootconfig").unwrap_or_default();
         let start = decide(&cmdline, &bootconfig, &bcb());
         // A ramdisk rebuilt from a Magisk-patched boot keeps Magisk's init
-        // beside the shim at /magiskinit. The shim reads the start first;
-        // for a system start it gives /init back to Magisk's init, which
-        // restores the stock init from .backup/init and runs Magisk's own
-        // chain untouched. For a recovery start Magisk's init is left out
-        // of the way and the first stage is set up here as before.
-        let magiskinit = fs::metadata("/magiskinit").is_ok();
-        kmsg(&format!("start read as {start:?}, magisk init {magiskinit}"));
+        // beside the shim at /skyward/magiskinit. The shim reads the start
+        // first; for a system start it gives /init back to Magisk's init,
+        // which restores the stock init from .backup/init and runs Magisk's
+        // own chain untouched. For a recovery start Magisk's init is left
+        // out of the way and the first stage is set up here as before.
+        let magiskinit = ramdisk::MAGISK_INIT;
+        let kept = fs::metadata(format!("/{magiskinit}")).is_ok();
+        kmsg(&format!("start read as {start:?}, magisk init {kept}"));
         let over = hand_over(start);
         match over {
             // Past the first stage: set up what it would have, and
@@ -366,9 +367,9 @@ mod sys {
             // A system start: hand the ramdisk root back to Magisk's init
             // when one is kept, else leave the mounts to the stock init.
             None => {
-                if magiskinit {
+                if kept {
                     let _ = fs::remove_file("/init");
-                    if fs::rename("/magiskinit", "/init").is_ok() {
+                    if fs::rename(format!("/{magiskinit}"), "/init").is_ok() {
                         let init = c("/init");
                         let mut argv: Vec<CString> = vec![c("/init")];
                         argv.extend(args.iter().map(|a| c(a)));
