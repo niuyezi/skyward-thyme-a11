@@ -123,6 +123,19 @@ enum Cmd {
     /// the vbmeta image and footer are made afresh.
     #[cfg(target_os = "android")]
     Kpatch { boot: PathBuf, kernel: PathBuf, out: PathBuf },
+    /// Strip the kernel patch image a KernelPatch package embedded, keeping
+    /// the recovery's ramdisk and the header that reaches it. A manager's
+    /// own uninstall puts back the boot image it saved before it patched,
+    /// which takes a recovery made permanent since with it.
+    #[cfg(target_os = "android")]
+    Unpatch {
+        /// The boot partition; the booted slot's by default.
+        #[arg(long)]
+        boot: Option<PathBuf>,
+        /// Write the stripped image here instead of to the partition.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Map the booted slot's partitions from super and mount them read-only.
     Mount,
     /// Unmount what `mount` mounted and remove its device-mapper devices.
@@ -316,6 +329,8 @@ fn main() -> Result<()> {
         Cmd::Mkfs { device, filesystem } => skyward_block::erase::make(&device, &filesystem, &[], false),
         #[cfg(target_os = "android")]
         Cmd::Kpatch { boot, kernel, out } => kpatch(&boot, &kernel, &out),
+        #[cfg(target_os = "android")]
+        Cmd::Unpatch { boot, out } => unpatch(boot.as_deref(), out.as_deref()),
         Cmd::Lp { super_dev, slot } => lp(&super_dev, slot),
         Cmd::Update => update(),
         #[cfg(target_os = "android")]
@@ -962,6 +977,127 @@ fn kpatch(boot: &Path, kernel: &Path, out: &Path) -> Result<()> {
     written.sync_all().with_context(|| format!("settle {}", out.display()))?;
     println!("patched boot image written to {}", out.display());
     Ok(())
+}
+
+/// Strip the kernel patch image a KernelPatch package embedded, keeping the
+/// recovery: the kernel goes back to what it was before the image was put
+/// in, the ramdisk the recovery stands in and the header that reaches it
+/// stay as they are, and the image is footed again as a permanent install
+/// feet one.
+///
+/// A manager's own uninstall is not this. Those save the boot image they
+/// find before they patch the kernel and put it back when they are told to
+/// uninstall, so on a phone whose recovery was made permanent after that
+/// save the image they write back carries the phone's own ramdisk: the
+/// system starts and the key that asks for the recovery reaches MIUI's.
+/// Nothing here reads or writes what a manager keeps; it works from the
+/// partition as it stands.
+#[cfg(target_os = "android")]
+fn unpatch(boot: Option<&Path>, out: Option<&Path>) -> Result<()> {
+    use std::io::Seek;
+
+    let slot = booted_slot()?;
+    let boot = boot.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("/dev/block/by-name/boot{}", slot.suffix())));
+    if !boot.exists() {
+        return Err(anyhow!("no boot partition at {}", boot.display()));
+    }
+    let size = usize::try_from(skyward_block::size_bytes(&boot)?).context("boot partition size")?;
+    // A folder of its own, emptied first: what an interrupted run left behind
+    // is a kernel from another boot image, and the strip below would take it
+    // for this one's.
+    let work = Path::new("/tmp/skyward-unpatch");
+    if work.exists() {
+        std::fs::remove_dir_all(work).with_context(|| format!("clear {}", work.display()))?;
+    }
+    std::fs::create_dir_all(work).with_context(|| format!("make {}", work.display()))?;
+    let tool = work.join("kptools");
+    let from = Path::new("/").join(ramdisk::KPATCH_TOOLS[0]);
+    std::fs::copy(&from, &tool).with_context(|| format!("copy {}", from.display()))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).with_context(|| format!("open {} to the run", tool.display()))?;
+    }
+    // kptools reads a file, not a partition: the partition's image is taken
+    // whole first, as the package's own script takes it.
+    let image = work.join("boot.img");
+    {
+        let mut source = std::fs::File::open(&boot).with_context(|| format!("open {}", boot.display()))?;
+        let mut onto = std::fs::File::create(&image).with_context(|| format!("make {}", image.display()))?;
+        std::io::copy(&mut source, &mut onto).with_context(|| format!("read {}", boot.display()))?;
+        onto.sync_all().with_context(|| format!("settle {}", image.display()))?;
+    }
+    kp_tool(work, &tool, &["unpack", "boot.img"])?;
+    let kernel = work.join("kernel");
+    anyhow::ensure!(kernel.is_file(), "the boot image holds no kernel");
+    let listed = kp_tool(work, &tool, &["-i", "kernel", "-l"])?;
+    if !listed.contains("patched=true") {
+        println!("{} carries no KernelPatch image; nothing to strip", boot.display());
+        let _ = std::fs::remove_dir_all(work);
+        return Ok(());
+    }
+    // The tool writes the stripped kernel beside the one it read, so the
+    // patched one keeps its name until the strip is known to have worked.
+    let patched = work.join("kernel.patched");
+    std::fs::rename(&kernel, &patched).with_context(|| format!("set {} aside", kernel.display()))?;
+    kp_tool(work, &tool, &["-u", "-i", "kernel.patched", "-o", "kernel"])?;
+    let after = kp_tool(work, &tool, &["-i", "kernel", "-l"])?;
+    anyhow::ensure!(after.contains("patched=false"), "the kernel still reads as patched: {}", after.trim());
+
+    // The boot image is rebuilt around the stripped kernel from the
+    // partition's own, so the ramdisk and the header stay and only the
+    // kernel changes: a normal start still goes into the system, and the key
+    // that asks for the recovery still reaches it.
+    let built = work.join("new-boot.img");
+    {
+        let mut donor = std::fs::File::open(&boot).with_context(|| format!("open {}", boot.display()))?;
+        let mut stripped = std::fs::File::open(&kernel).with_context(|| format!("open {}", kernel.display()))?;
+        let len = stripped.metadata().with_context(|| format!("size of {}", kernel.display()))?.len();
+        let mut written = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&built)
+            .with_context(|| format!("make {}", built.display()))?;
+        skyward_bootimg::refit_kernel_into(&mut written, &mut donor, &mut stripped, len, "boot", size)
+            .with_context(|| format!("rebuild {} around the stripped kernel", boot.display()))?;
+        written.sync_all().with_context(|| format!("settle {}", built.display()))?;
+    }
+    match out {
+        // Written where asked: what a check on a computer wants, and what a
+        // flash from one takes.
+        Some(out) => {
+            std::fs::copy(&built, out).with_context(|| format!("write {}", out.display()))?;
+            println!("stripped boot image written to {}", out.display());
+        }
+        None => {
+            let mut built = std::fs::File::open(&built).with_context(|| format!("open {}", built.display()))?;
+            let mut onto = std::fs::OpenOptions::new().write(true).open(&boot).with_context(|| format!("open {} to write", boot.display()))?;
+            onto.rewind().with_context(|| format!("rewind {}", boot.display()))?;
+            std::io::copy(&mut built, &mut onto).with_context(|| format!("write {}", boot.display()))?;
+            onto.sync_all().with_context(|| format!("settle {}", boot.display()))?;
+            println!("{} no longer carries a KernelPatch image; the ramdisk, and the recovery in it, stay", boot.display());
+        }
+    }
+    let _ = std::fs::remove_dir_all(work);
+    Ok(())
+}
+
+/// Run a KernelPatch tool in `work`, handing back what it said; one that
+/// ends in failure is an error carrying its words, as the package's script
+/// treats it.
+#[cfg(target_os = "android")]
+fn kp_tool(work: &Path, tool: &Path, args: &[&str]) -> Result<String> {
+    let run = std::process::Command::new(tool)
+        .args(args)
+        .current_dir(work)
+        .output()
+        .with_context(|| format!("run {} {}", tool.display(), args.join(" ")))?;
+    let said = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+    if !run.status.success() {
+        return Err(anyhow!("{} {} ended {}: {}", tool.display(), args.join(" "), run.status, said.trim()));
+    }
+    Ok(said)
 }
 
 fn recovery() -> Result<()> {
