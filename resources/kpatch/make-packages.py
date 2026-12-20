@@ -94,6 +94,13 @@ dd if=new-boot.img of=$BOOT bs=1048576 conv=fsync || { ui_print "! writing the b
 sync
 rm -rf $WORK
 ui_print "- patched. Install this branch's manager in the system."
+# A manager's complete uninstall puts back the boot image it saved before it
+# patched the kernel, and on a phone whose recovery lives in that image's
+# ramdisk it takes the recovery with it. Say so here, where the branch was
+# just chosen, and name the way out that keeps it.
+ui_print "- to remove this patch later, run 'recovery unpatch' in the terminal:"
+ui_print "  a manager's complete uninstall writes back an old boot image, and"
+ui_print "  the recovery kept in its ramdisk goes with it."
 exit 0
 """
 
