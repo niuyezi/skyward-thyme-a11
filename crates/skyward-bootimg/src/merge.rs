@@ -32,11 +32,12 @@ const WANT: &[u8] = b"want_initramfs";
 const SKIP: &[u8] = b"skip_initramfs";
 
 /// The names a Magisk-patched ramdisk is known by, and where the shim and
-/// the stock init go when one is made permanent. They match
+/// Magisk's init go when one is made permanent. They match
 /// `skyward_config::ramdisk`.
 const INIT: &str = "init";
 const STOCK_INIT: &str = "system/bin/init";
 const STOCK_INIT_REAL: &str = "system/bin/init.real";
+const MAGISK_INIT: &str = "magiskinit";
 const MAGISK_CHAIN: &str = "skyward/magisk-chain";
 
 /// Why the donor's kernel cannot be made to carry a ramdisk.
@@ -171,29 +172,37 @@ pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Ve
     }
     let environment = Ramdisk::decode(&std::fs::read(root.join(wants.environment)).with_context(|| format!("read /{}", wants.environment))?)
         .with_context(|| format!("unpack /{}", wants.environment))?;
-    // A Magisk-patched donor keeps its own `init` (magiskinit) at the
-    // ramdisk root: writing the shim over it would cut Magisk's chain and
-    // leave the installed system without root. Keep Magisk's init where it
-    // is, move the stock init aside, and stand the shim where Magisk's init
-    // hands over — `/system/bin/init` — with a mark the shim reads to hand
-    // a system start on to the stock init behind it.
+    // A Magisk-patched donor keeps its own init at `/init`: writing the
+    // shim over it without keeping it would cut Magisk's chain and leave
+    // the installed system without root. Keep Magisk's init beside the shim
+    // at `/magiskinit`; for a system start the shim hands `/init` back to
+    // it, and Magisk's init restores the stock init from `.backup/init` and
+    // runs its own first-stage chain untouched. The stock init stays where
+    // Magisk left it (`/system/bin/init`).
     let magisk = carried.find(".backup").is_some()
         || carried.find("overlay.d").is_some()
         || carried.find("magisk").is_some()
         || carried.find("magiskinit").is_some();
-    if magisk && carried.find(STOCK_INIT_REAL).is_none() {
-        if let Some(stock) = carried.find(STOCK_INIT).filter(|e| e.is_file()) {
-            let mode = stock.mode & 0o777;
-            let data = stock.data.clone();
-            put(carried, STOCK_INIT_REAL, mode, data)?;
+    if magisk {
+        if carried.find(MAGISK_INIT).is_none() {
+            if let Some(orig) = carried.find(INIT).filter(|e| e.is_file()) {
+                let mode = orig.mode & 0o777;
+                let data = orig.data.clone();
+                put(carried, MAGISK_INIT, mode, data)?;
+            }
+        }
+        // Repair an image rebuilt by the earlier layout (shim at
+        // `/system/bin/init`, stock init moved to `/system/bin/init.real`):
+        // put the stock init back where Magisk's chain expects it.
+        if let Some(real) = carried.find(STOCK_INIT_REAL).filter(|e| e.is_file()) {
+            let mode = real.mode & 0o777;
+            let data = real.data.clone();
+            put(carried, STOCK_INIT, mode, data)?;
+            carried.remove_tree(STOCK_INIT_REAL)?;
         }
     }
     for entry in environment.entries.iter().filter(|e| !e.is_dir()) {
-        if magisk && entry.name == INIT {
-            put(carried, STOCK_INIT, entry.mode & 0o777, entry.data.clone())?;
-        } else {
-            put(carried, &entry.name, entry.mode & 0o777, entry.data.clone())?;
-        }
+        put(carried, &entry.name, entry.mode & 0o777, entry.data.clone())?;
     }
     if magisk {
         put(carried, MAGISK_CHAIN, 0o644, Vec::new())?;
@@ -288,13 +297,14 @@ mod tests {
     }
 
     #[test]
-    fn a_magisk_patched_donor_keeps_its_init_and_the_shim_stands_at_the_stock_inits_place() {
+    fn a_magisk_patched_donor_keeps_magisk_init_beside_the_shim() {
         let mut donor = Ramdisk {
             entries: vec![
                 file("init", b"magiskinit"),
                 file("system/bin/init", b"stock-init"),
+                file(".backup/init", b"/system/bin/init"),
                 file(".backup/.magisk", b"config"),
-                file("overlay.d/sbin/magisk.xz", b"magisk"),
+                file("overlay.d/sbin/magisk64.xz", b"magisk"),
                 file("prop.default", b"stock"),
             ],
         };
@@ -311,19 +321,52 @@ mod tests {
             tools: &[],
         };
         merge(&mut donor, root.path(), &wants).unwrap();
-        // Magisk's init stays at /init, the shim takes the place Magisk
-        // hands over to, and the stock init moves behind it.
-        assert_eq!(donor.find("init").unwrap().data, b"magiskinit");
-        assert_eq!(donor.find("system/bin/init").unwrap().data, b"shim");
-        assert_eq!(donor.find("system/bin/init.real").unwrap().data, b"stock-init");
+        // The shim stands at /init; Magisk's init is kept beside it, and
+        // the stock init stays where Magisk left it for its own chain.
+        assert_eq!(donor.find("init").unwrap().data, b"shim");
+        assert_eq!(donor.find("magiskinit").unwrap().data, b"magiskinit");
+        assert_eq!(donor.find("system/bin/init").unwrap().data, b"stock-init");
         assert!(donor.find("skyward/magisk-chain").is_some());
-        // Magisk's own files stay as they were.
+        assert_eq!(donor.find(".backup/init").unwrap().data, b"/system/bin/init");
         assert_eq!(donor.find(".backup/.magisk").unwrap().data, b"config");
-        assert_eq!(donor.find("overlay.d/sbin/magisk.xz").unwrap().data, b"magisk");
+        assert_eq!(donor.find("overlay.d/sbin/magisk64.xz").unwrap().data, b"magisk");
         assert_eq!(donor.find("prop.default").unwrap().data, b"recovery");
-        // A second rebuild of the same image keeps the stock init behind the shim.
+        // A second rebuild keeps Magisk's init, not the shim that now
+        // stands at /init.
         merge(&mut donor, root.path(), &wants).unwrap();
-        assert_eq!(donor.find("init").unwrap().data, b"magiskinit");
-        assert_eq!(donor.find("system/bin/init.real").unwrap().data, b"stock-init");
+        assert_eq!(donor.find("init").unwrap().data, b"shim");
+        assert_eq!(donor.find("magiskinit").unwrap().data, b"magiskinit");
+        assert_eq!(donor.find("system/bin/init").unwrap().data, b"stock-init");
+    }
+
+    #[test]
+    fn a_magisk_image_from_the_earlier_layout_puts_the_stock_init_back() {
+        let mut donor = Ramdisk {
+            entries: vec![
+                file("init", b"magiskinit"),
+                file("system/bin/init", b"shim"),
+                file("system/bin/init.real", b"stock-init"),
+                file(".backup/.magisk", b"config"),
+                file("overlay.d/sbin/magisk64.xz", b"magisk"),
+            ],
+        };
+        let environment = Ramdisk {
+            entries: vec![file("init", b"shim")],
+        };
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("skyward")).unwrap();
+        std::fs::write(root.path().join("skyward/env-ramdisk.cpio.gz"), environment.encode_with(Compression::Gzip).unwrap()).unwrap();
+        let wants = Wants {
+            environment: "skyward/env-ramdisk.cpio.gz",
+            own: &[],
+            installers: [&[], &[]],
+            tools: &[],
+        };
+        merge(&mut donor, root.path(), &wants).unwrap();
+        assert_eq!(donor.find("init").unwrap().data, b"shim");
+        assert_eq!(donor.find("magiskinit").unwrap().data, b"magiskinit");
+        assert_eq!(donor.find("system/bin/init").unwrap().data, b"stock-init");
+        assert!(donor.find("system/bin/init.real").is_none());
+        assert!(donor.find("skyward/magisk-chain").is_some());
     }
 }
