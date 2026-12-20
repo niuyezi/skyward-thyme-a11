@@ -8,8 +8,8 @@ A fork of [kirklin/skyward](https://github.com/kirklin/skyward) for the **Xiaomi
 
 > Ported and maintained by **niuyezi** ([@niuyezi](https://github.com/niuyezi)).
 
-> **Two lines are adapted, one image each:** Android 11 (MIUI 12.5.3 / AnXin ROM 12.5.3.0, kernel `4.19.113`) and Android 13 (HyperOS 1.0.4 / `OS1.0.4.0.TGACNXM`, kernel `4.19.157-perf-g92c089fc2d37`).
-> One image carries one kernel, and the vendor modules (WLAN among them) are checked against the kernel they were built for, so a cross-generation image does not come up: each line is packed on its own stock boot. A12 and later builds are not adapted.
+> **Three lines are adapted, one image each:** Android 11 (MIUI 12.5.3 / AnXin ROM 12.5.3.0, kernel `4.19.113`), Android 12 (MIUI 13 / `V13.0.10.0.SGACNXM`, kernel `4.19.157-perf-g61dd92dde17b`) and Android 13 (HyperOS 1.0.4 / `OS1.0.4.0.TGACNXM`, kernel `4.19.157-perf-g92c089fc2d37`).
+> One image carries one kernel, and the vendor modules (WLAN among them) are checked against it by vermagic, so a cross-generation image has its modules refused (`Exec format error`): each line is packed on its own stock boot. Later builds are not adapted.
 
 Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedicated recovery partition, AIDL KeyMint, GKI boot images. thyme is a **recovery-in-boot** device with no recovery partition, a 4.19 kernel and HIDL-only HALs, and its key stack had to be rebuilt for it. What follows is what was done for this phone.
 
@@ -29,6 +29,7 @@ Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedi
 ```sh
 # with the phone in fastboot mode, the image of its generation
 fastboot boot skyward-<sha>-thyme-stock-a11.img   # Android 11
+fastboot boot skyward-<sha>-thyme-stock-a12.img   # Android 12
 fastboot boot skyward-<sha>-thyme-stock-a13.img   # Android 13
 ```
 
@@ -61,9 +62,10 @@ If other partitions (vbmeta, misc) were flashed from Skyward as well, flash thos
 No Rust toolchain is needed locally: the images are built by GitHub Actions (`.github/workflows/build-thyme.yml`). The inputs are published as releases, not committed:
 
 - `boot.img` from the `stock-boot-a13` release: the Android 13 stock boot (`OS1.0.4.0.TGACNXM`, kernel `4.19.157-perf-g92c089fc2d37`);
+- `boot.img` from the `stock-boot-a12` release: the Android 12 stock boot (`V13.0.10.0.SGACNXM`, kernel `4.19.157-perf-g61dd92dde17b`);
 - `boot.img` from the `stock-boot` release: the Android 11 stock boot (`V12.5.3`, kernel `4.19.113`).
 
-CI produces one image per line, `skyward-<sha>-thyme-stock-a11.img` / `skyward-<sha>-thyme-stock-a13.img` (SHA-256 in the build log and the release notes). Each is both the temp-boot image and the carrier of the ramdisk the permanent install and the rebuild after an install need.
+CI produces one image per line, `skyward-<sha>-thyme-stock-a11.img` / `-a12` / `-a13` (SHA-256 in the build log and the release notes). Each is both the temp-boot image and the carrier of the ramdisk the permanent install and the rebuild after an install need.
 
 For upstream's own build instructions see [kirklin/skyward](https://github.com/kirklin/skyward).
 

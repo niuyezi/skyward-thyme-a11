@@ -8,8 +8,8 @@
 
 > 移植与维护：**钮椰子**（[@niuyezi](https://github.com/niuyezi)）
 
-> **当前适配两条线，各一个镜像：** Android 11（MIUI 12.5.3 / 安心 ROM 12.5.3.0，内核 `4.19.113`）与 Android 13（澎湃 OS 1.0.4 / `OS1.0.4.0.TGACNXM`，内核 `4.19.157-perf-g92c089fc2d37`）。
-> 一个镜像只能带一个内核，WLAN 等 vendor 模块按内核版本校验，跨代会起不来，所以按代分包；A12 及其他版本未适配。
+> **当前适配三代，各一个镜像：** Android 11（MIUI 12.5.3 / 安心 ROM 12.5.3.0，内核 `4.19.113`）、Android 12（MIUI 13 / `V13.0.10.0.SGACNXM`，内核 `4.19.157-perf-g61dd92dde17b`）与 Android 13（澎湃 OS 1.0.4 / `OS1.0.4.0.TGACNXM`，内核 `4.19.157-perf-g92c089fc2d37`）。
+> 一个镜像只能带一个内核，WLAN 等 vendor 模块按 vermagic 校验，跨代内核会把模块拒掉（`Exec format error`），所以按代分包；其余版本未适配。
 
 上游 Skyward 面向 Android 13+ 的 A/B 动态分区设备：recovery 有独立分区、AIDL KeyMint、GKI boot。thyme 是 **recovery-in-boot** 设备（没有 recovery 分区），4.19 内核，HAL 全是 HIDL，密钥栈要按本机的重做。下面这些是为这台机器做的适配。
 
@@ -29,6 +29,7 @@
 ```sh
 # 手机进入 fastboot 模式后，按系统版本选镜像
 fastboot boot skyward-<sha>-thyme-stock-a11.img   # Android 11
+fastboot boot skyward-<sha>-thyme-stock-a12.img   # Android 12
 fastboot boot skyward-<sha>-thyme-stock-a13.img   # Android 13
 ```
 
@@ -61,9 +62,10 @@ fastboot flash boot_a <原厂 boot.img>
 本机无需 Rust 工具链，使用 GitHub Actions 云端构建（`.github/workflows/build-thyme.yml`）。构建输入发布在仓库的 Release 里，不进 git：
 
 - `stock-boot-a13` 的 `boot.img`：Android 13 原厂 boot（`OS1.0.4.0.TGACNXM`，内核 `4.19.157-perf-g92c089fc2d37`）；
+- `stock-boot-a12` 的 `boot.img`：Android 12 原厂 boot（`V13.0.10.0.SGACNXM`，内核 `4.19.157-perf-g61dd92dde17b`）；
 - `stock-boot` 的 `boot.img`：Android 11 原厂 boot（`V12.5.3`，内核 `4.19.113`）。
 
-CI 每条线产出一个镜像：`skyward-<sha>-thyme-stock-a11.img` / `skyward-<sha>-thyme-stock-a13.img`（SHA-256 见构建日志与 Release 说明）。每个镜像既是临时启动镜像，也内嵌了固化与刷机后重建所需的 ramdisk。
+CI 每条线产出一个镜像：`skyward-<sha>-thyme-stock-a11.img` / `-a12` / `-a13`（SHA-256 见构建日志与 Release 说明）。每个镜像既是临时启动镜像，也内嵌了固化与刷机后重建所需的 ramdisk。
 
 上游完整构建方式见 [kirklin/skyward](https://github.com/kirklin/skyward) 的 README。
 

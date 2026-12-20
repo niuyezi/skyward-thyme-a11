@@ -1,18 +1,21 @@
-name: Build thyme (Xiaomi 10S, Android 13 / Android 11)
+name: Build thyme (Xiaomi 10S, Android 13 / Android 12 / Android 11)
 
 # One build per generation, one artifact each: stock-a13 for an installed
-# Android 13 (HyperOS 1, OS1.0.4) system, stock-a11 for an installed
+# Android 13 (HyperOS 1, OS1.0.4) system, stock-a12 for an installed
+# Android 12 (MIUI 13, V13.0.10.0) system, stock-a11 for an installed
 # Android 11 (MIUI 12.5) system. thyme's recovery runs from its boot
 # partition's ramdisk (no recovery partition), and the vendor modules it
 # loads (WLAN, exfat) are built for one kernel and refused by another —
 # proven on the phone 2026-12-12 — so each image is packed on the stock
 # boot of the generation it serves (A13: V816.0.4.0.TGACNXM, kernel
-# 4.19.157-perf-g92c089fc2d37; A11: V12.5.3, kernel 4.19.113), kept as the
-# `stock-boot-a13` / `stock-boot` prerelease assets `boot.img` rather than
-# committed, their SHA-256 pinned in the matrix below and hard-checked
-# before packing. A start from memory runs the image's own kernel, so a
-# temporary start can only load the modules of its own generation: the
-# per-generation base is what makes WLAN work without a permanent install.
+# 4.19.157-perf-g92c089fc2d37; A12: V13.0.10.0.SGACNXM, kernel
+# 4.19.157-perf-g61dd92dde17b; A11: V12.5.3, kernel 4.19.113), kept as the
+# `stock-boot-a13` / `stock-boot-a12` / `stock-boot` prerelease assets
+# `boot.img` rather than committed, their SHA-256 pinned in the matrix below
+# and hard-checked before packing. A start from memory runs the image's own
+# kernel, so a temporary start can only load the modules of its own
+# generation: the per-generation base is what makes WLAN work without a
+# permanent install.
 #
 # Packed `--as-boot --init-shim --embed stock/boot.img` with the init shim:
 # the permanent form that can also be started from memory by `fastboot boot`.
@@ -69,6 +72,14 @@ jobs:
           - leg: stock-a13
             stock_tag: stock-boot-a13
             stock_sha256: c96d171afc58e81ceba3a2fb79916b5e785ce875c3e497d5772f2e22b5b506eb
+          # A12 (MIUI 13 V13.0.10.0) stock boot, taken 2026-12-21 from the
+          # phone's own `thyme_images_V13.0.10.0.SGACNXM` package: its kernel
+          # is 4.19.157-perf-g61dd92dde17b, which the A13 image's kernel is
+          # not — booting that one left the WLAN module refused with
+          # `Exec format error`, vermagic and all.
+          - leg: stock-a12
+            stock_tag: stock-boot-a12
+            stock_sha256: 895cb4254954a82a7d469190fd3407f98bed2da122460c01e8dbace4e3b2f236
           # A11 (MIUI 12.5) stock boot, verified 2026-12-20 from the
           # `stock-boot` prerelease asset.
           - leg: stock-a11
