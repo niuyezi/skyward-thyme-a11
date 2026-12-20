@@ -18,7 +18,6 @@
 | 适配 | 说明 |
 | --- | --- |
 | **固化（Recovery 与系统共存，免电脑）** | 临时启动后在「安装」页一键写进当前槽 boot：用运行中的 ramdisk 现场重建镜像，保留原厂 kernel 与 header，重打 vbmeta 与 AVB footer。重启后正常进系统，音量上 + 电源键进 Recovery，两者共存于一个 boot 分区 |
-| **刷机后自动刷回** | 固化后的「安装」页仍有「刷入系统后重新刷入 Skyward」（默认开）：刷完系统包/ROM 后，用包留下的新内核重建并把 Skyward 写回 boot。否则包自带的 boot 会覆盖它，手机没有 Recovery 可进 |
 | **boot-as-recovery 打包** | 一条命令把 Recovery 塞进 boot 镜像的 ramdisk，保留原厂分区大小与 footer 布局 |
 | **root 管理器兼容** | Magisk / Magisk Alpha / Kitsune 与 APatch / FolkPatch / Aster 都能用；写回前检测 boot 里已有的管理器，拒绝叠加两种；KernelPatch 家族不走 `kptools repack`（会丢 AVB footer，让 bootloader 回退槽位），改由 recovery 保留 ramdisk/header、只换内核并重打 footer；固化后的 boot 与 Magisk 的 first-stage 链共存，root 不掉 |
 | **Wi-Fi** | 固件按手机 fstab 从 modem 分区取（vfat + slotselect），驱动按 `modules.dep` 顺序加载，临时启动也换用原厂内核。另拉起 QRTR nameserver 与 CNSS daemon：4.19 内核上 QCA6390 的 QMI WLFW 服务要靠它们才能被发现，缺了它们固件启动后永不应答，cnss2 便按 `restart_level=SYSTEM` 重启整机 |
