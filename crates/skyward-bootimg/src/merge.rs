@@ -202,10 +202,15 @@ pub fn merge(carried: &mut Ramdisk, root: &Path, wants: &Wants<'_>) -> Result<Ve
     //
     // Only Magisk's own folders mark a patched image: a lone `magiskinit`
     // file can be left behind after Magisk's own uninstall has put `/init`
-    // back to the stock init, and must not be taken for a live patch.
-    let magisk = carried.find(".backup").is_some()
-        || carried.find("overlay.d").is_some()
-        || carried.find("magisk").is_some();
+    // back to the stock init, and must not be taken for a live patch. A
+    // folder counts whether the archive holds its own entry or only what is
+    // under it, as a rebuild that put an entry in without its parents would
+    // leave it.
+    let held = |carried: &Ramdisk, name: &str| {
+        let under = format!("{name}/");
+        carried.entries.iter().any(|e| e.name == name || e.name.starts_with(&under))
+    };
+    let magisk = held(carried, ".backup") || held(carried, "overlay.d") || held(carried, "magisk");
     if magisk {
         if carried.find(MAGISK_INIT).is_none() {
             let orig = carried
