@@ -8,30 +8,29 @@ A fork of [kirklin/skyward](https://github.com/kirklin/skyward) for the **Xiaomi
 
 > Ported and maintained by **niuyezi** ([@niuyezi](https://github.com/niuyezi)).
 
-> **Current target: AnXin ROM 12.5.3.0 (MIUI 12.5.3 / Android 11, SDK 30).**
-> (Only this one build is adapted so far; other builds are still waiting.)
+> **Two lines are adapted, one image each:** Android 11 (MIUI 12.5.3 / AnXin ROM 12.5.3.0, kernel `4.19.113`) and Android 13 (HyperOS 1.0.4 / `OS1.0.4.0.TGACNXM`, kernel `4.19.157-perf-g92c089fc2d37`).
+> One image carries one kernel, and the vendor modules (WLAN among them) are checked against the kernel they were built for, so a cross-generation image does not come up: each line is packed on its own stock boot. A12 and later builds are not adapted.
 
-Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedicated recovery partition, AIDL KeyMint, GKI boot images. thyme is an Android 11 **recovery-in-boot** device with a 4.19 kernel and HIDL-only HALs. Each gap is closed below, and only then does Skyward run fully on this phone.
+Upstream Skyward targets Android 13+ A/B devices with dynamic partitions: a dedicated recovery partition, AIDL KeyMint, GKI boot images. thyme is a **recovery-in-boot** device with no recovery partition, a 4.19 kernel and HIDL-only HALs, and its key stack had to be rebuilt for it. What follows is what was done for this phone.
 
-## What this fork does that upstream does not
+## Device work in this fork
 
-| Feature | What it does |
+| Work | What it does |
 | --- | --- |
 | **Permanent install with no computer (recovery beside the system)** | From a temp boot, one tap on the install page writes the recovery into the current slot's boot: the image is rebuilt in place from the running ramdisk, keeping the stock kernel and header and re-footing it with vbmeta and an AVB footer. Afterwards the phone boots the system normally and comes up in Skyward with volume-up + power, both in one boot partition |
-| **Data decryption with no lockscreen credential** | MIUI still writes spblob and enrolls a Gatekeeper credential when no password is set; the HAT is supplied here (all three stretched forms of `default-password` are tried), and a CE key wrapped by KeyMint in hardware falls back to `Unwrap::Hardware` |
-| **Safe write-back for patch managers** | Magisk / Magisk Alpha / Kitsune and APatch / FolkPatch / Aster are supported; the boot image is checked for an existing manager and two are never stacked; KernelPatch no longer overwrites the partition with `kptools repack` (which drops the AVB footer and makes the bootloader fall back to the other slot) — the recovery keeps the ramdisk and header, swaps only the kernel and re-foots it |
+| **Back into boot after a system install** | A permanent start still offers "flash Skyward again after an install" (on by default): once a package or ROM has written its own boot, the recovery rebuilds itself around the new kernel the package left and writes it back. Without it the package's own boot stays and the phone has no recovery to reach |
 | **boot-as-recovery packing** | One command packs the recovery into the boot image's ramdisk, keeping the stock partition size and footer layout |
-| **Temp boot on a TWRP base** | A TWRP ramdisk base sidesteps the stock init's version check, so `fastboot boot` lands straight in the recovery |
-| **WLAN bring-up** | Firmware is taken from the modem partition as the phone's fstab mounts it (vfat + slotselect), modules load in `modules.dep` order, and a start from memory runs the phone's own kernel. Following a port that works on this phone, a QRTR nameserver and the CNSS daemon are started as well: on a 4.19 kernel the QCA6390's QMI WLFW service is found through them, and without them the firmware starts and never answers, so cnss2 restarts the phone at `restart_level=SYSTEM`. Awaiting a device test |
-| **Built-in browser** | A WPE WebKit runs in a chroot sandbox under its own uid, apart from the recovery; its runtime is downloaded and checked on first use (about 40 MB), the page's frames reach the screen through shared memory, and it has an address bar, back and forward, reload and a download manager. It needs a network: a WLAN joined, or the data partition open |
+| **Patch managers coexist** | Magisk / Magisk Alpha / Kitsune and APatch / FolkPatch / Aster all work; before writing back, the boot image is checked for a manager already in it and two are never stacked; the KernelPatch family does not go through `kptools repack` (which drops the AVB footer and makes the bootloader fall back to the other slot) — the recovery keeps the ramdisk and header, swaps only the kernel and re-foots it; a permanent image keeps Magisk's first-stage chain intact, so root survives it |
+| **WLAN bring-up** | Firmware is taken from the modem partition as the phone's fstab mounts it (vfat + slotselect), modules load in `modules.dep` order, and a start from memory runs the phone's own kernel. A QRTR nameserver and the CNSS daemon are started as well: on a 4.19 kernel the QCA6390's QMI WLFW service is found through them, and without them the firmware starts and never answers, so cnss2 restarts the phone at `restart_level=SYSTEM` |
 
 ## Usage
 
 ### Temp boot (recommended, zero risk)
 
 ```sh
-# with the phone in fastboot mode
-fastboot boot skyward-<version>-thyme.img
+# with the phone in fastboot mode, the image of its generation
+fastboot boot skyward-<sha>-thyme-stock-a11.img   # Android 11
+fastboot boot skyward-<sha>-thyme-stock-a13.img   # Android 13
 ```
 
 - **No partition is written** (neither boot nor misc); a reboot restores everything.
@@ -39,38 +38,41 @@ fastboot boot skyward-<version>-thyme.img
 
 ### Permanent install (dual-boot)
 
-Choosing the permanent install on Skyward's install page writes the recovery into the current slot's boot partition:
+Choosing "install Skyward into the boot partition" on Skyward's install page writes the recovery into the current slot's boot:
 
-- the temp-boot image carries a combined ramdisk of the stock first stage and Skyward;
-- the install reads the current slot's boot, **keeps the stock kernel and header, replaces only the ramdisk**, recomputes the AVB data and writes it back;
+- the stock kernel and header are kept, **only the ramdisk is replaced**, the AVB data is recomputed and the image written back;
 - afterwards the phone **boots the system normally and comes up in Skyward with volume-up + power**;
 - the rebuild runs on a background thread, so the screen stays responsive.
 
+To install a system from there, keep "flash Skyward again after an install" on (the default): when the package is done, Skyward is rebuilt into the new boot, and the recovery is still reachable after a reboot. The row appears only on a phone whose recovery lives in the boot partition.
+
 ### Going back to stock
 
-A permanent install rewrites the current slot's boot and its vbmeta data. To go back, flash the stock trio, or the phone loops at the logo:
+A permanent install writes only the current slot's boot. Flashing the stock boot back restores the phone:
 
 ```sh
-fastboot flash boot boot.img
-fastboot flash vbmeta vbmeta.img --disable-verity --disable-verification
-fastboot flash misc misc.img
+fastboot getvar current-slot          # confirm the slot
+fastboot flash boot_a <stock boot.img>
 ```
+
+If other partitions (vbmeta, misc) were flashed from Skyward as well, flash those back too.
 
 ## Building
 
-No Rust toolchain is needed locally: the image is built by GitHub Actions (`.github/workflows/build-thyme.yml`). The inputs are published as releases, not committed:
+No Rust toolchain is needed locally: the images are built by GitHub Actions (`.github/workflows/build-thyme.yml`). The inputs are published as releases, not committed:
 
-- `boot.img` from the `stock-boot` release: the stock boot image, giving the partition size and AVB footer baseline;
-- `twrp-thyme.img` from the `twrp-base` release: the TWRP base, giving an init and user space that boot straight into the recovery.
+- `boot.img` from the `stock-boot-a13` release: the Android 13 stock boot (`OS1.0.4.0.TGACNXM`, kernel `4.19.157-perf-g92c089fc2d37`);
+- `boot.img` from the `stock-boot` release: the Android 11 stock boot (`V12.5.3`, kernel `4.19.113`).
 
-CI produces **one image**, `skyward-<sha>-thyme.img` (SHA-256 in the build log). It is both the temp-boot image and the carrier of the ramdisk a permanent install needs.
+CI produces one image per line, `skyward-<sha>-thyme-stock-a11.img` / `skyward-<sha>-thyme-stock-a13.img` (SHA-256 in the build log and the release notes). Each is both the temp-boot image and the carrier of the ramdisk the permanent install and the rebuild after an install need.
 
 For upstream's own build instructions see [kirklin/skyward](https://github.com/kirklin/skyward).
 
 ## Credits
 
 - [kirklin/skyward](https://github.com/kirklin/skyward) — upstream
-- TWRP for thyme — temp-boot base and reference for the Android 11 HIDL work
+- [venti1112/skyward-hummer](https://github.com/venti1112/skyward-hummer) — lockscreen-credential auto-unlock, saved-WLAN auto-join and root module management are ported from that project; its dual-system feature is not, and a module zip's own script is not run (see the module page)
+- TWRP for thyme — reference for the Android 11 HIDL work
 
 ## License
 
