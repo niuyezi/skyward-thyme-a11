@@ -21,6 +21,20 @@ const BUNDLE_IMAGE: &str = "apex_payload.img";
 const BUNDLE_MOUNT: &str = "/apex";
 const BUNDLE_LIBS: &str = "lib64";
 
+/// Where the recovery opens the bundles from: copies in its own memory, not
+/// the files on the slot's partitions where they lie.
+///
+/// A loop device holds the file it is opened from for as long as it is
+/// pointed at it, and a file on one of the slot's partitions keeps that
+/// partition's device-mapper device open. A package that remakes those
+/// partitions — `remove_all_groups`, then add and resize — asks the kernel
+/// to remove the devices by name, and one whose partition a loop is holding
+/// a file on cannot be removed (thyme, 2026-12-21: `DM_DEV_REMOVE failed
+/// for [system_a]: Device or resource busy`, however many of the phone's
+/// programs were ended first). The loop reads a copy instead, and the
+/// partition comes off whole.
+const BUNDLE_COPIES: &str = "/tmp/apex";
+
 /// Which build of the vendor interface the phone's own partitions were
 /// made for.
 const VENDOR_INTERFACE: &str = "ro.vndk.version";
@@ -258,7 +272,18 @@ fn bundle(name: &str) -> Result<Option<PathBuf>> {
         return Ok(None);
     };
     let (offset, length) = image(&file)?;
-    let device = skyward_block::loopdev::attach(&file, offset, length)?;
+    // Read the loop from a copy of the bundle in the recovery's own memory:
+    // one opened where it lies on a slot partition holds that partition
+    // open, and a package cannot remake the partitions while any of their
+    // devices is held. The copy lasts the recovery's life, and a second ask
+    // for the same bundle finds it there.
+    let copy = Path::new(BUNDLE_COPIES).join(format!("{name}.apex"));
+    let wanted = fs::metadata(&file).with_context(|| format!("read {}", file.display()))?.len();
+    if fs::metadata(&copy).map(|m| m.len()).unwrap_or(0) != wanted {
+        fs::create_dir_all(BUNDLE_COPIES).with_context(|| format!("make {BUNDLE_COPIES}"))?;
+        fs::copy(&file, &copy).with_context(|| format!("copy {} to {}", file.display(), copy.display()))?;
+    }
+    let device = skyward_block::loopdev::attach(&copy, offset, length)?;
     fs::create_dir_all(&at).with_context(|| format!("make {}", at.display()))?;
     skyward_block::mount::mount_ro(&device, &at)?;
     Ok(Some(at))

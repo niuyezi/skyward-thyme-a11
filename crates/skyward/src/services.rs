@@ -16,6 +16,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -512,9 +513,9 @@ fn ready(s: &Service, until: Instant) -> Result<()> {
     }
 }
 
-fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
+fn supervise(s: &Service, who: &Credentials, given: &Given) {
     let mut starts: u32 = 0;
-    loop {
+    while keeping() {
         let started = Instant::now();
         let ended = match running(&s.path) {
             Some(pid) => wait_for(pid).map(|()| format!("pid {pid}, left by an earlier recovery service, exited")),
@@ -657,6 +658,26 @@ fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, Own
         })
     };
     cmd
+}
+
+/// Whether the recovery is still to start its programs again. Turned off
+/// before an install: the slot's partitions have to come off whole for a
+/// package to remake them, and a program started again — its supervisor
+/// brings one back within moments of its ending — would hold the partition
+/// its program runs from before it can come off.
+static KEEPING: AtomicBool = AtomicBool::new(true);
+
+/// Stop the recovery's programs from being started again. The ones running
+/// are ended by [`stop_holding`]; their supervisors end with this rather
+/// than start them afresh. Nothing asks for them again until the recovery
+/// starts over.
+pub fn stop_keeping() {
+    KEEPING.store(false, Ordering::SeqCst);
+}
+
+/// Whether a program of the recovery's is still to be kept running.
+fn keeping() -> bool {
+    KEEPING.load(Ordering::SeqCst)
 }
 
 /// Stop every process that holds a file on any of `points`, handing back

@@ -1117,6 +1117,11 @@ fn detach() -> Detach {
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
         let mounted = skyward_vab::mounted_partitions(slot)?;
         let points: Vec<PathBuf> = mounted.iter().map(|m| m.mount_point.clone()).collect();
+        // No program of the recovery's is to be started again from here:
+        // they are ended below so the partitions they run from can come
+        // off, and a supervisor bringing one back would hold those
+        // partitions again before the mounts could go.
+        services::stop_keeping();
         let ended = services::stop_holding(&points)?;
         if !ended.is_empty() {
             let _ = skyward_sys::kmsg(&format!("install: ended {} so the slot's partitions can come off", ended.join(", ")));
