@@ -902,7 +902,20 @@ fn place_sockets(shield: Shield) -> Result<()> {
     if owner.is_none() {
         let _ = skyward_sys::kmsg("no system account is known, so the WLAN socket places keep the owner they are made with");
     }
-    for folder in ["/data/vendor/wifi/sockets", "/data/vendor/wifi/wpa/sockets"] {
+    // The folders the sockets sit in are the daemon's own user's too: the
+    // daemon binds /data/vendor/wifi/sockets/cnss_user_server as `system`
+    // and has to walk the folders above it to get there. Made by
+    // `create_dir_all` those parents are root's and closed (0700), and
+    // the bind got EACCES, the daemon ending with status 0 once a second
+    // (thyme, 2026-12-22, data partition closed so the folder was the
+    // placeholder). Both shields keep these two parents in memory or on
+    // the placeholder, never on the phone's own partition.
+    for folder in [
+        "/data/vendor/wifi",
+        "/data/vendor/wifi/wpa",
+        "/data/vendor/wifi/sockets",
+        "/data/vendor/wifi/wpa/sockets",
+    ] {
         let path = Path::new(folder);
         fs::create_dir_all(path).with_context(|| format!("make {folder} for the WLAN sockets"))?;
         if let Some(id) = owner {
