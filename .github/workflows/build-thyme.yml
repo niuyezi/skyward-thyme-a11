@@ -1,4 +1,15 @@
-name: Build thyme (Xiaomi 10S, Android 13 / Android 12 / Android 11)
+name: Build thyme (Xiaomi 10S, Android 17 / Android 13 / Android 12 / Android 11)
+
+# The original stock legs serve Android 11-13; the A17 leg at the bottom of
+# the matrix serves the Android 17 port ROM (Thyme_OS4.0.3.0.XOKCNXM_A17_V4)
+# differently, on the third-party base that decryption needs: its boot
+# partition is the ROM's own TWRP image, a skkk TWRP ramdisk on homokernel
+# 4.19.325 with no AVB footer, carrying the vendor keymaster 4.1 HAL and
+# key store that Skyward's data decryption reaches the keys through. That
+# leg packs `--twrp-base` (the TWRP ramdisk stays, its kernel swapped for
+# the ROM boot's so a start from memory loads the installed system's own
+# modules) with `--embed` and `--no-vbmeta` (the ROM boot has no AVB footer
+# to read a partition size or rollback index of).
 
 # One build per generation, one artifact each: stock-a13 for an installed
 # Android 13 (HyperOS 1, OS1.0.4) system, stock-a12 for an installed
@@ -72,6 +83,7 @@ jobs:
           - leg: stock-a13
             stock_tag: stock-boot-a13
             stock_sha256: c96d171afc58e81ceba3a2fb79916b5e785ce875c3e497d5772f2e22b5b506eb
+            twrp_tag: ""
           # A12 (MIUI 13 V13.0.10.0) stock boot, taken 2026-12-21 from the
           # phone's own `thyme_images_V13.0.10.0.SGACNXM` package: its kernel
           # is 4.19.157-perf-g61dd92dde17b, which the A13 image's kernel is
@@ -80,11 +92,25 @@ jobs:
           - leg: stock-a12
             stock_tag: stock-boot-a12
             stock_sha256: 895cb4254954a82a7d469190fd3407f98bed2da122460c01e8dbace4e3b2f236
+            twrp_tag: ""
           # A11 (MIUI 12.5) stock boot, verified 2026-12-20 from the
           # `stock-boot` prerelease asset.
           - leg: stock-a11
             stock_tag: stock-boot
             stock_sha256: bfddf26ca3552eacaeeeb4c73f2cf9042443f578eaeb90d2a043a422f08b283a
+            twrp_tag: ""
+          # A17 (Thyme_OS4.0.3.0.XOKCNXM_A17_V4 port): the ROM's own boot is a
+          # TWRP ramdisk on homokernel 4.19.325 with no AVB footer, and its
+          # vendor keymaster 4.1 HAL + key store are what Skyward's data
+          # decryption needs. Packed on the TWRP base (ramdisk) with the
+          # ROM boot's kernel, embedded and without a footer to read.
+          - leg: twrp-a17
+            stock_tag: stock-boot-a17
+            stock_sha256: e173f28d113a433a891d9ba2ef177d41d822ead6613c4296cfd81812840ccd42
+            twrp_tag: twrp-base
+            twrp_asset: twrp-thyme-a17.img
+            twrp_sha256: 9c75402efe9fed21ecf9757a9ca4d88ad9654b6406c98e446b8e16825e7b5c47
+            no_vbmeta: "true"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -145,6 +171,25 @@ jobs:
             || { echo "::error::the image's SHA-256 is $got, not $STOCK_SHA256"; exit 1; }
           echo "the SHA-256 is the one pinned"
 
+      - name: Fetch the third-party base image (${{ matrix.leg }})
+        if: matrix.twrp_tag != ''
+        env:
+          TWRP_URL: https://github.com/niuyezi/skyward-thyme-a11/releases/download/${{ matrix.twrp_tag }}/${{ matrix.twrp_asset }}
+          TWRP_SHA256: ${{ matrix.twrp_sha256 }}
+        run: |
+          mkdir -p base
+          curl -fL --retry 3 --retry-delay 5 -o base/twrp.img "$TWRP_URL"
+          ls -l base/twrp.img
+          got=$(sha256sum base/twrp.img | cut -d' ' -f1)
+          echo "sha256 = $got"
+          if ! printf '%s' "$TWRP_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::no usable SHA-256 pinned for the ${{ matrix.leg }} base image (got '$TWRP_SHA256'); record the verified value in the workflow matrix."
+            exit 1
+          fi
+          echo "$TWRP_SHA256  base/twrp.img" | sha256sum --check --status \
+            || { echo "::error::the base image's SHA-256 is $got, not $TWRP_SHA256"; exit 1; }
+          echo "the SHA-256 is the one pinned"
+
       - name: Say what the stock image holds
         run: |
           tools/skyward-pack list stock/boot.img | head -20
@@ -160,6 +205,8 @@ jobs:
         env:
           CMDLINE: ${{ inputs.cmdline }}
           LEG: ${{ matrix.leg }}
+          TWRP_TAG: ${{ matrix.twrp_tag }}
+          NO_VBMETA: ${{ matrix.no_vbmeta }}
         run: |
           set -o pipefail
           # The pack is run through `say`, which keeps what it printed
@@ -188,13 +235,24 @@ jobs:
             --kpatch resources/kpatch/APatch.zip resources/kpatch/FolkPatch.zip resources/kpatch/Aster.zip
             --kpatch-tools resources/kpatch/kptools resources/kpatch/akpimg resources/kpatch/fkpimg resources/kpatch/askpimg
             --partition boot
-            --as-boot --init-shim tools/init-shim --embed stock/boot.img
             --out "out/$image.img"
           )
-          if [ -n "$CMDLINE" ]; then
-            args+=(--cmdline "$CMDLINE skyward.tempboot=1")
+          if [ -n "$TWRP_TAG" ]; then
+            # The third-party base: its ramdisk is the root this recovery
+            # runs in, its kernel the stock image's (see the matrix leg).
+            # The base's own `twrpfastboot=1` header line is kept as it is,
+            # which is what tells a start from memory from a flashed one.
+            args+=(--twrp-base base/twrp.img --embed stock/boot.img)
+            if [ "$NO_VBMETA" = "true" ]; then
+              args+=(--no-vbmeta)
+            fi
           else
-            args+=(--cmdline skyward.tempboot=1)
+            args+=(--as-boot --init-shim tools/init-shim --embed stock/boot.img)
+            if [ -n "$CMDLINE" ]; then
+              args+=(--cmdline "$CMDLINE skyward.tempboot=1")
+            else
+              args+=(--cmdline skyward.tempboot=1)
+            fi
           fi
           say tools/skyward-pack recovery "${args[@]}"
           echo "image=$image" >> "$GITHUB_OUTPUT"
@@ -202,6 +260,7 @@ jobs:
       - name: Check the image can be read back
         env:
           IMAGE: ${{ steps.pack.outputs.image }}
+          TWRP_TAG: ${{ matrix.twrp_tag }}
         run: |
           echo "=== $IMAGE ==="
           tools/skyward-pack list "out/$IMAGE.img" | tail -3
@@ -209,27 +268,44 @@ jobs:
           tail -c 64 "out/$IMAGE.img" | head -c 4; echo
           echo "--- Skyward replaced the recovery program ---"
           tools/skyward-pack list "out/$IMAGE.img" | grep -E 'system/bin/recovery|skyward/device.toml'
-          # The stock permanent-capable image: marked as a start from
-          # memory in Skyward's own word, the shim at `init` to read the
-          # mark and hand the start past the first stage (kept, for the
-          # system start of a flashed start), the recovery environment
-          # carried so the install page can make itself permanent, and the
-          # recovery's own properties in the one file only a recovery
-          # start reads.
-          grep -a -q 'skyward\.tempboot=1' "out/$IMAGE.img"
-          tools/skyward-pack list "out/$IMAGE.img" | grep -E '^100755 .* init$'
-          tools/skyward-pack list "out/$IMAGE.img" | grep -q 'first_stage_ramdisk'
           if ! tools/skyward-pack list "out/$IMAGE.img" | grep -q 'skyward/env-ramdisk.cpio.gz'; then
             echo "::error::the image does not carry the recovery environment a permanent install is made from"
             exit 1
           fi
-          policy_bytes=$(tools/skyward-pack cat "out/$IMAGE.img" sepolicy | wc -c)
-          echo "sepolicy bytes: $policy_bytes (includes slack for legacy KernelPatch readback)"
-          if [ "$policy_bytes" -lt 2000000 ]; then
-            echo "::error::the ramdisk's sepolicy has no slack for an old KernelPatch security_read_policy readback"
-            exit 1
-          fi
           tools/skyward-pack cat "out/$IMAGE.img" prop.default | grep -qx 'ro.secure=0'
+          if [ -n "$TWRP_TAG" ]; then
+            # The third-party base keeps its own init and the programs data
+            # decryption runs through: the vendor keymaster 4.1 HAL, the key
+            # store and the weaver HAL. Losing them would leave the image
+            # unable to open /data.
+            for path in \
+              vendor/bin/hw/android.hardware.keymaster@4.1-service-qti \
+              system/bin/keystore2 \
+              system/bin/twrp; do
+              if ! tools/skyward-pack list "out/$IMAGE.img" | grep -q " $path$"; then
+                echo "::error::the image lost $path, which data decryption on the third-party base runs through"
+                exit 1
+              fi
+            done
+            echo "the third-party base's decryption programs are in place"
+          else
+            # The stock permanent-capable image: marked as a start from
+            # memory in Skyward's own word, the shim at `init` to read the
+            # mark and hand the start past the first stage (kept, for the
+            # system start of a flashed start), the recovery environment
+            # carried so the install page can make itself permanent, and the
+            # recovery's own properties in the one file only a recovery
+            # start reads.
+            grep -a -q 'skyward\.tempboot=1' "out/$IMAGE.img"
+            tools/skyward-pack list "out/$IMAGE.img" | grep -E '^100755 .* init$'
+            tools/skyward-pack list "out/$IMAGE.img" | grep -q 'first_stage_ramdisk'
+            policy_bytes=$(tools/skyward-pack cat "out/$IMAGE.img" sepolicy | wc -c)
+            echo "sepolicy bytes: $policy_bytes (includes slack for legacy KernelPatch readback)"
+            if [ "$policy_bytes" -lt 2000000 ]; then
+              echo "::error::the ramdisk's sepolicy has no slack for an old KernelPatch security_read_policy readback"
+              exit 1
+            fi
+          fi
           ls -l "out/$IMAGE.img"
 
       - name: Record the image's SHA-256
