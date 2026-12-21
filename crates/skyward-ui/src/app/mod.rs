@@ -331,6 +331,9 @@ pub enum Action {
     TimeZone(usize),
     /// Speak this language.
     Language(Lang),
+    /// Speak the language the installed system names again, dropping the
+    /// choice kept.
+    FollowLanguage,
     /// Tick or untick a part of the backup, by its place in
     /// [`BACKUP_PARTS`].
     BackupPart(usize),
@@ -1763,6 +1766,11 @@ impl App {
     pub fn take_settings(&mut self, kept: Option<&Settings>, named: Option<Lang>) {
         if let Some(kept) = kept {
             kept.apply(&mut self.state);
+        }
+        // The named language is kept whatever is spoken now: going back to
+        // the system's is chosen on the language page.
+        if named.is_some() {
+            self.state.system_lang = named;
         }
         if !self.state.language_chosen
             && let Some(lang) = named.or(kept.and_then(Settings::spoken))

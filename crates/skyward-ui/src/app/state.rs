@@ -29,6 +29,9 @@ pub struct State {
     /// The language was chosen on the language page, now or at an earlier
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
+    /// The language the installed system names, as the start read it: what
+    /// the pages go back to speaking when the choice is dropped.
+    pub system_lang: Option<Lang>,
     pub dark: bool,
     pub brightness: f32,
     /// How long the screen stays on with nothing touched, by its place in
@@ -281,6 +284,7 @@ impl Default for State {
         State {
             lang: Lang::Hans,
             language_chosen: false,
+            system_lang: None,
             dark: false,
             brightness: SLIDER_START,
             // Two minutes.

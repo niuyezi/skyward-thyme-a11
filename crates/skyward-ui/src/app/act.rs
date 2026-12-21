@@ -387,6 +387,13 @@ impl App {
                 self.state.language_chosen = true;
                 self.refresh();
             }
+            Action::FollowLanguage => {
+                self.state.language_chosen = false;
+                if let Some(named) = self.state.system_lang {
+                    self.state.lang = named;
+                }
+                self.refresh();
+            }
             Action::BackupPart(k) => {
                 self.state.backup[k].toggle();
                 self.refresh();

@@ -528,6 +528,19 @@ mod tests {
     }
 
     #[test]
+    fn a_language_chosen_goes_back_to_the_systems_when_asked() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Settings, &f, &i);
+        app.take_settings(None, Some(Lang::Hant));
+        tap(&mut app, &f, &i, Action::Open(Screen::Language));
+        tap(&mut app, &f, &i, Action::Language(Lang::En));
+        assert_eq!(app.settings().language.as_deref(), Some("en"));
+        tap(&mut app, &f, &i, Action::FollowLanguage);
+        assert_eq!((app.state.lang, app.state.language_chosen), (Lang::Hant, false), "the system's language again");
+        assert_eq!(app.settings().language, None, "and nothing kept as chosen");
+    }
+
+    #[test]
     fn with_no_language_chosen_a_start_speaks_the_system_s_or_else_the_one_last_spoken() {
         let spoke_english = Settings { spoken: Some("en".into()), ..Settings::default() };
         let mut app = App::new(Screen::Home, W, H, PPD);

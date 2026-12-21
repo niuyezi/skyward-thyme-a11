@@ -3296,14 +3296,22 @@ pub fn editor(cx: &Ctx) -> Frame {
     Frame { scrollback: Some((l.card, l.pitch)), caret, button, ..Frame::new(t, c, out, s.lang.pick(texts::files::EDIT), t.m.content_top) }
 }
 
-/// The languages the pages speak, each named in itself, to speak another.
+/// The languages the pages speak, each named in itself, to speak another;
+/// the first row goes back to the one the installed system names.
 pub fn language(cx: &Ctx) -> Frame {
-    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);
     let top = t.m.content_top;
-    let rows: Vec<Row> = Lang::ALL.iter().map(|&k| Row::new(k.name()).trail(Trail::Check(k == l))).collect();
+    let follow = Row::new(l.pick(texts::page::FOLLOW_LANGUAGE)).trail(Trail::Check(!s.language_chosen));
+    let follow = match s.system_lang {
+        Some(named) => follow.subtitle(named.name()),
+        None => follow,
+    };
+    let mut rows: Vec<Row> = vec![follow];
+    rows.extend(Lang::ALL.iter().map(|&k| Row::new(k.name()).trail(Trail::Check(s.language_chosen && k == l))));
     let list = widgets::list(&mut c, t, f, top, &rows);
-    let out = hits(&list.rows, &Lang::ALL.map(Action::Language));
+    let picks: Vec<Action> = std::iter::once(Action::FollowLanguage).chain(Lang::ALL.iter().copied().map(Action::Language)).collect();
+    let out = hits(&list.rows, &picks);
     Frame::new(t, fit(c, t, list.bottom), out, l.pick(texts::page::LANGUAGE), top)
 }
 
