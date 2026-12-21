@@ -105,16 +105,16 @@ fn parameter(p: &mut Parcel, tag: i32, value: Value) {
     p.fill(start, size);
 }
 
-/// The parameters a decryption is opened with, or a key renewed with
-/// where `nonce` is left out: how the key is used, how long its tag is,
-/// what it is bound to where it is bound to anything, and the nonce it
-/// was encrypted under.
+/// The parameters a decryption is opened with: how the key is used, how
+/// long its tag is, what it is bound to where it is bound to anything, and
+/// the nonce it was encrypted under.
 ///
 /// The purpose is the call's own first value and is never a parameter
 /// here: naming it again is refused. What a key is bound to is named only
 /// where there is something, because a binding to nothing named is not
-/// the same to the secure world as none named at all.
-fn gcm_param_list<'a>(app_id: &'a [u8], nonce: Option<&'a [u8]>) -> Vec<(i32, Value<'a>)> {
+/// the same to the secure world as none named at all. These are the
+/// `begin` parameters only: a key is renewed with [`renewal_param_list`].
+fn gcm_param_list<'a>(app_id: &'a [u8], nonce: &'a [u8]) -> Vec<(i32, Value<'a>)> {
     let mut list = vec![
         (TAG_BLOCK_MODE, Value::Enum(VALUE_BLOCK_MODE, BLOCK_MODE_GCM)),
         (TAG_PADDING, Value::Enum(VALUE_PADDING_MODE, PADDING_NONE)),
@@ -123,8 +123,19 @@ fn gcm_param_list<'a>(app_id: &'a [u8], nonce: Option<&'a [u8]>) -> Vec<(i32, Va
     if !app_id.is_empty() {
         list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
     }
-    if let Some(nonce) = nonce {
-        list.push((TAG_NONCE, Value::Blob(nonce)));
+    list.push((TAG_NONCE, Value::Blob(nonce)));
+    list
+}
+
+/// What a key is renewed with: what it is bound to, where it is bound to
+/// anything, and nothing else. `upgradeKey` takes the application id (and
+/// data), not the crypto parameters a decryption is opened with; the QTI
+/// keymaster 4.0 HAL refused a renewal carrying them with
+/// `INVALID_ARGUMENT` (-38), shown on an Android 13 phone 2026-12-22.
+fn renewal_param_list<'a>(app_id: &'a [u8]) -> Vec<(i32, Value<'a>)> {
+    let mut list = Vec::new();
+    if !app_id.is_empty() {
+        list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
     }
     list
 }
@@ -325,15 +336,13 @@ impl<'a> KeyMintDevice<'a> {
     /// named at all, so naming an empty one leaves it unable to unwrap a
     /// key that was made bound to nothing.
     fn gcm_params(call: &mut Parcel, app_id: &[u8], nonce: &[u8]) {
-        write_params(call, &gcm_param_list(app_id, Some(nonce)));
+        write_params(call, &gcm_param_list(app_id, nonce));
     }
 
-    /// What the key service is told to renew a key: the same as a decryption
-    /// is opened with, save the nonce, which belongs to a message and not to
-    /// a key. A renewal carrying the nonce is refused, so it is left out by
-    /// construction here rather than by a count kept in step by hand.
+    /// What the key service is told to renew a key: what the key is bound
+    /// to, and nothing else (see [`renewal_param_list`]).
     fn renew_params(call: &mut Parcel, app_id: &[u8]) {
-        write_params(call, &gcm_param_list(app_id, None));
+        write_params(call, &renewal_param_list(app_id));
     }
 
     /// Open a decryption with the key service and keep hold of it.
@@ -572,23 +581,26 @@ mod tests {
 
     #[test]
     fn a_decryption_names_its_binding_and_nonce_and_no_purpose() {
-        let list = gcm_param_list(b"bound", Some(&[7; NONCE_BYTES]));
+        let list = gcm_param_list(b"bound", &[7; NONCE_BYTES]);
         assert_eq!(tags(&list), [TAG_BLOCK_MODE, TAG_PADDING, TAG_MAC_LENGTH, TAG_APPLICATION_ID, TAG_NONCE]);
         assert!(!tags(&list).contains(&TAG_PURPOSE));
     }
 
     #[test]
     fn an_unbound_key_names_no_binding() {
-        let list = gcm_param_list(&[], Some(&[7; NONCE_BYTES]));
+        let list = gcm_param_list(&[], &[7; NONCE_BYTES]);
         assert_eq!(tags(&list), [TAG_BLOCK_MODE, TAG_PADDING, TAG_MAC_LENGTH, TAG_NONCE]);
     }
 
     #[test]
-    fn a_renewal_carries_no_nonce() {
-        for app_id in [&b"bound"[..], &b""[..]] {
-            let list = gcm_param_list(app_id, None);
-            assert!(!tags(&list).contains(&TAG_NONCE), "a renewal with a nonce is refused");
-            assert!(!tags(&list).contains(&TAG_PURPOSE));
+    fn a_renewal_carries_its_binding_and_no_crypto_parameter() {
+        assert!(renewal_param_list(&[]).is_empty(), "an unbound key has nothing to name");
+        assert_eq!(tags(&renewal_param_list(b"bound")), [TAG_APPLICATION_ID]);
+        for list in [renewal_param_list(&[]), renewal_param_list(b"bound")] {
+            let list = tags(&list);
+            assert!(!list.contains(&TAG_NONCE), "a renewal with a nonce is refused");
+            assert!(!list.contains(&TAG_BLOCK_MODE) && !list.contains(&TAG_MAC_LENGTH) && !list.contains(&TAG_PADDING), "a renewal carries no crypto parameter");
+            assert!(!list.contains(&TAG_PURPOSE));
         }
     }
 
@@ -615,8 +627,7 @@ mod tests {
 
     #[test]
     fn the_count_written_is_the_number_of_parameters_written() {
-        for (app_id, nonce) in [(&b"bound"[..], Some(&[7; NONCE_BYTES][..])), (&b""[..], None)] {
-            let list = gcm_param_list(app_id, nonce);
+        for list in [gcm_param_list(&b"bound"[..], &[7; NONCE_BYTES]), renewal_param_list(&b"bound"[..]), renewal_param_list(&[])] {
             let mut call = Parcel::default();
             write_params(&mut call, &list);
             let count = i32::from_le_bytes(call.bytes()[..4].try_into().unwrap());
