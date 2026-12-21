@@ -895,6 +895,23 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     extract_script()?;
     shell_at_sbin()?;
+    // Which slot starts next is asked while the installed system is still
+    // there to answer. The boot control is a program of its partitions, and
+    // so is the service directory it registers with: after they are taken
+    // off, even the lookup ends with "the other side is gone", and a
+    // package that installs to the other slot would leave this recovery
+    // unwritten (thyme, 2026-12-21: the system was written and the phone
+    // came up in the stock recovery). A script cannot switch the slot — the
+    // recovery gives it no boot control to call — so the answer holds
+    // through the install, and the running slot is what it says when even
+    // the first ask fails.
+    let next = match skyward_vab::boot::next_slot() {
+        Ok(next) => next,
+        Err(e) => {
+            let _ = kmsg(&format!("install: which slot starts next is not told: {e:#}; the running slot is written"));
+            slot
+        }
+    };
     let kept = hold(ctx, slot)?;
     detach_once(ctx)?;
     // While an update is in flight, the slot's partitions in super are its
@@ -913,12 +930,13 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
     }
     // What the script wrote over goes back however it ended, and so does
     // the recovery of the slot that starts next, which a package that
-    // installs to the other slot switches to.
+    // installs to the other slot switches to. The slot was asked before the
+    // release, when the boot control could still answer.
     if let Some(kept) = &kept {
-        reflash(ctx, kept, skyward_vab::boot::next_slot().context("ask which slot starts next"));
+        reflash(ctx, kept, Ok(next));
     }
     if ctx.options.keep_boot {
-        reflash_boot(ctx, skyward_vab::boot::next_slot().context("ask which slot starts next"));
+        reflash_boot(ctx, Ok(next));
     }
     let (code, wipe_cache) = ran?;
     Ok(Done::Script { code, wipe_cache })
