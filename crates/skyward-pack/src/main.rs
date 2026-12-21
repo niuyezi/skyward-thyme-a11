@@ -184,6 +184,16 @@ enum Cmd {
         /// from.
         #[arg(long)]
         twrp_base: Option<PathBuf>,
+        /// The stock image ends in no AVB footer, so neither its size nor
+        /// its rollback index is read of one: a port ROM whose boot
+        /// partition holds its own third-party recovery's image unfooted,
+        /// the ROM's vbmeta turning verification off. The file's whole
+        /// length stands for the partition's size and the rollback index
+        /// is 0. A stock image that does end in a footer is refused under
+        /// this switch, so an ordinary stock base cannot lose its
+        /// rollback through it.
+        #[arg(long)]
+        no_vbmeta: bool,
         #[arg(long)]
         out: PathBuf,
     },
@@ -245,11 +255,11 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, config, font, mono, mono_license, magisk, kpatch, kpatch_tools, partition, as_boot, cmdline, as_recovery, init_shim, embed, tight, twrp_base, out } => {
+        Cmd::Recovery { stock, binary, config, font, mono, mono_license, magisk, kpatch, kpatch_tools, partition, as_boot, cmdline, as_recovery, init_shim, embed, tight, twrp_base, no_vbmeta, out } => {
             // The image whose ramdisk is the base: a third-party recovery's
             // own when one is named, the stock boot image otherwise.
             let base = twrp_base.as_ref().unwrap_or(&stock);
-            let size = partition_size(&stock)?;
+            let size = partition_size(&stock, no_vbmeta)?;
             let mut img = BootImage::read(base)?;
             // A start from memory runs the phone's own kernel, even under a
             // third-party ramdisk: the modules the phone's vendor partition
@@ -449,9 +459,15 @@ fn main() -> Result<()> {
             // bar the built image has to keep up with, as an index below it
             // is refused as a rollback even unlocked. It is read of the
             // stock image, which is what the partition holds before this one
-            // is written there, and not of a third-party base.
-            let rollback_index = avb::stock_rollback_index(&read(&stock)?)
-                .with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display()))?;
+            // is written there, and not of a third-party base. An image
+            // that carries no footer to read it of has none to keep up with:
+            // zero says the least there is to say.
+            let rollback_index = if no_vbmeta {
+                0
+            } else {
+                avb::stock_rollback_index(&read(&stock)?)
+                    .with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display()))?
+            };
             let footed_tight = |bytes: &[u8]| avb::footed_tight(bytes, &partition, size, &Sha256::digest(bytes), rollback_index);
             let footed = |bytes: &[u8]| avb::footed(bytes, &partition, size, &Sha256::digest(bytes), rollback_index);
             if embed.is_some() {
@@ -577,14 +593,23 @@ fn take_stock_partition(stock: &skyward_config::Stock, out: &Path) -> Result<()>
 }
 
 /// The size of the partition `stock` fills: all of it, as the phone and a
-/// full update package hold it, which its AVB footer ends.
-fn partition_size(stock: &Path) -> Result<usize> {
+/// full update package hold it, which its AVB footer ends. An image that
+/// carries no footer, as `no_vbmeta` names it, is its whole file.
+fn partition_size(stock: &Path, no_vbmeta: bool) -> Result<usize> {
     let mut file = File::open(stock).with_context(|| format!("open {}", stock.display()))?;
     let size = file.metadata().with_context(|| format!("stat {}", stock.display()))?.len();
     let mut magic = [0u8; 4];
     if size >= 64 {
         file.seek(SeekFrom::Start(size - 64)).with_context(|| format!("seek in {}", stock.display()))?;
         file.read_exact(&mut magic).with_context(|| format!("read {}", stock.display()))?;
+    }
+    if no_vbmeta {
+        ensure!(
+            &magic != b"AVBf",
+            "{} ends in an AVB footer, which --no-vbmeta is not for: its size and rollback index are read of that footer",
+            stock.display()
+        );
+        return Ok(usize::try_from(size)?);
     }
     ensure!(
         &magic == b"AVBf",
