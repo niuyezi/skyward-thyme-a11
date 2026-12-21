@@ -18,7 +18,7 @@
 
 use crate::image;
 use anyhow::{Context, Result};
-use skyward_bootimg::{Ramdisk, Wants};
+use skyward_bootimg::{Compression, Ramdisk, Wants};
 use skyward_config::ramdisk as paths;
 use skyward_sys::kmsg;
 use skyward_vab::Slot;
@@ -50,7 +50,7 @@ pub fn rebuild(dir: &Path, slot: Slot) -> Result<()> {
     let reads = skyward_bootimg::reads_ramdisk(&mut kernel)
         .map_err(|why| anyhow::anyhow!("{} holds a kernel that would not read the ramdisk: {why:?}", device.display()))?;
     let _ = kmsg(&format!("install: {} holds a kernel of {} bytes, reads the ramdisk: {reads:?}", device.display(), kernel.len()));
-    let ramdisk = carried_ramdisk(&device, &mut donor)?;
+    let ramdisk = this_ramdisk(&device, &mut donor)?;
     let ramdisk_len = ramdisk.len() as u64;
     let size = usize::try_from(skyward_block::size_bytes(&device)?).context("find the size of the boot partition")?;
     // Written beside the partition rather than over it: an image that turns
@@ -98,10 +98,37 @@ fn ensure_whole(image: &mut fs::File, len: u64, size: usize) -> Result<()> {
     Ok(())
 }
 
-/// The ramdisk the rebuilt image carries: the one the boot partition holds
-/// now, with the recovery environment and this recovery's own files put
-/// into it and nothing else of it taken away, packed as the kernel reads
-/// it.
+/// The ramdisk the rebuilt image carries: this recovery's own, read back off
+/// the root it is running on and packed as the kernel reads it.
+///
+/// The boot image the package left may hold another recovery whole — its own
+/// `init`, its own recovery rules, its own policy — and this recovery's
+/// files put into that one were two recoveries in one image, which was a
+/// phone that started its system and had no recovery to reach. The ramdisk
+/// this recovery is running from is the one known to work with the kernel
+/// the phone keeps.
+///
+/// Where the root cannot be read back whole, the boot partition's ramdisk is
+/// the base again, as it was before.
+fn this_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
+    match Ramdisk::of_running() {
+        Ok(rd) => {
+            let _ = kmsg(&format!("install: this recovery runs from a ramdisk of {} entries", rd.entries.len()));
+            rd.encode_with(Compression::Gzip).context("pack the ramdisk this recovery runs from")
+        }
+        Err(why) => {
+            let _ = kmsg(&format!(
+                "install: this recovery's own ramdisk was not read back ({why:#}); the boot partition's is rebuilt round instead"
+            ));
+            carried_ramdisk(device, donor)
+        }
+    }
+}
+
+/// What this recovery's files are put into where the running ramdisk cannot
+/// be read back: the one the boot partition holds now, with the recovery
+/// environment and this recovery's own files put into it and nothing else of
+/// it taken away.
 fn carried_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
     let mut carried = skyward_bootimg::donor_ramdisk(donor).with_context(|| format!("unpack the ramdisk {}", device.display()))?;
     let _ = kmsg(&format!("{} holds a ramdisk of {} entries", device.display(), carried.entries.len()));

@@ -4,7 +4,7 @@ use std::ffi::{CString, OsStr};
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -251,6 +251,175 @@ impl Ramdisk {
         self.entries.push(root_entry(name, mode, data));
         Ok(())
     }
+
+    /// The ramdisk this recovery is running from, read back off the root it
+    /// was unpacked into: every entry of that root, with the mounts made
+    /// over it left out — their folders go in empty, as a mount needs
+    /// somewhere to land — and this recovery's own scratch under
+    /// `/skyward/run` with them.
+    ///
+    /// A permanent install carries this ramdisk instead of putting this
+    /// recovery's files into the boot partition's. That one may hold another
+    /// recovery whole: a third-party ROM's boot image carries its own
+    /// `init`, its own recovery rules and its own policy, and this recovery's
+    /// files put into that one made an image of two recoveries — the phone
+    /// started its system and had no recovery to reach. The ramdisk this
+    /// recovery runs from is the one known to work with the kernel the phone
+    /// keeps, so that is what goes back.
+    pub fn of_running() -> Result<Self> {
+        let mut over: Vec<String> = MOUNTS.iter().map(|name| (*name).to_string()).collect();
+        // Whatever else is mounted now is another filesystem as well.
+        over.extend(mount_points());
+        // The recovery's scratch is a folder of the ramdisk, but what is in
+        // it — logs, the image staged for writing, screenshots — is this
+        // start's own and no part of what a later start should find.
+        over.push("skyward/run".to_string());
+        let ramdisk = Self::of_tree(Path::new("/"), &over)?;
+        // A tree far larger than a boot partition is not a ramdisk but a
+        // filesystem mounted where these mounts did not say; nothing that
+        // large is written into a boot partition to be refused there.
+        let held: u64 = ramdisk.entries.iter().map(|e| e.data.len() as u64).sum();
+        ensure!(held <= RAMDISK_MOST, "the root this recovery runs on holds {held} bytes, more than a ramdisk can be");
+        // The two files a start comes through: the shim the kernel runs, and
+        // the stock init it hands over to.
+        ensure!(ramdisk.find("init").is_some_and(|e| e.is_file()), "the root this runs on holds no init");
+        ensure!(ramdisk.find("system/bin/init").is_some_and(|e| e.is_file()), "the root this runs on holds no system/bin/init");
+        Ok(ramdisk)
+    }
+
+    /// Pack the tree at `root` as an initramfs, `over` naming the folders
+    /// whose contents are another filesystem's: each goes in as the empty
+    /// folder it stands as.
+    pub fn of_tree(root: &Path, over: &[String]) -> Result<Self> {
+        let mut entries = Vec::new();
+        walk(root, "", over, &mut entries).with_context(|| format!("read the tree at {}", root.display()))?;
+        Ok(Ramdisk { entries })
+    }
+}
+
+/// The folders of a running recovery that hold no ramdisk of their own:
+/// each is a mount point, and what is under it is another filesystem's.
+const MOUNTS: &[&str] = &[
+    "acct",
+    "cache",
+    "config",
+    "data",
+    "data_mirror",
+    "debug_ramdisk",
+    "dev",
+    "metadata",
+    "mnt",
+    "proc",
+    "sdcard",
+    "second_stage_resources",
+    "sideload",
+    "storage",
+    "sys",
+    "tmp",
+];
+
+/// The most a ramdisk held in memory comes to on this phone: the boot
+/// partition is 192 MiB and the kernel beside it half of that, so a tree
+/// past this is a mounted filesystem read by mistake.
+const RAMDISK_MOST: u64 = 256 << 20;
+
+/// The mount points over the root, other than the root itself, as
+/// `/proc/mounts` names them with the escapes undone and the leading slash
+/// taken off, to match the names of an archive.
+fn mount_points() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = fs::read_to_string("/proc/mounts") {
+        for line in text.lines() {
+            let Some(at) = line.split_whitespace().nth(1) else { continue };
+            let name = unescape(at);
+            let name = name.trim_start_matches('/').trim_end_matches('/');
+            if !name.is_empty() {
+                out.push(name.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// `text` with the octal escapes `/proc/mounts` writes a space, a tab, a
+/// newline or a backslash as undone.
+fn unescape(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() {
+            let digits = std::str::from_utf8(&bytes[i + 1..i + 4]).ok().and_then(|d| u8::from_str_radix(d, 8).ok());
+            if let Some(byte) = digits {
+                out.push(byte);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// One folder of the tree being packed: its entries go into `entries` with a
+/// folder before what is in it, and a folder `over` names goes in empty.
+fn walk(dir: &Path, name: &str, over: &[String], entries: &mut Vec<Entry>) -> Result<()> {
+    let mut items: Vec<fs::DirEntry> = fs::read_dir(dir)
+        .with_context(|| format!("read {}", dir.display()))?
+        .collect::<std::io::Result<Vec<_>>>()
+        .with_context(|| format!("read {}", dir.display()))?;
+    items.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    for item in items {
+        let file = item.file_name();
+        let Some(file) = file.to_str() else { continue };
+        let rel = if name.is_empty() { file.to_string() } else { format!("{name}/{file}") };
+        let path = item.path();
+        let meta = fs::symlink_metadata(&path).with_context(|| format!("look at {}", path.display()))?;
+        if meta.is_dir() {
+            entries.push(entry_of(&rel, &meta, Vec::new()));
+            if !over.iter().any(|point| *point == rel) {
+                walk(&path, &rel, over, entries)?;
+            }
+        } else if meta.file_type().is_symlink() {
+            let target = fs::read_link(&path).with_context(|| format!("read the link {}", path.display()))?;
+            entries.push(entry_of(&rel, &meta, target.as_os_str().as_bytes().to_vec()));
+        } else if meta.is_file() {
+            let data = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            entries.push(entry_of(&rel, &meta, data));
+        }
+        // A socket or a pipe is made by a program that runs, and a device
+        // node by ueventd from its own table: neither is carried.
+    }
+    Ok(())
+}
+
+/// The entry `name` makes with the owner, mode and time `meta` names, and
+/// `data` — a file's contents or a link's target.
+fn entry_of(name: &str, meta: &fs::Metadata, data: Vec<u8>) -> Entry {
+    let mode = meta.mode();
+    let kind = mode & S_IFMT;
+    Entry {
+        name: name.to_string(),
+        mode,
+        uid: meta.uid(),
+        gid: meta.gid(),
+        mtime: u32::try_from(meta.mtime()).unwrap_or(0),
+        nlink: if kind == S_IFDIR { 2 } else { 1 },
+        dev: (0, 0),
+        rdev: if kind == S_IFCHR || kind == S_IFBLK { (major(meta.rdev()), minor(meta.rdev())) } else { (0, 0) },
+        data,
+    }
+}
+
+/// The major number of a device, as the kernel's `new_encode_dev` packs it.
+fn major(dev: u64) -> u32 {
+    (((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff)) as u32
+}
+
+/// Its minor number.
+fn minor(dev: u64) -> u32 {
+    ((dev & 0xff) | ((dev >> 12) & !0xff)) as u32
 }
 
 fn root_entry(name: &str, mode: u32, data: Vec<u8>) -> Entry {
@@ -518,5 +687,51 @@ mod tests {
         assert_eq!((unzip.data.as_slice(), unzip.mode, unzip.gid), (b"recovery".as_slice(), S_IFLNK | 0o755, 2000));
         assert_eq!(back.entries.len(), count, "no second entry of the name");
         assert!(back.find("system/bin/ziptool").is_some(), "what it pointed to stays");
+    }
+
+    #[test]
+    fn the_running_ramdisk_carries_the_tree_and_leaves_mounts_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path();
+        std::fs::create_dir_all(at.join("system/bin")).unwrap();
+        std::fs::write(at.join("init"), b"shim").unwrap();
+        std::fs::write(at.join("system/bin/init"), b"stock-init").unwrap();
+        std::fs::write(at.join("system/bin/recovery"), b"skyward").unwrap();
+        std::fs::create_dir_all(at.join("mnt/system")).unwrap();
+        std::fs::write(at.join("mnt/system/build.prop"), b"the installed system's").unwrap();
+        std::fs::create_dir_all(at.join("skyward/run")).unwrap();
+        std::fs::write(at.join("skyward/run/recovery.log"), b"this start's").unwrap();
+        std::fs::write(at.join("skyward/device.toml"), b"device").unwrap();
+        std::os::unix::fs::symlink("/system/bin/init", at.join("init.link")).unwrap();
+
+        let over = vec!["mnt".to_string(), "skyward/run".to_string()];
+        let rd = Ramdisk::of_tree(at, &over).unwrap();
+
+        assert_eq!(rd.find("init").unwrap().data, b"shim");
+        assert_eq!(rd.find("system/bin/init").unwrap().data, b"stock-init");
+        assert_eq!(rd.find("system/bin/recovery").unwrap().data, b"skyward");
+        // A mount over the ramdisk keeps its folder and nothing under it:
+        // the installed system is not this ramdisk's to carry.
+        assert!(rd.find("mnt").unwrap().is_dir());
+        assert!(rd.find("mnt/system").is_none(), "a mounted system is not carried");
+        // Nor does the recovery's own scratch go into the image.
+        assert!(rd.find("skyward/run").unwrap().is_dir());
+        assert!(rd.find("skyward/run/recovery.log").is_none(), "this start's log is not carried");
+        assert_eq!(rd.find("skyward/device.toml").unwrap().data, b"device", "the folder's own files are");
+        // A link is carried as a link, not as the name it points at.
+        let link = rd.find("init.link").unwrap();
+        assert_eq!(link.mode & S_IFMT, S_IFLNK);
+        assert_eq!(link.data, b"/system/bin/init");
+        // A folder comes before what is in it, as the kernel takes them.
+        let names: Vec<&str> = rd.entries.iter().map(|e| e.name.as_str()).collect();
+        let at_name = |n: &str| names.iter().position(|x| *x == n).unwrap();
+        assert!(at_name("system") < at_name("system/bin"), "the folder before its own folder");
+        assert!(at_name("system/bin") < at_name("system/bin/init"), "and before the files in it");
+    }
+
+    #[test]
+    fn running_ramdisk_mount_points_written_with_escapes_are_read_back() {
+        assert_eq!(unescape("/mnt/with\\040space"), "/mnt/with space");
+        assert_eq!(unescape("/plain"), "/plain");
     }
 }

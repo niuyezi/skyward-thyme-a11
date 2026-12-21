@@ -2,10 +2,11 @@
 //! holds, and making that image's kernel one that reads the ramdisk
 //! written beside it.
 //!
-//! Both ways this recovery is made permanent go through here — the install
-//! page's own image, built from the phone's boot partition as it stands,
-//! and the install that puts it back after a package wrote its own boot
-//! image over it — so that one rule governs what a rebuilt image carries.
+//! What a permanent install carries is this recovery's own ramdisk, read
+//! back off the root it runs on. This is what such a rebuild falls back to
+//! where that cannot be read, and it holds the rule a rebuild round a donor
+//! keeps: the donor's ramdisk stays whole, and only what this recovery
+//! needs to be itself goes over it.
 //!
 //! The donor's ramdisk is the base and stays whole. A kernel patcher's
 //! work lives in the ramdisk's early files as much as in the kernel — the

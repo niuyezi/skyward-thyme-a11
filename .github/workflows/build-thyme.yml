@@ -96,14 +96,17 @@ jobs:
       # itself instead of the command.
       - name: Test what a rebuild carries
         run: |
-          # The merge is what a permanent install runs on the phone, and the
-          # commands an install script runs are links it must keep as links.
-          # The ramdisk and refit tests fail on a kernel of this phone's
-          # build for reasons older than this step (they read a packed
-          # ramdisk back through the reference lz4, which the runners do not
-          # all carry, and their headers are built by abootimg-oxide the
-          # version here writes differently), so the merge's own tests are
-          # what is held to.
+          # What a permanent install carries is the ramdisk the recovery is
+          # running from, read back off the root it runs on: the mounts made
+          # over it go in as the empty folders they stand as, and the
+          # recovery's own scratch does not go in at all. The rest of the
+          # ramdisk and refit tests fail on a kernel of this phone's build
+          # for reasons older than this step (they read a packed ramdisk back
+          # through the reference lz4, which the runners do not all carry,
+          # and their headers are built by abootimg-oxide the version here
+          # writes differently), so the packing of that tree, the merge a
+          # rebuild falls back to, and the config are what is held to.
+          cargo test -p skyward-bootimg running_ramdisk
           cargo test -p skyward-bootimg merge::
           cargo test -p skyward-config
       - name: Build the recovery service for the phone

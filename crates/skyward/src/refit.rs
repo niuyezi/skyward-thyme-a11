@@ -6,12 +6,11 @@
 
 use anyhow::{anyhow, Context, Result};
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
 use std::os::fd::RawFd;
 use std::path::Path;
 
 use crate::ui::SELF_IMG;
-use skyward_bootimg::{Ramdisk, Wants};
+use skyward_bootimg::{Compression, Ramdisk, Wants};
 
 /// Why the donor's kernel cannot be made to carry this recovery's ramdisk.
 pub use skyward_bootimg::Refused as Donor;
@@ -102,10 +101,10 @@ impl From<anyhow::Error> for RefitError {
 
 /// Rebuild the phone's own boot image around this recovery's ramdisk, into
 /// the recovery service's own folder where the installer reads it. The
-/// ramdisk a flash of the boot partition leaves is carried in the running
-/// ramdisk; the phone's own boot image is the donor whose kernel and header
-/// are kept, so the result is what a flash of the boot partition from a
-/// computer would leave, and the tempboot carries no second kernel.
+/// ramdisk carried is this recovery's own, read back off the root it is
+/// running on; the phone's own boot image is the donor whose kernel and
+/// header are kept, so the phone starts on the kernel its system was built
+/// for and the tempboot carries no second kernel.
 fn build() -> Result<(), RefitError> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
@@ -119,13 +118,10 @@ fn build() -> Result<(), RefitError> {
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
-    // The carried ramdisk is the boot image's ramdisk already, gzipped as
-    // the kernel reads it; it is what a flash of the boot partition leaves.
-    // Pack leaves the installers out of it, so the ramdisk the running
-    // recovery holds and the one a permanent install leaves behind share
-    // one copy of each: they are put in from this running recovery's own
-    // files, and the archive is made anew, gzipped as the kernel reads it.
-    let carried = carried_ramdisk(&donor)?;
+    // The ramdisk carried is this recovery's own, read back off the root it
+    // is running on: the one known to work with the kernel the phone keeps,
+    // whatever recovery the boot partition was carrying before.
+    let carried = this_ramdisk(&donor)?;
     let first = image_for(&donor, &carried, SELF_IMG)?;
     // The image goes to the slot the phone runs from and to no other: the
     // two slots need not hold the same kernel — an update or a patch can
@@ -138,9 +134,39 @@ fn build() -> Result<(), RefitError> {
     Ok(())
 }
 
-/// The ramdisk a permanent install leaves in the boot partition: the one
-/// the phone's boot partition holds now, with the recovery environment and
-/// this recovery's own files put into it.
+/// The ramdisk the rebuilt image carries: this recovery's own, read back off
+/// the root it is running on and packed as the kernel reads it.
+///
+/// A permanent install used to put this recovery's files into whatever
+/// ramdisk the boot partition held, and a third-party ROM's boot image holds
+/// another recovery whole — its own `init`, its own recovery rules, its own
+/// policy — so what came out was two recoveries in one image: the phone
+/// started its system and had no recovery to reach. The ramdisk this
+/// recovery is running from is the one known to work with the kernel the
+/// phone keeps, so that is what goes back.
+///
+/// Where the root cannot be read back whole — a file the recovery cannot
+/// open, a tree larger than a boot partition can hold — the boot partition's
+/// ramdisk is the base again, as it was before: an image of two recoveries
+/// is worse than one with no recovery in it, but neither is worse than
+/// writing nothing at all.
+fn this_ramdisk(donor: &Path) -> Result<Vec<u8>> {
+    match Ramdisk::of_running() {
+        Ok(rd) => {
+            let _ = skyward_sys::kmsg(&format!("this recovery runs from a ramdisk of {} entries", rd.entries.len()));
+            rd.encode_with(Compression::Gzip).context("pack the ramdisk this recovery runs from")
+        }
+        Err(why) => {
+            let _ = skyward_sys::kmsg(&format!(
+                "this recovery's own ramdisk was not read back ({why:#}); the boot partition's is rebuilt round instead"
+            ));
+            carried_ramdisk(donor)
+        }
+    }
+}
+
+/// What this recovery's files are put into where the running ramdisk cannot
+/// be read back: the one the phone's boot partition holds now.
 ///
 /// The donor's ramdisk is the base: the installed system still starts from
 /// it, first stage and all. What goes over it is the environment the
