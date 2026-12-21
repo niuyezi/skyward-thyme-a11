@@ -215,9 +215,10 @@ jobs:
           if [ -n "$LEGACY" ]; then
             # The third-party base: its ramdisk is the root this recovery
             # runs in, its kernel the stock image's (see the matrix leg).
-            # The base's own `twrpfastboot=1` header line is kept as it is,
-            # which is what tells a start from memory from a flashed one.
-            args+=(--twrp-base stock/boot.img --embed stock/boot.img)
+            # The ROM's own boot header carries no command line, so the
+            # `twrpfastboot=1` the base's init reads to tell a start from
+            # memory from a flashed one is written here.
+            args+=(--twrp-base stock/boot.img --embed stock/boot.img --cmdline twrpfastboot=1)
             if [ "$NO_VBMETA" = "true" ]; then
               args+=(--no-vbmeta)
             fi
@@ -263,6 +264,7 @@ jobs:
               fi
             done
             echo "the third-party base's decryption programs are in place"
+            grep -a -q 'twrpfastboot=1' "out/$IMAGE.img" || { echo "::error::the header carries no twrpfastboot=1, so a start from memory is not told from a flashed one"; exit 1; }
           else
             # The stock permanent-capable image: marked as a start from
             # memory in Skyward's own word, the shim at `init` to read the
