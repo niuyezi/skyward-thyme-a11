@@ -633,7 +633,7 @@ fn strip_base_usb_and_haptics(rd: &mut Ramdisk) -> Result<()> {
     for rc in ["init.recovery.usb.rc", "init.recovery.qcom.rc"] {
         let Some(e) = rd.entries.iter_mut().find(|e| e.name == rc) else { continue };
         let text = String::from_utf8_lossy(&e.data).into_owned();
-        e.data = strip_sections(&text, "mtp", &["vendor.qti.vibrator"], &["start vendor.qti.vibrator"]).into_bytes();
+        e.data = strip_sections(&text, "mtp", &["vendor.qti.vibrator"], &["start vendor.qti.vibrator", "setprop sys.usb.ffs.mtp.ready 0"]).into_bytes();
     }
     // A stock recovery's init scans `/system/etc/init/` itself, where
     // `skyward-mtp.rc` is put; a third-party base's init only reads the
