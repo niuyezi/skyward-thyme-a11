@@ -513,13 +513,15 @@ fn ready(s: &Service, until: Instant) -> Result<()> {
     }
 }
 
-fn supervise(s: &Service, who: &Credentials, given: &Given) {
+fn supervise(service: &Service, who: &Credentials, given: &Given) {
+    let mut s = service.clone();
+    let mut alternate = false;
     let mut starts: u32 = 0;
     while keeping() {
         let started = Instant::now();
-        let ended = match running(&s.path) {
-            Some(pid) => wait_for(pid).map(|()| format!("pid {pid}, left by an earlier recovery service, exited")),
-            None => run(s, who, given, starts == 0),
+        let (ended, started_here) = match running(&s.path) {
+            Some(pid) => (wait_for(pid).map(|()| format!("pid {pid}, left by an earlier recovery service, exited")), false),
+            None => (run(&s, who, given, starts == 0), true),
         };
         starts = starts.saturating_add(1);
         let line = match ended {
@@ -527,6 +529,23 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) {
             Err(e) => format!("{}: {e:#}", s.path),
         };
         let _ = skyward_sys::kmsg(&line);
+        // A program that ends as it starts may have loaded the installed
+        // system's shared libraries beside the older libc++ the bundle
+        // of the vendor interface carries, which ends it at the loader:
+        // the system's liblog asks the newer libc++ for a symbol the
+        // older one lacks (thyme's A17 port over a vndk 30 vendor,
+        // 2026-12-22). Where the recovery's own shared libraries are in
+        // its list, that set is tried next, without the installed
+        // system's: the bundle's libraries and the recovery's own are
+        // of one generation and load together.
+        if started_here && !alternate && started.elapsed() < RESTART_DELAY {
+            let own: Vec<String> = s.libraries.iter().filter(|l| !l.starts_with("/mnt/system")).cloned().collect();
+            if own.len() != s.libraries.len() && own.iter().any(|l| l == "/system/lib64") {
+                s.libraries = own;
+                alternate = true;
+                let _ = skyward_sys::kmsg(&format!("{} is started on the recovery's own shared libraries from now on", s.path));
+            }
+        }
         if started.elapsed() < RESTART_DELAY {
             thread::sleep(RESTART_DELAY);
         }

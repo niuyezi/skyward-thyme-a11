@@ -1385,10 +1385,26 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<(Child, Pa
     if socket.exists() {
         fs::remove_file(&socket).with_context(|| format!("take away {}", socket.display()))?;
     }
-    let mut path: Vec<String> = cfg.libraries.clone();
+    // The libraries the supplicant is given, in the order they are tried:
+    // the configuration's first, and the bundle the vendor interface was
+    // built against after them. Where the installed system is of a newer
+    // generation than that vendor interface, its shared libraries do not
+    // load beside the older libc++ the bundle carries — the system's
+    // liblog asks the newer libc++ for a symbol the older one lacks — and
+    // the supplicant, which needs the bundle's OpenSSL, ends at once. The
+    // bundle first, the vendor partition's own folders next and the
+    // recovery's own shared libraries last is the set of the same
+    // generation the recovery's own programs run on, and is tried next
+    // (thyme's A17 port over a vndk 30 vendor, 2026-12-22).
+    let mut tries: Vec<Vec<String>> = vec![cfg.libraries.clone()];
     if let Some(dir) = libraries {
-        path.push(dir.to_string_lossy().into_owned());
+        tries[0].push(dir.to_string_lossy().into_owned());
+        let mut fallback = vec![dir.to_string_lossy().into_owned()];
+        fallback.extend(cfg.libraries.iter().filter(|l| !l.starts_with("/mnt/system")).cloned());
+        fallback.push("/system/lib64".to_string());
+        tries.push(fallback);
     }
+    let last = tries.len() - 1;
     // The supplicant is the installed system's own, and is run through
     // the linker its build came with, as every program of the installed
     // system is (see services::program).
@@ -1400,21 +1416,33 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<(Child, Pa
         "-c".to_string(),
         settings.to_string_lossy().into_owned(),
     ];
-    let mut command = crate::services::program(&cfg.supplicant, &args);
-    command.env("LD_LIBRARY_PATH", path.join(":")).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = command.spawn().with_context(|| format!("start {}", cfg.supplicant))?;
-    let until = Instant::now() + SOCKET_WAIT;
-    while !socket.exists() {
-        if let Some(status) = child.try_wait().context("look at wpa_supplicant")? {
-            bail!("wpa_supplicant ended as it started: {status}");
+    for (attempt, path) in tries.iter().enumerate() {
+        // One an earlier attempt left would answer nothing.
+        if socket.exists() {
+            fs::remove_file(&socket).with_context(|| format!("take away {}", socket.display()))?;
         }
-        if Instant::now() >= until {
-            end(&mut child, None);
-            bail!("wpa_supplicant opened no control socket in {} seconds", SOCKET_WAIT.as_secs());
+        let mut command = crate::services::program(&cfg.supplicant, &args);
+        command.env("LD_LIBRARY_PATH", path.join(":")).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = command.spawn().with_context(|| format!("start {}", cfg.supplicant))?;
+        let until = Instant::now() + SOCKET_WAIT;
+        loop {
+            if socket.exists() {
+                return Ok((child, socket));
+            }
+            if let Some(status) = child.try_wait().context("look at wpa_supplicant")? {
+                if attempt == last {
+                    bail!("wpa_supplicant ended as it started: {status}");
+                }
+                break;
+            }
+            if Instant::now() >= until {
+                end(&mut child, None);
+                bail!("wpa_supplicant opened no control socket in {} seconds", SOCKET_WAIT.as_secs());
+            }
+            thread::sleep(Duration::from_millis(20));
         }
-        thread::sleep(Duration::from_millis(20));
     }
-    Ok((child, socket))
+    unreachable!("the loop either returns the supplicant or ends on its last attempt")
 }
 
 /// End the supplicant: asked to, where it can be, and killed after a while.
