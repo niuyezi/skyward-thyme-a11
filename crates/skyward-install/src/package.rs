@@ -4,6 +4,7 @@
 //! an update package may go on this phone, checked the way Android's
 //! recovery checks it.
 
+use crate::generation;
 use crate::image::{self, Image};
 use crate::Refusal;
 use anyhow::{bail, Context, Result};
@@ -46,6 +47,12 @@ impl Update {
     /// The version the package installs, as its build names it.
     pub fn version(&self) -> Option<&str> {
         self.metadata.get("post-build-incremental")
+    }
+
+    /// The Android version the package installs, as its post-build
+    /// fingerprint names it.
+    pub fn release(&self) -> Option<&str> {
+        self.metadata.get("post-build").and_then(|fingerprint| generation::of_fingerprint(fingerprint))
     }
 
     /// Whether the system it installs needs all user data erased before it
@@ -305,6 +312,7 @@ METADATA_SIZE=1024
         assert_eq!(u.payload_size, payload.len() as u64);
         assert_eq!(u.properties, PROPERTIES_TEXT);
         assert_eq!(u.version(), Some("OS3.0.306.0.WMACNXM"));
+        assert_eq!(u.release(), Some("16"));
     }
 
     #[test]

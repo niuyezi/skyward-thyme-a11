@@ -9,6 +9,7 @@ use crate::asked::Asked;
 use crate::blockmap::BlockMap;
 use crate::ffs::{Endpoints, Shared, Usb};
 use crate::fuse::{self, Fault, LocalFile, Mount};
+use crate::generation;
 use crate::image::{self, Image, ImageKind, Layout, Place, Target};
 use crate::keep::Kept;
 use crate::ota::{self, Log, Status};
@@ -529,7 +530,7 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
                 reflash(ctx, kept, Ok(slot.other()));
             }
             if ctx.options.keep_boot {
-                reflash_boot(ctx, Ok(slot.other()));
+                reflash_boot(ctx, Ok(slot.other()), update.release().map(str::to_string));
             }
             Done::Decided(Outcome::Installed { slot: slot.other(), wipe })
         }
@@ -574,6 +575,25 @@ fn reflash(ctx: &Context, kept: &Kept, next: Result<Slot>) {
     }));
 }
 
+/// The Android version of the system an install left on `slot`, from its
+/// build props: the slot's partitions are mounted read-only to read them
+/// and released again. `None` when they cannot be read, and the rebuild is
+/// then left out, as it is when the versions differ.
+fn installed_release(slot: Slot) -> Option<String> {
+    match skyward_vab::mount_partitions(slot) {
+        Ok(_) => {}
+        Err(e) => {
+            let _ = kmsg(&format!("install: the system on {slot:?} cannot be mounted to read its version: {e:#}"));
+            return None;
+        }
+    }
+    let release = generation::installed(slot);
+    if let Err(e) = skyward_vab::release_partitions(slot, &[]) {
+        let _ = kmsg(&format!("install: the system on {slot:?} is not released again: {e:#}"));
+    }
+    release
+}
+
 /// This recovery goes back into the boot partition of the slot that starts
 /// next, where a package wrote its own boot image over the one it was in.
 ///
@@ -585,11 +605,37 @@ fn reflash(ctx: &Context, kept: &Kept, next: Result<Slot>) {
 /// the install left is the donor, and this recovery's ramdisk is rebuilt
 /// into it — the same rebuild a permanent install makes, on the image the
 /// package left rather than the one that was there before.
-fn reflash_boot(ctx: &Context, next: Result<Slot>) {
+///
+/// The rebuild is made only where this recovery and the system the install
+/// left are of the same Android version (`system` names that version, as
+/// the package's fingerprint or the installed build props tell it). A
+/// recovery of another version carries another system's init, libraries and
+/// modules, and a boot image of two versions does not start that system
+/// (thyme, 2026-12-22: an Android 13 recovery rebuilt into an Android 12
+/// system's boot left the phone unable to start). Where the versions
+/// differ, or either cannot be told, the package's own boot image is left
+/// in place: the phone still starts its system and has no recovery to
+/// reach, which is better than one that does not start.
+fn reflash_boot(ctx: &Context, next: Result<Slot>, system: Option<String>) {
     let slot = match next {
         Ok(slot) => slot,
         Err(e) => return ctx.send(Event::Reflashed(Reflash::Failed(format!("{e:#}")))),
     };
+    let recovery = generation::this_recovery();
+    let agrees = match (recovery.as_deref(), system.as_deref()) {
+        (Some(recovery), Some(system)) => generation::agrees(recovery, system),
+        _ => None,
+    };
+    if agrees != Some(true) {
+        let _ = kmsg(&format!(
+            "install: boot{} is not rebuilt: this recovery is Android {}, the installed system is Android {}",
+            slot.suffix(),
+            recovery.as_deref().unwrap_or("unknown"),
+            system.as_deref().unwrap_or("unknown")
+        ));
+        ctx.send(Event::Reflashed(Reflash::Skipped { recovery, system }));
+        return;
+    }
     ctx.send(Event::Progress(Stage::Reflashing { done: 0, total: 1 }));
     let done = crate::keep_boot::rebuild(Path::new(skyward_block::BY_NAME), slot);
     let _ = kmsg(&format!("install: this recovery rebuilt into the boot partition of {slot:?}: {done:?}"));
@@ -936,7 +982,8 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
         reflash(ctx, kept, Ok(next));
     }
     if ctx.options.keep_boot {
-        reflash_boot(ctx, Ok(next));
+        let system = installed_release(next);
+        reflash_boot(ctx, Ok(next), system);
     }
     let (code, wipe_cache) = ran?;
     Ok(Done::Script { code, wipe_cache })

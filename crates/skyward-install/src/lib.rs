@@ -8,6 +8,7 @@ pub mod asked;
 pub mod blockmap;
 pub mod commands;
 pub mod fuse;
+pub mod generation;
 pub mod image;
 pub mod keep;
 pub mod keep_boot;
@@ -158,6 +159,12 @@ pub enum Reflash {
     Written(Vec<Slot>),
     /// It could not be, for this reason.
     Failed(String),
+    /// Not written back: this recovery and the system the install left are
+    /// not of the same Android version, or either version could not be
+    /// told. Each as it was read, where it could be. The boot image the
+    /// install left stays, so the phone still starts its system but has no
+    /// recovery to reach.
+    Skipped { recovery: Option<String>, system: Option<String> },
 }
 
 /// How far the work is.

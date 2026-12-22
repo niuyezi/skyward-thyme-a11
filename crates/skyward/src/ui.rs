@@ -2615,6 +2615,7 @@ impl Pages<'_> {
         let mut built = false;
         let mut failed = None;
         let mut refused = None;
+        let mut mismatched = None;
         for ev in told {
             match ev {
                 refit::Event::Built => {
@@ -2622,6 +2623,7 @@ impl Pages<'_> {
                 }
                 refit::Event::Failed(why) => failed = Some(why),
                 refit::Event::Donor(which) => refused = Some(which),
+                refit::Event::Mismatch { recovery, system } => mismatched = Some((recovery, system)),
             }
         }
         if let Some(which) = refused {
@@ -2640,6 +2642,26 @@ impl Pages<'_> {
             };
             let _ = skyward_sys::kmsg(&format!("the boot image was not rebuilt: the donor's kernel {which:?}"));
             self.app.report(said, now);
+            return Ok(());
+        }
+        if let Some((recovery, system)) = mismatched {
+            self.refitter = None;
+            if self.self_by_computer {
+                self_status("failed:This recovery is not the same Android version as the installed system. Nothing was written.");
+                self.self_by_computer = false;
+            }
+            // The rebuilt image would be of this recovery's Android version
+            // and the installed system's kernel, which does not start that
+            // system. Nothing is written; the page says why in the language
+            // it speaks.
+            let l = self.app.state.lang;
+            let said = skyward_ui::fmt::refit_mismatch(l, recovery.as_deref(), system.as_deref());
+            let _ = skyward_sys::kmsg(&format!(
+                "the boot image was not rebuilt: this recovery is Android {}, the installed system is Android {}",
+                recovery.as_deref().unwrap_or("unknown"),
+                system.as_deref().unwrap_or("unknown")
+            ));
+            self.app.report(&said, now);
             return Ok(());
         }
         if let Some(why) = failed {

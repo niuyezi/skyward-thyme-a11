@@ -11,6 +11,7 @@ use std::path::Path;
 
 use crate::ui::SELF_IMG;
 use skyward_bootimg::{Compression, Ramdisk, Wants};
+use skyward_install::generation;
 
 /// Why the donor's kernel cannot be made to carry this recovery's ramdisk.
 pub use skyward_bootimg::Refused as Donor;
@@ -53,6 +54,11 @@ pub enum Event {
     /// ramdisk this rebuild puts beside it, so writing it back would leave
     /// the recovery unreachable. The page says which and what to do.
     Donor(Donor),
+    /// This recovery is not of the same Android version as the system
+    /// installed on the slot it runs from, or either version could not be
+    /// told, so the boot image rebuilt around it would not start that
+    /// system. Each version as it was read, where it could be.
+    Mismatch { recovery: Option<String>, system: Option<String> },
 }
 
 pub struct Worker {
@@ -67,6 +73,7 @@ impl Worker {
             let told = match build() {
                 Ok(()) => Event::Built,
                 Err(RefitError::Donor(which)) => Event::Donor(which),
+                Err(RefitError::Mismatch { recovery, system }) => Event::Mismatch { recovery, system },
                 Err(RefitError::Other(e)) => Event::Failed(format!("{e:#}")),
             };
             teller.tell(told);
@@ -90,6 +97,10 @@ impl Worker {
 /// anything else, which goes to the screen as the system words it.
 pub enum RefitError {
     Donor(Donor),
+    /// This recovery and the installed system are not of the same Android
+    /// version, or either could not be told; each as it was read, where it
+    /// could be. The page says so in the language it speaks.
+    Mismatch { recovery: Option<String>, system: Option<String> },
     Other(anyhow::Error),
 }
 
@@ -107,6 +118,27 @@ impl From<anyhow::Error> for RefitError {
 /// for and the tempboot carries no second kernel.
 fn build() -> Result<(), RefitError> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+    // The image rebuilt around this recovery's ramdisk starts the system
+    // installed on the slot it runs from. A recovery of another Android
+    // version carries another system's init, libraries and modules, and the
+    // image of two versions does not start that system (thyme, 2026-12-22:
+    // an Android 13 recovery rebuilt into an Android 12 system's boot left
+    // the phone unable to start). The versions are compared first, and
+    // where they differ, or either cannot be told, nothing is written.
+    let recovery = generation::this_recovery();
+    let system = generation::installed(slot);
+    let agrees = match (recovery.as_deref(), system.as_deref()) {
+        (Some(recovery), Some(system)) => generation::agrees(recovery, system),
+        _ => None,
+    };
+    if agrees != Some(true) {
+        let _ = skyward_sys::kmsg(&format!(
+            "the boot image is not rebuilt: this recovery is Android {}, the installed system is Android {}",
+            recovery.as_deref().unwrap_or("unknown"),
+            system.as_deref().unwrap_or("unknown")
+        ));
+        return Err(RefitError::Mismatch { recovery, system });
+    }
     let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
     if !donor.exists() {
         return Err(anyhow!("the phone has no {} to rebuild", donor.display()).into());

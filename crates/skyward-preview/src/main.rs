@@ -498,6 +498,10 @@ fn main() -> Result<()> {
             let why = "write /dev/block/by-name/recovery_a: Input/output error (os error 5)";
             app.state.reflash = Some(Reflash::Failed(why.into()));
         }),
+        ("20-install-script-reflash-skipped", Screen::Installing, false, &|app| {
+            script(app, Install::Finished { outcome: Outcome::Ran { wipe_cache: false }, damage: None }, false);
+            app.state.reflash = Some(Reflash::Skipped { recovery: Some("13".into()), system: Some("12".into()) });
+        }),
         ("20-install-script-verifying", Screen::Installing, false, &|app| {
             let stage = Some(Stage::Signature { done: 10_485_760, total: 25_164_934 });
             script(app, Install::Checking { size: 25_166_592, stage }, false);

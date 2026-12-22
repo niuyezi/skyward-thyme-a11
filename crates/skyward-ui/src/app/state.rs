@@ -314,7 +314,7 @@ impl Default for State {
             check_signature: false,
             recovery_partitions: false,
             keep_recovery: true,
-            keep_boot: true,
+            keep_boot: false,
             patch_after_install: false,
             permanent: true,
             reflash: None,

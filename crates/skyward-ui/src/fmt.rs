@@ -257,6 +257,18 @@ pub fn donor_never_reads_ramdisk(l: Lang) -> &'static str {
     l.pick(texts::files::mode::DONOR_NEVER)
 }
 
+/// Why the boot image is not made permanent around this recovery: it is of
+/// another Android version than the system installed, or either version
+/// could not be told.
+pub fn refit_mismatch(l: Lang, recovery: Option<&str>, system: Option<&str>) -> String {
+    match (recovery, system) {
+        (Some(recovery), Some(system)) if skyward_install::generation::agrees(recovery, system) == Some(false) => {
+            texts::toast::refit_mismatch(l, recovery, system)
+        }
+        _ => l.pick(texts::toast::REFIT_UNKNOWN).to_string(),
+    }
+}
+
 /// The boot image is patched by `held` already, so patching it with another
 /// manager is refused.
 pub fn boot_patched_by(l: Lang, held: &str) -> String {

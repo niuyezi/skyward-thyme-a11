@@ -1054,6 +1054,15 @@ fn reflashed(c: &mut Canvas, cx: &Ctx, y: f32) -> f32 {
             let y = widgets::footnote(c, t, f, y, l.pick(texts::installing::REFLASH_FAILED));
             widgets::footnote(c, t, f, y, why)
         }
+        Some(Reflash::Skipped { recovery, system }) => {
+            let said = match (recovery.as_deref(), system.as_deref()) {
+                (Some(recovery), Some(system)) if skyward_install::generation::agrees(recovery, system) == Some(false) => {
+                    texts::installing::reflash_skipped(l, recovery, system)
+                }
+                _ => l.pick(texts::installing::REFLASH_SKIPPED_UNKNOWN).to_string(),
+            };
+            widgets::footnote(c, t, f, y, &said)
+        }
     }
 }
 

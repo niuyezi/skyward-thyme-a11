@@ -109,6 +109,11 @@ jobs:
           cargo test -p skyward-bootimg running_ramdisk
           cargo test -p skyward-bootimg merge::
           cargo test -p skyward-config
+          # The Android version a recovery and an installed system are, that
+          # a rebuild is made only where the two agree: the images were of
+          # two versions once (thyme, 2026-12-22) and the phone did not
+          # start. The reading and the comparing are all there is to test.
+          cargo test -p skyward-install generation::
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
       - name: Build the first-stage shim, static

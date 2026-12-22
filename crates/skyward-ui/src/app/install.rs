@@ -801,6 +801,18 @@ mod tests {
     }
 
     #[test]
+    fn flashing_skyward_back_into_boot_is_off_until_turned_on() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Install, &f, &i);
+        assert!(!app.state.keep_boot, "off by default");
+        app.state.self_image = true;
+        app.refresh();
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Toggle(Switch::KeepBoot)));
+        tap(&mut app, &f, &i, Action::Toggle(Switch::KeepBoot));
+        assert!(app.state.keep_boot);
+    }
+
+    #[test]
     fn the_install_page_offers_to_check_a_zips_signature_off_until_turned_on() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Install, &f, &i);
