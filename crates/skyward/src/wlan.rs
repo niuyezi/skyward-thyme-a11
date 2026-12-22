@@ -20,7 +20,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::RawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -1431,7 +1431,7 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<(Child, Pa
         let mut command = match attempt {
             0 => crate::services::program(&cfg.supplicant, &args),
             _ => {
-                let mut run = Command::new(&cfg.supplicant);
+                let mut run = std::process::Command::new(&cfg.supplicant);
                 run.args(&args);
                 run
             }
