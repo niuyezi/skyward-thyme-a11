@@ -100,7 +100,7 @@ jobs:
           # vendor keymaster 4.1 HAL + key store are what Skyward's data
           # decryption needs. The image is its own third-party base (its own
           # ramdisk, its own kernel), embedded, with no footer to read.
-          - leg: twrp-a17
+          - leg: homoKernel-a17
             stock_tag: stock-boot-a17
             stock_sha256: e173f28d113a433a891d9ba2ef177d41d822ead6613c4296cfd81812840ccd42
             legacy: "true"
