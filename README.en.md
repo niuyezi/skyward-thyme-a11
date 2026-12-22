@@ -44,7 +44,7 @@ Choosing "install Skyward into the boot partition" on Skyward's install page wri
 - afterwards the phone **boots the system normally and comes up in Skyward with volume-up + power**;
 - the rebuild runs on a background thread, so the screen stays responsive.
 
-To install a system from there, keep "flash Skyward again after an install" on (the default): when the package is done, Skyward is rebuilt into the new boot, and the recovery is still reachable after a reboot. The row appears only on a phone whose recovery lives in the boot partition.
+To install a system from there, turn "flash Skyward again after an install" on in the install page (off by default): when the package is done, Skyward is rebuilt into the new boot, and the recovery is still reachable after a reboot. The row appears only on a phone whose recovery lives in the boot partition. The rebuild is made only where the new system is of the same Android version as the recovery running; where they differ — an Android 13 image installing over an Android 12 system, say — it is left out, and the package's own boot stays: the phone starts its system but has no recovery to reach.
 
 ### Going back to stock
 

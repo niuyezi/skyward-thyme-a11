@@ -44,7 +44,7 @@ fastboot boot skyward-<sha>-thyme-stock-a13.img   # Android 13
 - 固化后**正常重启进系统，音量上 + 电源键进 Recovery**；
 - 重建在后台线程进行，界面不卡顿。
 
-固化后要从这里刷机，先确认「刷入系统后重新刷入 Skyward」是开的（默认开）：刷完会自动把 Skyward 重建进新 boot，重启后仍能进 Recovery。这一项只在 boot 分区里装 Recovery 的机型上出现。
+固化后要从这里刷机，需要在安装页把「刷入系统后重新刷入 Skyward」打开（**默认关**）：刷完会自动把 Skyward 重建进新 boot，重启后仍能进 Recovery。这一项只在 boot 分区里装 Recovery 的机型上出现。重建只在新系统与当前 Recovery 的安卓版本一致时进行；版本不一致（例如用 Android 13 版镜像在 Android 12 系统上刷机）会跳过，保留刷机包自己的 boot——手机能正常开机，但没有 Recovery 可进。
 
 ### 恢复原厂
 
