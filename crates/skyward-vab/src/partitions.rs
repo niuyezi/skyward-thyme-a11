@@ -24,12 +24,22 @@ pub struct Mounts {
 }
 
 /// Where a logical partition goes in recovery. System goes to /mnt/system,
-/// since /system holds recovery itself; a partition whose mount point
-/// directory is in the ramdisk root uses it, as /vendor or /odm; any other
-/// goes under /mnt.
+/// since /system holds recovery itself. Only the partitions the hardware
+/// services are started from at the top of the tree — vendor and odm — go
+/// to their folders in the ramdisk root where it has them; every other
+/// partition goes under /mnt, even where the ramdisk root carries an empty
+/// folder of its name.
+///
+/// A third-party base carries those empty folders for its own use, and
+/// mounting the installed system's partitions there put its descriptions of
+/// its services under paths the recovery's own older service directory
+/// reads: that directory could not parse the newer descriptions and
+/// refused every service registered with it, keystore2 among them. The
+/// installed system's system_ext libraries were left out of the folder its
+/// programs look for them in as well (thyme's A17 TWRP base, 2026-12-22).
 pub fn mount_point(base: &str) -> PathBuf {
     let root = Path::new("/").join(base);
-    if base != "system" && fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
+    if matches!(base, "vendor" | "odm") && fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
         root
     } else {
         Path::new("/mnt").join(base)
