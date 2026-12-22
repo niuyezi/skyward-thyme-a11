@@ -278,7 +278,7 @@ fn to_its_end(s: &Service, who: &Credentials, given: &Given) -> Result<ExitStatu
     // run once that says enough to fill a pipe nobody reads — a script
     // whose every command is a loader that prints a warning per library —
     // would never end (thyme, 2026-12-19).
-    command(s, who, given, &handed).stderr(Stdio::null()).status().with_context(|| format!("run {}", s.path))
+    command(s, who, given, &handed, false).stderr(Stdio::null()).status().with_context(|| format!("run {}", s.path))
 }
 
 /// What init hands a program as it starts it besides what its line gives
@@ -521,7 +521,7 @@ fn supervise(service: &Service, who: &Credentials, given: &Given) {
         let started = Instant::now();
         let (ended, started_here) = match running(&s.path) {
             Some(pid) => (wait_for(pid).map(|()| format!("pid {pid}, left by an earlier recovery service, exited")), false),
-            None => (run(&s, who, given, starts == 0), true),
+            None => (run(&s, who, given, starts == 0, alternate), true),
         };
         starts = starts.saturating_add(1);
         let line = match ended {
@@ -562,9 +562,9 @@ const STDERR_TAIL: usize = 24;
 
 /// Start the program and wait for it to end. `first` is whether this is
 /// the program's first start under its supervisor.
-fn run(s: &Service, who: &Credentials, given: &Given, first: bool) -> Result<String> {
+fn run(s: &Service, who: &Credentials, given: &Given, first: bool, own_loader: bool) -> Result<String> {
     let handed = given.make()?;
-    let mut child = command(s, who, given, &handed).spawn().with_context(|| format!("start {}", s.path))?;
+    let mut child = command(s, who, given, &handed, own_loader).spawn().with_context(|| format!("start {}", s.path))?;
     // What a program says as it ends is the only word of why: a loader
     // that cannot find a symbol says so on stderr and nowhere else, and
     // discarding it left a crash loop with no reason in any log. The
@@ -642,8 +642,15 @@ fn run(s: &Service, who: &Credentials, given: &Given, first: bool) -> Result<Str
 /// variable that names it, finding its libraries where it names them, and
 /// as `who`. Where init sets it folders of libraries of its own, they are
 /// searched after those it is given here.
-fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, OwnedFd)]) -> Command {
-    let mut cmd = program(&s.path, &s.args);
+fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, OwnedFd)], own_loader: bool) -> Command {
+    let mut cmd = match own_loader {
+        true => {
+            let mut direct = Command::new(&s.path);
+            direct.args(&s.args);
+            direct
+        }
+        false => program(&s.path, &s.args),
+    };
     cmd.current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut libraries = s.libraries.clone();
     for (name, value) in &given.environment {

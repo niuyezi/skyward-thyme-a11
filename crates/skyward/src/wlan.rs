@@ -20,7 +20,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::RawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -1421,7 +1421,21 @@ fn start_supplicant(cfg: &Config, libraries: Option<&Path>) -> Result<(Child, Pa
         if socket.exists() {
             fs::remove_file(&socket).with_context(|| format!("take away {}", socket.display()))?;
         }
-        let mut command = crate::services::program(&cfg.supplicant, &args);
+        // The configured libraries are the installed system's own set and
+        // the supplicant runs on the installed system's linker with them,
+        // as every program of the installed system does (see
+        // services::program). The fallback set is the recovery's own
+        // libraries: run through the installed system's linker they end
+        // with SIGSEGV, and through the recovery's own, which is the one
+        // they were built for, they stay up.
+        let mut command = match attempt {
+            0 => crate::services::program(&cfg.supplicant, &args),
+            _ => {
+                let mut run = Command::new(&cfg.supplicant);
+                run.args(&args);
+                run
+            }
+        };
         command.env("LD_LIBRARY_PATH", path.join(":")).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         let mut child = command.spawn().with_context(|| format!("start {}", cfg.supplicant))?;
         let until = Instant::now() + SOCKET_WAIT;
