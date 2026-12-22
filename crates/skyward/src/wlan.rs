@@ -986,7 +986,18 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         // answers, which nothing loads in a recovery until it is asked to.
         write_all(&cfg.before)?;
         log_modules(modules, &cfg.modules);
-        let loaded = match skyward_modules::load_with(modules, &cfg.modules, &cfg.module_params) {
+        // A driver the kernel builds in is already in /sys/module under the
+        // name its `.modinfo` declares (`name=wlan` for
+        // `qca_cld3_qca6390.ko`): the A17 port's homokernel has
+        // CONFIG_QCA_CLD_WLAN=y, and the module file beside the installed
+        // system is built for another kernel (vermagic 4.19.157) and
+        // refused with ENOEXEC, though the driver itself is there from
+        // boot. Load only what the kernel does not carry already.
+        let (carried, loading): (Vec<String>, Vec<String>) = cfg.modules.iter().cloned().partition(|name| module_in_kernel(modules, name));
+        for name in &carried {
+            let _ = skyward_sys::kmsg(&format!("WLAN module {name} is built into the kernel already, not loaded as a module"));
+        }
+        let loaded = match skyward_modules::load_with(modules, &loading, &cfg.module_params) {
             Ok(loaded) => loaded,
             Err(e) => {
                 // A module the kernel refuses — a vermagic or a symbol
@@ -1284,6 +1295,36 @@ fn module_vermagic(path: &Path) -> Option<String> {
     let end = rest.iter().position(|byte| *byte == 0).unwrap_or(rest.len());
     let text = String::from_utf8_lossy(&rest[..end]).trim().to_string();
     (!text.is_empty()).then_some(text)
+}
+
+/// Whether the module `name` the configuration names is already in the
+/// kernel — built in, or loaded — as `/sys/module` knows it by the name its
+/// `.modinfo` carries (`name=wlan` for `qca_cld3_qca6390.ko`). A kernel that
+/// builds the driver in has it there from boot; handing it the `.ko` beside
+/// the installed system then asks another kernel's module to load, refused
+/// with ENOEXEC (thyme's A17 port, 2026-12-22: homokernel builds
+/// CONFIG_QCA_CLD_WLAN=y, the vendor's module is for a 4.19.157 kernel).
+fn module_in_kernel(modules: &[PathBuf], name: &str) -> bool {
+    let file = format!("{name}.ko");
+    let Some(path) = modules.iter().map(|dir| dir.join(&file)).find(|path| path.is_file()) else { return false };
+    module_name(&path).is_some_and(|name| Path::new("/sys/module").join(name).exists())
+}
+
+/// The name a module file gives itself in its `.modinfo` (`name=wlan`),
+/// where it carries one that can be read.
+fn module_name(path: &Path) -> Option<String> {
+    let data = fs::read(path).ok()?;
+    let mut rest = &data[..];
+    while let Some(at) = rest.windows(5).position(|window| window == b"name=") {
+        let after = &rest[at + 5..];
+        let end = after.iter().position(|byte| *byte == 0).unwrap_or(after.len());
+        let name = String::from_utf8_lossy(&after[..end]).trim().to_string();
+        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Some(name);
+        }
+        rest = if end < after.len() { &after[end + 1..] } else { &[] };
+    }
+    None
 }
 
 /// Put a file the driver asks for where the firmware loader looks. One the

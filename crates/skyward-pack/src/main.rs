@@ -822,7 +822,17 @@ const TOLD_PROPS: [&str; 3] = ["ro.twrp.version", "ro.twrp.device.name", "ro.twr
 /// conditions that rests on are [`Mode::check`]'s.
 fn prop_default(held: &[u8], codename: &str, version: &str, legacy_base: bool) -> Vec<u8> {
     let mut out = if legacy_base {
-        without(held, &TOLD_PROPS)
+        // The base's build props name its own recovery build, not the
+        // installed system: the patch levels are put far in the future
+        // (2099-12-31, TWRP's), and the key service reads them to tell
+        // which build a key was made under — a metadata key the installed
+        // system made is refused as INVALID_KEY_BLOB (-33) against them
+        // (thyme's A17 port, 2026-12-22). Left out, Skyward fills them
+        // from the installed system once its partitions are mounted, as
+        // the stock base already does.
+        let mut names: Vec<&str> = BUILD_VERSION.to_vec();
+        names.extend(TOLD_PROPS);
+        without(held, &names)
     } else {
         let mut names: Vec<&str> = BUILD_VERSION.to_vec();
         names.extend(RECOVERY_PROPS);
