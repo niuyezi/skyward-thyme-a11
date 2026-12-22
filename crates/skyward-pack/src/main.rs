@@ -635,19 +635,23 @@ fn strip_base_usb_and_haptics(rd: &mut Ramdisk) -> Result<()> {
         let text = String::from_utf8_lossy(&e.data).into_owned();
         e.data = strip_sections(&text, "mtp", &["vendor.qti.vibrator"], &["start vendor.qti.vibrator", "setprop sys.usb.ffs.mtp.ready 0"]).into_bytes();
     }
-    // A stock recovery's init scans `/system/etc/init/` itself, where
-    // `skyward-mtp.rc` is put; a third-party base's init only reads the
-    // scripts it imports, and reads `init.recovery.usb.rc` among them:
-    // the same rules are appended there. The functionfs set-up runs on
-    // `fs` alone, since the base's script sets the property it would
-    // wait for while `fs` is being handled, and the function the mount
-    // names has to exist first: without it the mount answers ENOENT and
-    // the MTP endpoints never appear (thyme's A17 TWRP base, 2026-12-22).
-    let mtp = String::from_utf8_lossy(MTP_RC).replace("on fs && property:sys.usb.configfs=1", "on fs");
+    // The base's init does load `skyward-mtp.rc` (its property actions
+    // run), but its `on fs && sys.usb.configfs=1` set-up is evaluated
+    // while the base's own script is still handling `fs`, before it sets
+    // `sys.usb.configfs` to 1: the function the mount names is never
+    // made and the mount answers ENOENT, leaving no MTP endpoints. Only
+    // that set-up is appended to `init.recovery.usb.rc`, which the base's
+    // init reads, on `fs` alone so it runs after the base's own: the
+    // property actions in `skyward-mtp.rc` already run, and adding them a
+    // second time made the two copies bind the port over each other
+    // (thyme's A17 TWRP base, 2026-12-22).
+    let mtp = String::from_utf8_lossy(MTP_RC);
+    let fs_only = mtp.split("\n\n").next().unwrap_or_default().replace("on fs && property:sys.usb.configfs=1", "on fs");
     if let Some(e) = rd.entries.iter_mut().find(|e| e.name == "init.recovery.usb.rc") {
         let mut text = String::from_utf8_lossy(&e.data).into_owned();
         text.push('\n');
-        text.push_str(&mtp);
+        text.push_str(&fs_only);
+        text.push('\n');
         e.data = text.into_bytes();
     }
     // The base's own interface and installer payloads are of no use to this
