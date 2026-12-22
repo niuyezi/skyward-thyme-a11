@@ -121,13 +121,13 @@ fn parameters(m: &mut Message, list: &[(i32, Value<'_>)]) {
     m.vec_with(count, &mut data, &children);
 }
 
-/// The parameters a decryption is opened with, or a key renewed with
-/// where `nonce` is left out, as the phone's own storage code names them:
-/// the block mode, the mac length, the padding, what the key is bound to
-/// where it is bound to anything, and the nonce. The purpose is the
-/// call's own first value and is refused as a parameter, so it is never
-/// in this list.
-fn gcm_param_list<'a>(app_id: &'a [u8], nonce: Option<&'a [u8]>) -> Vec<(i32, Value<'a>)> {
+/// The parameters a decryption is opened with, as the phone's own storage
+/// code names them: the block mode, the mac length, the padding, what the
+/// key is bound to where it is bound to anything, and the nonce. The
+/// purpose is the call's own first value and is refused as a parameter,
+/// so it is never in this list. These are the `begin` parameters only: a
+/// key is renewed with [`renewal_param_list`].
+fn gcm_param_list<'a>(app_id: &'a [u8], nonce: &'a [u8]) -> Vec<(i32, Value<'a>)> {
     let mut list = vec![
         (TAG_BLOCK_MODE, Value::Integer(BLOCK_MODE_GCM)),
         (TAG_MAC_LENGTH, Value::Integer(128)),
@@ -136,8 +136,20 @@ fn gcm_param_list<'a>(app_id: &'a [u8], nonce: Option<&'a [u8]>) -> Vec<(i32, Va
     if !app_id.is_empty() {
         list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
     }
-    if let Some(nonce) = nonce {
-        list.push((TAG_NONCE, Value::Blob(nonce)));
+    list.push((TAG_NONCE, Value::Blob(nonce)));
+    list
+}
+
+/// What a key is renewed with: what it is bound to, where it is bound to
+/// anything, and nothing else. `upgradeKey` takes the application id (and
+/// data), not the crypto parameters a decryption is opened with: the QTI
+/// keymaster 4.0 HAL refused a renewal carrying them with
+/// `INVALID_ARGUMENT` (-38), shown on an Android 13 phone 2026-12-22,
+/// where the phone's own storage code renews the same key without them.
+fn renewal_param_list<'a>(app_id: &'a [u8]) -> Vec<(i32, Value<'a>)> {
+    let mut list = Vec::new();
+    if !app_id.is_empty() {
+        list.push((TAG_APPLICATION_ID, Value::Blob(app_id)));
     }
     list
 }
@@ -423,15 +435,14 @@ impl<'a> Keymaster<'a> {
     /// and the nonce. The purpose is the call's own first value and is
     /// refused as a parameter.
     fn gcm_params(m: &mut Message, app_id: &[u8], nonce: &[u8]) {
-        parameters(m, &gcm_param_list(app_id, Some(nonce)));
+        parameters(m, &gcm_param_list(app_id, nonce));
     }
 
-    /// What `upgradeKey` is told, as the phone's own storage code tells
-    /// it: the same parameters a decryption is opened with, save the
-    /// nonce, which belongs to the message and not the key. A renewal
-    /// carrying the nonce is refused, so it is left out by construction.
+    /// What `upgradeKey` is told: what the key is bound to, and nothing
+    /// else. The crypto parameters a decryption is opened with do not
+    /// belong in a renewal (see [`renewal_param_list`]).
     fn upgrade_params(m: &mut Message, app_id: &[u8]) {
-        parameters(m, &gcm_param_list(app_id, None));
+        parameters(m, &renewal_param_list(app_id));
     }
 
     /// Open a decryption with the phone's key naming what it is bound to as
@@ -670,18 +681,20 @@ mod tests {
 
     #[test]
     fn a_decryption_names_its_binding_and_nonce_and_no_purpose() {
-        let list = gcm_param_list(b"bound", Some(&[7; 12]));
+        let list = gcm_param_list(b"bound", &[7; 12]);
         assert_eq!(tags(&list), [TAG_BLOCK_MODE, TAG_MAC_LENGTH, TAG_PADDING, TAG_APPLICATION_ID, TAG_NONCE]);
         assert!(!tags(&list).contains(&TAG_PURPOSE), "the purpose is the call's first value");
     }
 
     #[test]
-    fn an_unbound_key_names_no_binding_and_a_renewal_no_nonce() {
-        assert_eq!(tags(&gcm_param_list(&[], Some(&[7; 12]))), [TAG_BLOCK_MODE, TAG_MAC_LENGTH, TAG_PADDING, TAG_NONCE]);
-        for app_id in [&b"bound"[..], &b""[..]] {
-            let list = gcm_param_list(app_id, None);
-            assert!(!tags(&list).contains(&TAG_NONCE), "a renewal with a nonce is refused");
-            assert!(!tags(&list).contains(&TAG_PURPOSE));
+    fn a_renewal_names_its_binding_and_no_crypto_parameter() {
+        assert!(renewal_param_list(&[]).is_empty(), "an unbound key has nothing to name");
+        assert_eq!(tags(&renewal_param_list(b"bound")), [TAG_APPLICATION_ID]);
+        for list in [renewal_param_list(&[]), renewal_param_list(b"bound")] {
+            let list = tags(&list);
+            assert!(!list.contains(&TAG_NONCE), "a renewal with a nonce is refused");
+            assert!(!list.contains(&TAG_BLOCK_MODE) && !list.contains(&TAG_MAC_LENGTH) && !list.contains(&TAG_PADDING), "the QTI keymaster 4.0 HAL refuses a renewal with the decryption's crypto parameters (-38)");
+            assert!(!list.contains(&TAG_PURPOSE));
         }
     }
 

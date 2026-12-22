@@ -24,6 +24,11 @@ A11–A13，解密服务运行时从已安装系统取；A13 官方系统上真�
 两个 Release 输入（`stock-boot`、`twrp-base`）是构建输入、标为
 prerelease，CI 直链依赖，**不可删**。
 
+更新（2026-12-22）：`twrp-base`（`twrp-thyme-a13.img`、`twrp-thyme.img`）
+已删除——原厂底迁移后 `build-thyme.yml` 不再引用它，A17 那条腿也用
+ROM 自带的 TWRP ramdisk，不依赖第三方底座资产。`stock-boot` 仍是
+`stock-a11` 腿的底座输入（`stock_tag: stock-boot`），保留。
+
 ## 已知镜像与 CI
 
 | 项 | 值 | 出处 |
