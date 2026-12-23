@@ -18,7 +18,7 @@
 
 use crate::image;
 use anyhow::{Context, Result};
-use skyward_bootimg::{Compression, Ramdisk, Wants};
+use skyward_bootimg::Wants;
 use skyward_config::ramdisk as paths;
 use skyward_sys::kmsg;
 use skyward_vab::Slot;
@@ -30,15 +30,17 @@ use std::path::{Path, PathBuf};
 /// footer, as the partition is named in the links among `dir`.
 const PARTITION: &str = "boot";
 
-/// Rebuild the boot partition of `slot` among the links in `dir` around
-/// this recovery's own ramdisk and write it back, reading it back after.
+/// Rebuild the boot partition of `slot` among the links in `dir` around the
+/// ramdisk the partition holds, with this recovery's environment put over
+/// it, and write it back, reading it back after.
 ///
 /// The donor is what the install left: its header and its kernel are kept
 /// whole, so the phone starts on the kernel its new system was built for,
-/// and the ramdisk written beside it is this recovery's own. Where the
-/// donor's kernel was built to skip the ramdisk, its switch name is
-/// written as the one that reads it — the four bytes of that name alone,
-/// which leaves the rest of the kernel as the build wrote it.
+/// and the ramdisk carried is the donor's own with this recovery's
+/// environment put into it, so the installed system starts from what its ROM
+/// built. Where the donor's kernel was built to skip the ramdisk, its switch
+/// name is written as the one that reads it — the four bytes of that name
+/// alone, which leaves the rest of the kernel as the build wrote it.
 pub fn rebuild(dir: &Path, slot: Slot) -> Result<()> {
     let device = image::device(dir, PARTITION, slot);
     let mut donor = fs::File::open(&device).with_context(|| format!("read {}", device.display()))?;
@@ -98,37 +100,33 @@ fn ensure_whole(image: &mut fs::File, len: u64, size: usize) -> Result<()> {
     Ok(())
 }
 
-/// The ramdisk the rebuilt image carries: this recovery's own, read back off
-/// the root it is running on and packed as the kernel reads it.
+/// The ramdisk the rebuilt image carries: the boot partition's own, with the
+/// recovery environment and this recovery's files put into it and nothing
+/// else of it taken away.
 ///
-/// The boot image the package left may hold another recovery whole — its own
-/// `init`, its own recovery rules, its own policy — and this recovery's
-/// files put into that one were two recoveries in one image, which was a
-/// phone that started its system and had no recovery to reach. The ramdisk
-/// this recovery is running from is the one known to work with the kernel
-/// the phone keeps.
+/// This phone's boot partition holds the port ROM's own boot image, and its
+/// ramdisk is the one the installed system starts from as much as the one a
+/// recovery starts from: the first-stage init, the default properties, the
+/// uevent rules and what the boot keeps under `/vendor` are read out of it
+/// on every start. Reading this recovery's root back and packing that
+/// instead put what the recovery writes while it runs into the image the
+/// system starts from — the HIDL descriptions it offers, the labels it
+/// copies, the loader it links — and left the folders the installed system
+/// was mounted over as empty ones (thyme, 2026-12-23: a permanent install
+/// left the system's WLAN off, and only a permanent install did). So the
+/// boot partition's ramdisk is the base here, and what goes over it is only
+/// what this recovery carries beyond it.
 ///
-/// Where the root cannot be read back whole, the boot partition's ramdisk is
-/// the base again, as it was before.
+/// Where the environment cannot be read to carry over, nothing is written:
+/// an image the system may not start from is worse than the boot image the
+/// package left in place.
 fn this_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
-    match Ramdisk::of_running() {
-        Ok(rd) => {
-            let _ = kmsg(&format!("install: this recovery runs from a ramdisk of {} entries", rd.entries.len()));
-            rd.encode_with(Compression::Gzip).context("pack the ramdisk this recovery runs from")
-        }
-        Err(why) => {
-            let _ = kmsg(&format!(
-                "install: this recovery's own ramdisk was not read back ({why:#}); the boot partition's is rebuilt round instead"
-            ));
-            carried_ramdisk(device, donor)
-        }
-    }
+    carried_ramdisk(device, donor)
 }
 
-/// What this recovery's files are put into where the running ramdisk cannot
-/// be read back: the one the boot partition holds now, with the recovery
-/// environment and this recovery's own files put into it and nothing else of
-/// it taken away.
+/// What this recovery's files are put into: the ramdisk the boot partition
+/// holds now, with the recovery environment and this recovery's own files put
+/// into it and nothing else of it taken away.
 fn carried_ramdisk(device: &Path, donor: &mut fs::File) -> Result<Vec<u8>> {
     let mut carried = skyward_bootimg::donor_ramdisk(donor).with_context(|| format!("unpack the ramdisk {}", device.display()))?;
     let _ = kmsg(&format!("{} holds a ramdisk of {} entries", device.display(), carried.entries.len()));

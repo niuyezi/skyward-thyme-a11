@@ -10,7 +10,7 @@ use std::os::fd::RawFd;
 use std::path::Path;
 
 use crate::ui::SELF_IMG;
-use skyward_bootimg::{Compression, Ramdisk, Wants};
+use skyward_bootimg::Wants;
 
 /// Why the donor's kernel cannot be made to carry this recovery's ramdisk.
 pub use skyward_bootimg::Refused as Donor;
@@ -101,10 +101,10 @@ impl From<anyhow::Error> for RefitError {
 
 /// Rebuild the phone's own boot image around this recovery's ramdisk, into
 /// the recovery service's own folder where the installer reads it. The
-/// ramdisk carried is this recovery's own, read back off the root it is
-/// running on; the phone's own boot image is the donor whose kernel and
-/// header are kept, so the phone starts on the kernel its system was built
-/// for and the tempboot carries no second kernel.
+/// ramdisk carried is the boot partition's own, with this recovery's
+/// environment put into it; the phone's own boot image is the donor whose
+/// kernel and header are kept, so the phone starts on the kernel its system
+/// was built for and the tempboot carries no second kernel.
 fn build() -> Result<(), RefitError> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let donor = Path::new(skyward_block::BY_NAME).join(format!("boot{}", slot.suffix()));
@@ -118,9 +118,10 @@ fn build() -> Result<(), RefitError> {
     if let Some(parent) = Path::new(SELF_IMG).parent() {
         fs::create_dir_all(parent).with_context(|| format!("make {}", parent.display()))?;
     }
-    // The ramdisk carried is this recovery's own, read back off the root it
-    // is running on: the one known to work with the kernel the phone keeps,
-    // whatever recovery the boot partition was carrying before.
+    // The ramdisk carried is the boot partition's own, with this recovery's
+    // environment put over it: what the installed system starts from is left
+    // as the ROM built it, and only what the recovery needs beyond it is
+    // added.
     let carried = this_ramdisk(&donor)?;
     let first = image_for(&donor, &carried, SELF_IMG)?;
     // The image goes to the slot the phone runs from and to no other: the
@@ -134,39 +135,33 @@ fn build() -> Result<(), RefitError> {
     Ok(())
 }
 
-/// The ramdisk the rebuilt image carries: this recovery's own, read back off
-/// the root it is running on and packed as the kernel reads it.
+/// The ramdisk the rebuilt image carries: the boot partition's own, with the
+/// recovery environment and this recovery's files put into it and nothing
+/// else of it taken away.
 ///
-/// A permanent install used to put this recovery's files into whatever
-/// ramdisk the boot partition held, and a third-party ROM's boot image holds
-/// another recovery whole — its own `init`, its own recovery rules, its own
-/// policy — so what came out was two recoveries in one image: the phone
-/// started its system and had no recovery to reach. The ramdisk this
-/// recovery is running from is the one known to work with the kernel the
-/// phone keeps, so that is what goes back.
+/// This phone's boot partition holds the port ROM's own boot image, and its
+/// ramdisk is the one the installed system starts from as much as the one a
+/// recovery starts from: the first-stage init, the default properties, the
+/// uevent rules and what the boot keeps under `/vendor` are read out of it
+/// on every start. Reading this recovery's root back and packing that
+/// instead put what the recovery writes while it runs into the image the
+/// system starts from — the HIDL descriptions it offers, the labels it
+/// copies, the loader it links — and left the folders the installed system
+/// was mounted over as empty ones (thyme, 2026-12-23: a permanent install
+/// left the system's WLAN off, and only a permanent install did). So the
+/// boot partition's ramdisk is the base here, and what goes over it is only
+/// what this recovery carries beyond it.
 ///
-/// Where the root cannot be read back whole — a file the recovery cannot
-/// open, a tree larger than a boot partition can hold — the boot partition's
-/// ramdisk is the base again, as it was before: an image of two recoveries
-/// is worse than one with no recovery in it, but neither is worse than
-/// writing nothing at all.
+/// Where the environment cannot be read to carry over, nothing is written:
+/// an image the system may not start from is worse than the boot image the
+/// phone keeps.
 fn this_ramdisk(donor: &Path) -> Result<Vec<u8>> {
-    match Ramdisk::of_running() {
-        Ok(rd) => {
-            let _ = skyward_sys::kmsg(&format!("this recovery runs from a ramdisk of {} entries", rd.entries.len()));
-            rd.encode_with(Compression::Gzip).context("pack the ramdisk this recovery runs from")
-        }
-        Err(why) => {
-            let _ = skyward_sys::kmsg(&format!(
-                "this recovery's own ramdisk was not read back ({why:#}); the boot partition's is rebuilt round instead"
-            ));
-            carried_ramdisk(donor)
-        }
-    }
+    carried_ramdisk(donor)
 }
 
-/// What this recovery's files are put into where the running ramdisk cannot
-/// be read back: the one the phone's boot partition holds now.
+/// What this recovery's files are put into: the one the boot partition holds
+/// now, with the recovery environment and this recovery's own files put into
+/// it and nothing else of it taken away.
 ///
 /// The donor's ramdisk is the base: the installed system still starts from
 /// it, first stage and all. What goes over it is the environment the
